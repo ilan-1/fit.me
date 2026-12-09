@@ -1,0 +1,197 @@
+import SwiftData
+import SwiftUI
+
+struct TodayView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(HealthService.self) private var health
+    @Query(sort: \Session.date) private var sessions: [Session]
+    @Query private var schedules: [Schedule]
+
+    @State private var workout: Presented<Session>?
+    @State private var recap: Presented<Session>?
+
+    private var cal: Calendar { JournalCalendar.calendar }
+    private var todays: [Session] {
+        sessions.filter { cal.isDateInToday($0.date) && !$0.isHidden }
+    }
+    private var gymToday: Session? { todays.first { $0.kind == .gym } }
+    private var activitiesToday: [Session] { todays.filter { $0.kind == .activity } }
+
+    private var thisWeek: [Session] {
+        let start = JournalCalendar.weekStart(for: .now)
+        let end = cal.date(byAdding: .day, value: 7, to: start)!
+        return sessions.filter { $0.date >= start && $0.date < end && !$0.isHidden }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide)).eyebrow()
+                        Text("Today").font(Theme.Typography.largeTitle)
+                    }
+                    .padding(.bottom, Theme.Spacing.xs)
+
+                    if let session = gymToday {
+                        hero(session)
+                        exercises(session)
+                    } else {
+                        restCard
+                    }
+                    ForEach(activitiesToday, id: \.id) { ActivityRow(session: $0).card() }
+                    weekCard
+                    RecoveryCard()
+                }
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.vertical, Theme.Spacing.xl)
+            }
+            .background(Theme.Palette.background)
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .fullScreenCover(item: $workout) { item in
+            WorkoutView(session: item.value) { finished in
+                workout = nil
+                if finished { recap = Presented(item.value) }
+            }
+        }
+        .sheet(item: $recap) { item in
+            NavigationStack { RecapView(session: item.value, showsDone: true) }
+        }
+        .task { await syncHealth() }
+    }
+
+    // MARK: Sections
+
+    private func hero(_ session: Session) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Pill(text: "Strength · \(session.plannedDurationMin) min", tint: .white.opacity(0.2), foreground: Theme.Palette.onAccent)
+            Text(session.title).font(Theme.Typography.title)
+            if !session.summary.isEmpty {
+                Text(session.summary).font(Theme.Typography.body).opacity(0.9)
+            }
+            Button {
+                if session.status.isFinished { recap = Presented(session) } else { workout = Presented(session) }
+            } label: {
+                Text(session.status.isFinished ? "Workout done · see recap"
+                     : session.status == .inProgress ? "Resume workout" : "Start workout")
+            }
+            .buttonStyle(PrimaryButtonStyle.signal)
+            .padding(.top, Theme.Spacing.s)
+        }
+        .foregroundStyle(Theme.Palette.onAccent)
+        .heroCard()
+    }
+
+    private func exercises(_ session: Session) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            ForEach(session.orderedEntries, id: \.id) { entry in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(entry.exerciseName).font(Theme.Typography.bodyStrong)
+                    Spacer()
+                    if let first = entry.workingSets.first {
+                        Text("\(entry.workingSets.count) × \(Load.set(first.targetLoadKg, first.targetReps))").eyebrow()
+                    }
+                }
+            }
+        }
+        .card()
+    }
+
+    private var restCard: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text("No gym today").font(Theme.Typography.heading)
+            Text("Recover well. Anything you do in another app reaches Fit.me through Apple Health.")
+                .foregroundStyle(Theme.Palette.mute)
+        }
+        .card()
+    }
+
+    private var weekCard: some View {
+        let target = schedules.first?.weeklySessionTarget ?? 0
+        let done = thisWeek.filter(\.countsTowardWeek).count
+        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            HStack {
+                Text("\(done) of \(target) sessions this week").font(Theme.Typography.bodyStrong)
+                Spacer()
+            }
+            WeekStrip(sessions: thisWeek)
+        }
+        .card()
+    }
+
+    // MARK: Health
+
+    private func syncHealth() async {
+        await health.refresh()
+        guard health.state == .asked else { return }
+        let since = cal.date(byAdding: .day, value: -28, to: .now)!
+        if let workouts = try? await health.workouts(since: since) {
+            Journal(context: context).importWorkouts(workouts)
+            try? context.save()
+        }
+    }
+}
+
+/// Seven days with a dot per day: filled when done, outlined when planned.
+struct WeekStrip: View {
+    let sessions: [Session]
+
+    var body: some View {
+        let days = JournalCalendar.days(ofWeekStarting: JournalCalendar.weekStart(for: .now))
+        let cal = JournalCalendar.calendar
+        HStack(spacing: 0) {
+            ForEach(days, id: \.self) { day in
+                let s = sessions.filter { cal.isDate($0.date, inSameDayAs: day) }
+                VStack(spacing: 6) {
+                    Text(day, format: .dateTime.weekday(.narrow)).eyebrow()
+                    DayDot(sessions: s)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .background(cal.isDateInToday(day) ? Theme.Palette.accentSoft : .clear,
+                            in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+    }
+}
+
+struct DayDot: View {
+    let sessions: [Session]
+
+    var body: some View {
+        let gym = sessions.first { $0.kind == .gym }
+        let activity = sessions.first { $0.kind == .activity }
+        let color = gym != nil ? Theme.Palette.accent : activity != nil ? Theme.Palette.hot : Theme.Palette.line
+        let filled = sessions.contains(where: \.countsTowardWeek)
+        Circle()
+            .strokeBorder(color, lineWidth: 2)
+            .background(Circle().fill(filled ? color : .clear))
+            .frame(width: 14, height: 14)
+            .accessibilityLabel(gym?.title ?? activity?.title ?? "Rest")
+    }
+}
+
+struct ActivityRow: View {
+    let session: Session
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: "figure.mixed.cardio")
+                .foregroundStyle(Theme.Palette.hot)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.title).font(Theme.Typography.bodyStrong)
+                Text(details).eyebrow()
+            }
+            Spacer()
+        }
+    }
+
+    private var details: String {
+        var parts = ["\(session.durationMin ?? session.plannedDurationMin) min"]
+        if let hr = session.avgHeartRate { parts.append("avg \(Int(hr)) bpm") }
+        if let kcal = session.activeEnergyKcal { parts.append("\(Int(kcal)) kcal") }
+        if session.source == .appleHealth { parts.append("Apple Health") }
+        return parts.joined(separator: " · ")
+    }
+}

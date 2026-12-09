@@ -1,0 +1,138 @@
+import Foundation
+import SwiftData
+
+/// Read helpers that turn journal records into the plain values metrics use.
+extension WorkoutSet {
+    var sample: Metrics.SetSample? {
+        guard let entry, let session = entry.session, let ex = entry.performedExercise else { return nil }
+        return Metrics.SetSample(
+            exerciseKey: ex.key,
+            date: session.date,
+            setType: setType,
+            status: status,
+            loadKg: actualLoadKg ?? targetLoadKg,
+            reps: actualReps ?? 0,
+            isPerSide: ex.isPerSide,
+            isBodyweight: ex.isBodyweight
+        )
+    }
+}
+
+extension Session {
+    var samples: [Metrics.SetSample] { allSets.compactMap(\.sample) }
+
+    var doneSetCount: Int { allSets.filter { $0.status == .done && $0.setType == .working }.count }
+    var workingSetCount: Int { allSets.filter { $0.setType == .working }.count }
+
+    /// Counts toward the weekly target: any finished gym session or logged activity.
+    var countsTowardWeek: Bool {
+        guard !isHidden else { return false }
+        switch kind {
+        case .gym: return status.isFinished
+        case .activity: return status.isFinished
+        case .rest: return false
+        }
+    }
+
+    var loadSample: Metrics.LoadSample? {
+        guard countsTowardWeek, let effort else { return nil }
+        return Metrics.LoadSample(date: date, minutes: durationMin ?? plannedDurationMin, effort: effort)
+    }
+}
+
+enum JournalCalendar {
+    /// Monday-first calendar in the user's time zone.
+    static var calendar: Calendar {
+        var c = Calendar(identifier: .iso8601)
+        c.timeZone = .current
+        c.locale = .current
+        return c
+    }
+
+    static func weekStart(for date: Date) -> Date {
+        let c = calendar
+        return c.dateInterval(of: .weekOfYear, for: date)?.start ?? c.startOfDay(for: date)
+    }
+
+    static func days(ofWeekStarting start: Date) -> [Date] {
+        (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+    }
+}
+
+@MainActor
+extension Journal {
+    func sessions(from start: Date, to end: Date) -> [Session] {
+        let descriptor = FetchDescriptor<Session>(
+            predicate: #Predicate { $0.date >= start && $0.date < end },
+            sortBy: [SortDescriptor(\.date)]
+        )
+        return (try? context.fetch(descriptor)) ?? []
+    }
+
+    func allSessions() -> [Session] {
+        (try? context.fetch(FetchDescriptor<Session>(sortBy: [SortDescriptor(\.date)]))) ?? []
+    }
+
+    /// Done sets of an exercise from sessions before `date`, newest session first.
+    func history(exerciseKey: String, before date: Date, sessions limit: Int = 3) -> [[WorkoutSet]] {
+        let earlier = allSessions()
+            .filter { $0.date < date && $0.kind == .gym && $0.status.isFinished }
+            .reversed()
+        var out: [[WorkoutSet]] = []
+        for session in earlier {
+            let sets = session.orderedEntries
+                .filter { $0.performedExercise?.key == exerciseKey }
+                .flatMap(\.workingSets)
+                .filter { $0.status == .done }
+            if !sets.isEmpty { out.append(sets) }
+            if out.count == limit { break }
+        }
+        return out
+    }
+
+    /// "10 kg × 8, 8, 7": the last session of this exercise.
+    func lastTime(exerciseKey: String, before date: Date) -> String? {
+        guard let sets = history(exerciseKey: exerciseKey, before: date, sessions: 1).first,
+              let first = sets.first else { return nil }
+        let reps = sets.compactMap(\.actualReps).map(String.init).joined(separator: ", ")
+        let load = first.actualLoadKg ?? 0
+        return load == 0 ? "Bodyweight × \(reps)" : "\(Load.kg(load)) × \(reps)"
+    }
+
+    /// Set samples from every session before `date`.
+    func samples(before date: Date) -> [Metrics.SetSample] {
+        allSessions().filter { $0.date < date }.flatMap(\.samples)
+    }
+
+    func activeGoal() -> Goal? {
+        let active = GoalStatus.active.rawValue
+        var d = FetchDescriptor<Goal>(predicate: #Predicate { $0.statusRaw == active })
+        d.fetchLimit = 1
+        return try? context.fetch(d).first
+    }
+
+    func schedule() -> Schedule? {
+        try? context.fetch(FetchDescriptor<Schedule>()).first
+    }
+
+    func changes(for session: Session) -> [ChangeRecord] {
+        let id: UUID? = session.id
+        let d = FetchDescriptor<ChangeRecord>(
+            predicate: #Predicate { $0.sessionID == id },
+            sortBy: [SortDescriptor(\.at)]
+        )
+        return (try? context.fetch(d)) ?? []
+    }
+
+    /// Sessions that count, per week, oldest first, ending with the week containing `now`.
+    func sessionsDonePerWeek(weeks: Int, now: Date) -> [Int] {
+        let cal = JournalCalendar.calendar
+        let thisWeek = JournalCalendar.weekStart(for: now)
+        let all = allSessions()
+        return (0..<weeks).reversed().map { back in
+            let start = cal.date(byAdding: .weekOfYear, value: -back, to: thisWeek)!
+            let end = cal.date(byAdding: .weekOfYear, value: 1, to: start)!
+            return all.filter { $0.date >= start && $0.date < end && $0.countsTowardWeek }.count
+        }
+    }
+}

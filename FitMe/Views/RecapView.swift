@@ -1,0 +1,199 @@
+import SwiftData
+import SwiftUI
+
+/// Recap after a workout, and the detail view for any past day. Every logged set
+/// can be edited here; each edit lands in "Changes and why".
+struct RecapView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+
+    let session: Session
+    var showsDone = false
+
+    @State private var editing: Presented<WorkoutSet>?
+    @State private var changes: [ChangeRecord] = []
+    @State private var records: [Metrics.Record] = []
+
+    private var journal: Journal { Journal(context: context) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                if session.kind == .gym {
+                    summary
+                    ForEach(records, id: \.exerciseKey) { recordCard($0) }
+                    sectionLabel("What you did")
+                    whatYouDid.card()
+                } else {
+                    ActivityRow(session: session).card()
+                }
+                sectionLabel("Changes and why")
+                changeList.card()
+                if showsDone {
+                    Button("Back to Today") { dismiss() }
+                        .buttonStyle(GhostButtonStyle())
+                }
+            }
+            .padding(Theme.Spacing.l)
+        }
+        .background(Theme.Palette.background)
+        .navigationTitle(session.date.formatted(.dateTime.weekday(.wide).day().month()))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $editing, onDismiss: reload) { SetEditor(set: $0.value) }
+        .onAppear(perform: reload)
+    }
+
+    private func reload() {
+        changes = journal.changes(for: session).filter { $0.journalAction != .startSession }
+        records = Metrics.newRecords(history: journal.samples(before: session.date), new: session.samples)
+    }
+
+    // MARK: Sections
+
+    private var summary: some View {
+        let done = session.doneSetCount
+        let total = session.workingSetCount
+        let volume = Metrics.volume(session.samples)
+        let partial = done < total
+        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Pill(text: session.title, tint: .white.opacity(0.2), foreground: Theme.Palette.onAccent)
+            Text(session.status == .planned ? "Not started"
+                 : partial ? "Shorter workout, still counts" : "Workout complete")
+                .font(Theme.Typography.title)
+            if session.status != .planned {
+                Text(partial ? "You did \(done) of \(total) sets and every one is saved." : "Every planned set, done.")
+                    .opacity(0.9)
+            }
+            HStack {
+                stat("\(session.durationMin ?? 0) min", "time")
+                stat("\(done)/\(total)", "sets")
+                stat(Int(volume.kg).formatted(), "kg volume")
+            }
+            .padding(.top, Theme.Spacing.s)
+        }
+        .foregroundStyle(Theme.Palette.onAccent)
+        .heroCard()
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading) {
+            Text(value).font(Theme.Typography.numeric)
+            Text(label).font(Theme.Typography.caption).opacity(0.85)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func recordCard(_ r: Metrics.Record) -> some View {
+        let name = session.orderedEntries.first { $0.performedExercise?.key == r.exerciseKey }?.exerciseName ?? r.exerciseKey
+        let bodyweight = r.loadKg == 0
+        return HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: "star.fill").foregroundStyle(Theme.Palette.hot)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("New best: \(name)").font(Theme.Typography.bodyStrong)
+                Text(bodyweight ? "\(r.reps) reps"
+                     : "\(Load.set(r.loadKg, r.reps)) · estimated 1-rep max \(Load.kg(r.value))").eyebrow()
+            }
+        }
+        .card()
+    }
+
+    private var whatYouDid: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            ForEach(session.orderedEntries, id: \.id) { entry in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(entry.exerciseName).font(Theme.Typography.heading)
+                    if entry.isSwapped { Text("Swapped from \(entry.plannedExercise?.name ?? "")").eyebrow() }
+                    ForEach(entry.orderedSets, id: \.id) { set in
+                        SetRow(set: set)
+                            .onTapGesture { editing = Presented(set) }
+                            .accessibilityAddTraits(.isButton)
+                    }
+                    Button {
+                        let set = journal.addSet(to: entry)
+                        try? context.save()
+                        editing = Presented(set)
+                    } label: {
+                        Label("Add a missed set", systemImage: "plus").font(Theme.Typography.caption)
+                    }
+                    .padding(.top, Theme.Spacing.xs)
+                }
+            }
+            Text("Tap a set to correct it. Every change is kept in the history below.").eyebrow()
+        }
+    }
+
+    private var changeList: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            if changes.isEmpty {
+                Text("No changes. You did the plan as written.").foregroundStyle(Theme.Palette.mute)
+            }
+            ForEach(changes, id: \.id) { change in
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(describe(change)).font(Theme.Typography.body)
+                        Text(meta(change)).eyebrow()
+                    }
+                    Spacer()
+                    if canUndo(change) {
+                        Button("Undo") {
+                            journal.undo(change)
+                            try? context.save()
+                            reload()
+                        }
+                        .font(Theme.Typography.caption)
+                    }
+                }
+            }
+        }
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            .padding(.top, Theme.Spacing.s).padding(.leading, Theme.Spacing.xs)
+    }
+
+    // MARK: Describing changes
+
+    private func setName(_ id: UUID?) -> String {
+        guard let id, let set = session.allSets.first(where: { $0.id == id }) else { return "a set" }
+        return "\(set.entry?.exerciseName ?? "") set \(set.label)"
+    }
+
+    private func value(_ d: [String: String]) -> String? {
+        guard let reps = d["actualReps"] else { return nil }
+        let load = Double(d["actualLoadKg"] ?? "0") ?? 0
+        return Load.set(load, Int(reps) ?? 0)
+    }
+
+    private func describe(_ c: ChangeRecord) -> String {
+        let target = setName(c.targetIDs.first)
+        switch c.journalAction {
+        case .logSet: return "Logged \(target): \(value(c.after) ?? "")"
+        case .editSet:
+            if let was = value(c.before), let now = value(c.after) { return "Corrected \(target) from \(was) to \(now)" }
+            return "Edited \(target)"
+        case .skipSet: return "Skipped \(target)"
+        case .addSet: return "Added \(target)"
+        case .deleteSet: return "Deleted a set"
+        case .reviseTargets: return "Revised targets on \(c.targetIDs.count) sets"
+        case .endSession: return c.after["status"] == SessionStatus.endedEarly.rawValue ? "Ended early" : "Finished the workout"
+        case .importActivity: return c.reason
+        case .undo: return "Undid a change"
+        default: return c.action
+        }
+    }
+
+    private func meta(_ c: ChangeRecord) -> String {
+        var parts: [String] = []
+        if !c.scope.label.isEmpty { parts.append(c.scope.label) }
+        if !c.reason.isEmpty && c.journalAction != .importActivity { parts.append(c.reason) }
+        parts.append(c.at.formatted(date: .omitted, time: .shortened))
+        if c.actor == .coach { parts.append("by coach") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func canUndo(_ c: ChangeRecord) -> Bool {
+        guard let a = c.journalAction, [.editSet, .skipSet, .reviseTargets].contains(a) else { return false }
+        return !changes.contains { $0.reverts == c.id }
+    }
+}

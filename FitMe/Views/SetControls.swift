@@ -1,0 +1,229 @@
+import SwiftData
+import SwiftUI
+
+/// − value + control with large tap targets, usable mid-set.
+struct StepperBox: View {
+    let title: String
+    let value: String
+    var canDecrement = true
+    let decrement: () -> Void
+    let increment: () -> Void
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            Text(title).eyebrow()
+            HStack {
+                Button(action: decrement) { Image(systemName: "minus") }
+                    .frame(width: Theme.minTap, height: Theme.minTap)
+                    .disabled(!canDecrement)
+                    .accessibilityLabel("Less \(title.lowercased())")
+                Text(value)
+                    .font(Theme.Typography.numeric)
+                    .frame(maxWidth: .infinity)
+                    .contentTransition(.numericText())
+                Button(action: increment) { Image(systemName: "plus") }
+                    .frame(width: Theme.minTap, height: Theme.minTap)
+                    .accessibilityLabel("More \(title.lowercased())")
+            }
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Theme.Palette.ink)
+        }
+        .padding(Theme.Spacing.s)
+        .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+    }
+}
+
+struct LoadRepsInputs: View {
+    @Binding var load: Double
+    @Binding var reps: Int
+    let step: Double
+    let isBodyweight: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            if isBodyweight {
+                VStack(spacing: Theme.Spacing.xs) {
+                    Text("Weight").eyebrow()
+                    Text("BW").font(Theme.Typography.numeric).frame(minHeight: Theme.minTap)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(Theme.Spacing.s)
+                .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            } else {
+                StepperBox(title: "Weight", value: Load.kg(load), canDecrement: load > 0,
+                           decrement: { load = max(0, load - step) }, increment: { load += step })
+            }
+            StepperBox(title: "Reps", value: "\(reps)", canDecrement: reps > 0,
+                       decrement: { reps = max(0, reps - 1) }, increment: { reps += 1 })
+        }
+    }
+}
+
+/// Optional reps in reserve, 0–4. Working sets only.
+struct RIRPicker: View {
+    @Binding var value: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text("Reps left in the tank (optional)").eyebrow()
+            HStack(spacing: Theme.Spacing.xs) {
+                chip(nil, "–")
+                ForEach(0...4, id: \.self) { chip($0, "\($0)") }
+            }
+        }
+    }
+
+    private func chip(_ v: Int?, _ label: String) -> some View {
+        let selected = value == v
+        return Button { value = v } label: {
+            Text(label)
+                .font(Theme.Typography.bodyStrong)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .foregroundStyle(selected ? Theme.Palette.onAccent : Theme.Palette.ink)
+                .background(selected ? Theme.Palette.accent : Theme.Palette.background,
+                            in: RoundedRectangle(cornerRadius: 10))
+        }
+        .accessibilityLabel(v.map { "\($0) reps in reserve" } ?? "Not recorded")
+    }
+}
+
+/// One row in a set list: W1, W2, then 1, 2, 3.
+struct SetRow: View {
+    let set: WorkoutSet
+    var isNext = false
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Text(set.label)
+                .font(Theme.Typography.caption)
+                .frame(width: 30, height: 30)
+                .foregroundStyle(isNext ? Theme.Palette.onAccent : Theme.Palette.mute)
+                .background(isNext ? Theme.Palette.accent : Theme.Palette.background, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                main
+                Text(plannedLine).eyebrow()
+            }
+            Spacer()
+            trailing
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var main: some View {
+        switch set.status {
+        case .done:
+            Text(Load.set(set.actualLoadKg ?? 0, set.actualReps ?? 0)).font(Theme.Typography.bodyStrong)
+        case .skipped:
+            Text(Load.set(set.targetLoadKg, set.targetReps)).strikethrough().foregroundStyle(Theme.Palette.mute)
+        case .toDo:
+            Text(Load.set(set.targetLoadKg, set.targetReps)).font(Theme.Typography.bodyStrong)
+        }
+    }
+
+    private var plannedLine: String {
+        if set.status == .skipped { return "Skipped · \(set.skipReason?.label ?? "")" }
+        var s = "Planned \(Load.set(set.plannedLoadKg, set.plannedReps))"
+        if set.targetsRevised { s += " · revised to \(Load.set(set.targetLoadKg, set.targetReps))" }
+        if let rir = set.repsInReserve { s += " · RIR \(rir)" }
+        return s
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if set.status == .done {
+            Image(systemName: set.isBelowTarget ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(set.isBelowTarget ? Theme.Palette.hot : Theme.Palette.accent)
+                .accessibilityLabel(set.isBelowTarget ? "Below target" : "Done")
+        } else if isNext {
+            Text("Now").eyebrow()
+        }
+    }
+}
+
+/// Edit a logged set, on any day. Every save is a change record.
+struct SetEditor: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query private var profiles: [EquipmentProfile]
+
+    let set: WorkoutSet
+    @State private var load: Double
+    @State private var reps: Int
+    @State private var rir: Int?
+    @State private var confirmDelete = false
+    @State private var deleted = false
+    private let title: String
+
+    init(set: WorkoutSet) {
+        self.set = set
+        title = "\(set.entry?.exerciseName ?? "Set") · set \(set.label)"
+        _load = State(initialValue: set.actualLoadKg ?? set.targetLoadKg)
+        _reps = State(initialValue: set.actualReps ?? set.targetReps)
+        _rir = State(initialValue: set.repsInReserve)
+    }
+
+    private var exercise: Exercise? { self.set.entry?.performedExercise }
+
+    var body: some View {
+        NavigationStack {
+            if deleted {
+                Color.clear
+            } else {
+                form
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var form: some View {
+            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                Text("Planned \(Load.set(set.plannedLoadKg, set.plannedReps)) · target \(Load.set(set.targetLoadKg, set.targetReps))")
+                    .eyebrow()
+                LoadRepsInputs(load: $load, reps: $reps,
+                               step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
+                               isBodyweight: exercise?.isBodyweight ?? false)
+                if set.setType == .working { RIRPicker(value: $rir) }
+                Button("Save") {
+                    Journal(context: context).edit(set, loadKg: load, reps: reps, repsInReserve: rir)
+                    save()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                HStack {
+                    Menu("Mark as skipped") {
+                        ForEach(SkipReason.allCases, id: \.self) { reason in
+                            Button(reason.label) {
+                                Journal(context: context).skip(set, reason: reason)
+                                save()
+                            }
+                        }
+                    }
+                    Spacer()
+                    Button("Delete set", role: .destructive) { confirmDelete = true }
+                }
+                .font(Theme.Typography.body)
+                Spacer()
+            }
+            .padding(Theme.Spacing.l)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .confirmationDialog("Delete this set?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete set", role: .destructive) {
+                    deleted = true
+                    Journal(context: context).delete(set, reason: "Deleted by user")
+                    save()
+                }
+            } message: {
+                Text("It stays in your change history.")
+            }
+    }
+
+    private func save() {
+        try? context.save()
+        dismiss()
+    }
+}

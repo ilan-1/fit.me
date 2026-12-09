@@ -1,0 +1,248 @@
+import Foundation
+import SwiftData
+
+/// The only way the app changes the journal. Every method applies a change and
+/// appends a `ChangeRecord` with who, what, why and scope. Records are never deleted.
+@MainActor
+struct Journal {
+    let context: ModelContext
+    var now: () -> Date = { .now }
+
+    // MARK: Sessions
+
+    func start(_ session: Session) {
+        guard session.status == .planned else { return }
+        let before = ["status": session.statusRaw]
+        session.status = .inProgress
+        session.startedAt = now()
+        record(.startSession, actor: .user, targets: [session.id], session: session,
+               before: before, after: ["status": session.statusRaw], scope: .today)
+    }
+
+    /// Ends a session. Sets still to do are skipped with `reason`; if any working set
+    /// was left the session is marked ended early.
+    func finish(_ session: Session, effort: Int?, skipRemainingAs reason: SkipReason = .notDone, note: String = "") {
+        let remaining = session.allSets.filter { $0.status == .toDo }
+        for set in remaining {
+            set.status = .skipped
+            set.skipReason = reason
+        }
+        let endedEarly = remaining.contains { $0.setType == .working }
+        let before = ["status": session.statusRaw]
+        session.status = endedEarly ? .endedEarly : .done
+        session.endedAt = now()
+        if let started = session.startedAt {
+            session.durationMin = max(1, Int(now().timeIntervalSince(started) / 60))
+        }
+        session.effort = effort
+        var after = ["status": session.statusRaw]
+        if let effort { after["effort"] = String(effort) }
+        record(.endSession, actor: .user, targets: [session.id] + remaining.map(\.id), session: session,
+               before: before, after: after, scope: .today,
+               reason: note.isEmpty ? (endedEarly ? reason.label : "") : note)
+    }
+
+    // MARK: Sets
+
+    /// Log a set from the set card (or a fact the user just told the coach). Saves at once.
+    func log(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int? = nil, via: LoggedVia = .setCard) {
+        let before = Snapshot.of(set)
+        set.actualLoadKg = loadKg
+        set.actualReps = reps
+        set.repsInReserve = set.setType == .working ? repsInReserve.map { min(max($0, 0), 4) } : nil
+        set.status = .done
+        set.skipReason = nil
+        set.loggedVia = via
+        set.loggedAt = now()
+        startIfNeeded(set.entry?.session)
+        let d = Snapshot.diff(before, Snapshot.of(set))
+        record(.logSet, actor: via == .coach ? .coach : .user, targets: [set.id], session: set.entry?.session,
+               before: d.before, after: d.after, scope: .thisSet)
+    }
+
+    /// Change a logged set later, on any past day.
+    func edit(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int?, reason: String = "") {
+        let before = Snapshot.of(set)
+        set.actualLoadKg = loadKg
+        set.actualReps = reps
+        set.repsInReserve = set.setType == .working ? repsInReserve : nil
+        set.status = .done
+        set.skipReason = nil
+        set.loggedVia = .laterEdit
+        if set.loggedAt == nil { set.loggedAt = now() }
+        let d = Snapshot.diff(before, Snapshot.of(set))
+        guard !d.after.isEmpty else { return }
+        record(.editSet, actor: .user, targets: [set.id], session: set.entry?.session,
+               before: d.before, after: d.after, scope: .thisSet, reason: reason)
+    }
+
+    func skip(_ set: WorkoutSet, reason: SkipReason) {
+        let before = Snapshot.of(set)
+        set.status = .skipped
+        set.skipReason = reason
+        set.actualLoadKg = nil
+        set.actualReps = nil
+        set.repsInReserve = nil
+        let d = Snapshot.diff(before, Snapshot.of(set))
+        record(.skipSet, actor: .user, targets: [set.id], session: set.entry?.session,
+               before: d.before, after: d.after, scope: .thisSet, reason: reason.label)
+    }
+
+    /// Add a set (for example one missed in logging). It copies the last set of the same type.
+    @discardableResult
+    func addSet(to entry: ExerciseEntry, type: SetType = .working) -> WorkoutSet {
+        let same = entry.orderedSets.filter { $0.setType == type }
+        let template = same.last
+        let set = WorkoutSet(
+            index: (same.map(\.index).max() ?? 0) + 1,
+            type: type,
+            plannedLoadKg: template?.targetLoadKg ?? 0,
+            plannedReps: template?.targetReps ?? 10
+        )
+        // Planned values are frozen once a session starts, so a set added mid-session
+        // has nothing planned beyond what it copies as its target.
+        context.insert(set)
+        set.entry = entry
+        record(.addSet, actor: .user, targets: [set.id, entry.id], session: entry.session,
+               after: Snapshot.of(set), scope: .thisSet)
+        return set
+    }
+
+    /// Deleting a logged set removes it from the journal; the change record keeps what it held.
+    func delete(_ set: WorkoutSet, reason: String = "") {
+        let before = Snapshot.of(set)
+        let session = set.entry?.session
+        let id = set.id
+        context.delete(set)
+        record(.deleteSet, actor: .user, targets: [id], session: session,
+               before: before, scope: .thisSet, reason: reason)
+    }
+
+    /// Revise today's targets on sets still to do. Planned values never change.
+    func reviseTargets(_ sets: [WorkoutSet], loadKg: Double, reps: Int, actor: ChangeActor = .user, reason: String) {
+        let open = sets.filter { $0.status == .toDo }
+        guard !open.isEmpty else { return }
+        var before: [String: String] = [:]
+        var after: [String: String] = [:]
+        for set in open {
+            before["\(set.id).targetLoadKg"] = Snapshot.num(set.targetLoadKg)
+            before["\(set.id).targetReps"] = String(set.targetReps)
+            set.targetLoadKg = loadKg
+            set.targetReps = reps
+            after["\(set.id).targetLoadKg"] = Snapshot.num(loadKg)
+            after["\(set.id).targetReps"] = String(reps)
+        }
+        record(.reviseTargets, actor: actor, targets: open.map(\.id), session: open.first?.entry?.session,
+               before: before, after: after, scope: .today, reason: reason)
+    }
+
+    // MARK: Undo
+
+    /// Reverse a set-level change by writing a new record. Returns false if it can't be undone.
+    @discardableResult
+    func undo(_ change: ChangeRecord) -> Bool {
+        guard let action = change.journalAction,
+              [.logSet, .editSet, .skipSet, .reviseTargets].contains(action) else { return false }
+        let ids = change.targetIDs
+        let descriptor = FetchDescriptor<WorkoutSet>(predicate: #Predicate { ids.contains($0.id) })
+        guard let sets = try? context.fetch(descriptor), !sets.isEmpty else { return false }
+        let multi = action == .reviseTargets
+        for set in sets {
+            let prefix = multi ? "\(set.id)." : ""
+            let fields = change.before.filter { $0.key.hasPrefix(prefix) }
+                .reduce(into: [String: String]()) { $0[String($1.key.dropFirst(prefix.count))] = $1.value }
+            // Fields that were empty before the change are absent from `before`.
+            let cleared = change.after.keys
+                .filter { $0.hasPrefix(prefix) }
+                .map { String($0.dropFirst(prefix.count)) }
+                .filter { fields[$0] == nil }
+            Snapshot.apply(fields, clearing: cleared, to: set)
+        }
+        record(.undo, actor: .user, targets: change.targetIDs, session: sets.first?.entry?.session,
+               before: change.after, after: change.before, scope: change.scope,
+               reason: "Undo", reverts: change.id)
+        return true
+    }
+
+    // MARK: Helpers
+
+    private func startIfNeeded(_ session: Session?) {
+        guard let session, session.status == .planned else { return }
+        start(session)
+    }
+
+    private func record(
+        _ action: JournalAction,
+        actor: ChangeActor,
+        targets: [UUID],
+        session: Session?,
+        before: [String: String] = [:],
+        after: [String: String] = [:],
+        scope: ChangeScope,
+        reason: String = "",
+        reverts: UUID? = nil
+    ) {
+        context.insert(ChangeRecord(
+            at: now(), actor: actor, action: action, targetIDs: targets, sessionID: session?.id,
+            before: before, after: after, scope: scope, reason: reason, reverts: reverts
+        ))
+    }
+}
+
+/// Field-level snapshots of a set for change records.
+enum Snapshot {
+    static func num(_ v: Double) -> String {
+        v == v.rounded() ? String(Int(v)) : String(v)
+    }
+
+    static func of(_ set: WorkoutSet) -> [String: String] {
+        var d: [String: String] = [
+            "status": set.statusRaw,
+            "targetLoadKg": num(set.targetLoadKg),
+            "targetReps": String(set.targetReps),
+        ]
+        if let v = set.actualLoadKg { d["actualLoadKg"] = num(v) }
+        if let v = set.actualReps { d["actualReps"] = String(v) }
+        if let v = set.repsInReserve { d["repsInReserve"] = String(v) }
+        if let v = set.skipReasonRaw { d["skipReason"] = v }
+        if let v = set.loggedViaRaw { d["loggedVia"] = v }
+        return d
+    }
+
+    /// Only the fields that changed.
+    static func diff(_ old: [String: String], _ new: [String: String]) -> (before: [String: String], after: [String: String]) {
+        var b: [String: String] = [:]
+        var a: [String: String] = [:]
+        for key in Set(old.keys).union(new.keys) where old[key] != new[key] {
+            b[key] = old[key]
+            a[key] = new[key]
+        }
+        return (b, a)
+    }
+
+    static func apply(_ fields: [String: String], clearing: [String], to set: WorkoutSet) {
+        for key in clearing {
+            switch key {
+            case "actualLoadKg": set.actualLoadKg = nil
+            case "actualReps": set.actualReps = nil
+            case "repsInReserve": set.repsInReserve = nil
+            case "skipReason": set.skipReasonRaw = nil
+            case "loggedVia": set.loggedViaRaw = nil
+            default: break
+            }
+        }
+        for (key, value) in fields {
+            switch key {
+            case "status": set.statusRaw = value
+            case "targetLoadKg": set.targetLoadKg = Double(value) ?? set.targetLoadKg
+            case "targetReps": set.targetReps = Int(value) ?? set.targetReps
+            case "actualLoadKg": set.actualLoadKg = Double(value)
+            case "actualReps": set.actualReps = Int(value)
+            case "repsInReserve": set.repsInReserve = Int(value)
+            case "skipReason": set.skipReasonRaw = value
+            case "loggedVia": set.loggedViaRaw = value
+            default: break
+            }
+        }
+    }
+}
