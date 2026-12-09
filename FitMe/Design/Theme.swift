@@ -1,32 +1,68 @@
+import CoreText
 import SwiftUI
 import UIKit
 
-/// Design tokens. Every screen reads colours, type, spacing and radii from here,
-/// so the visual style from the design system (Figma) can be swapped in one place.
-/// Values are taken from the clickable prototype for now.
+/// Design tokens: the "Mono Lab" style from the Fit.me Figma file
+/// (https://www.figma.com/design/jQVyy5iE9TEyEo39LtwmZY). Every screen reads colours,
+/// type, spacing and radii from here. Black is the primary action colour; signal
+/// orange marks anything live (current set, other sports, finish, records).
 enum Theme {
     enum Palette {
-        static let background = Color(light: 0xF6F7FB, dark: 0x0E1120)
-        static let card = Color(light: 0xFFFFFF, dark: 0x171B2E)
-        static let ink = Color(light: 0x10131F, dark: 0xEEF0FA)
-        static let mute = Color(light: 0x555C73, dark: 0xA3A9C2)
-        static let line = Color(light: 0xE2E5EF, dark: 0x262B44)
-        static let accent = Color(light: 0x2442D6, dark: 0x8197FF)
-        static let onAccent = Color(light: 0xFFFFFF, dark: 0x0B0E1C)
-        static let accentSoft = Color(light: 0xE8ECFD, dark: 0x1D2547)
-        /// Highlights: other sports, below-target sets, finish.
-        static let hot = Color(light: 0xE2461F, dark: 0xFF7A57)
-        static let hotSoft = Color(light: 0xFFF0EB, dark: 0x3A1D16)
+        // Figma: color/bg/canvas, bg/surface, text/primary, text/secondary, border/default
+        static let background = Color(light: 0xFAFAF7, dark: 0x0B0B0A)
+        static let card = Color(light: 0xFFFFFF, dark: 0x161615)
+        static let sunken = Color(light: 0xECECE7, dark: 0x242422)
+        static let ink = Color(light: 0x0A0A0A, dark: 0xFAFAF7)
+        static let mute = Color(light: 0x6B6B66, dark: 0xA3A39D)
+        static let line = Color(light: 0xE5E5E0, dark: 0x242422)
+        /// Primary actions and hero cards (Figma: bg/inverse). Black on light, paper on dark.
+        static let accent = Color(light: 0x0A0A0A, dark: 0xFAFAF7)
+        static let onAccent = Color(light: 0xFAFAF7, dark: 0x0A0A0A)
+        static let accentSoft = Color(light: 0xECECE7, dark: 0x242422)
+        /// Signal orange (Figma: accent/signal): live state, current set, coach.
+        static let signal = Color(light: 0xFF4F00, dark: 0xFF6A2B)
+        static let onSignal = Color(light: 0xFFFFFF, dark: 0x0A0A0A)
+        static let signalSoft = Color(light: 0xFFF0E8, dark: 0x2A1508)
+        /// Orange for small text, darker on light for contrast (Figma: text/accent).
+        static let signalText = Color(light: 0xC73E00, dark: 0xFF6A2B)
+        /// Highlights: other sports, below-target sets, finish. Same as signal in Mono Lab.
+        static let hot = signal
+        static let hotSoft = signalSoft
+        static let success = Color(light: 0x1F9D55, dark: 0x3DD68C)
+        static let danger = Color(light: 0xD92D20, dark: 0xFF6B5E)
     }
 
+    /// Space Grotesk for headlines, the system face (SF Pro) for text,
+    /// JetBrains Mono for weights, reps and other numbers.
     enum Typography {
-        static let largeTitle = Font.system(size: 32, weight: .bold, design: .default)
-        static let title = Font.system(size: 26, weight: .bold)
-        static let heading = Font.system(size: 19, weight: .semibold)
+        static let largeTitle = Font.custom(FontName.display, size: 32, relativeTo: .largeTitle)
+        static let title = Font.custom(FontName.display, size: 26, relativeTo: .title)
+        static let heading = Font.custom(FontName.display, size: 20, relativeTo: .title3)
         static let body = Font.system(size: 16)
         static let bodyStrong = Font.system(size: 16, weight: .semibold)
         static let caption = Font.system(size: 13, weight: .medium)
-        static let numeric = Font.system(size: 22, weight: .bold).monospacedDigit()
+        /// Uppercase label above a section: use with .textCase(.uppercase) and .tracking(1).
+        static let overline = Font.system(size: 12, weight: .semibold)
+        static let numeric = Font.custom(FontName.mono, size: 22, relativeTo: .title2)
+        static let dataLarge = Font.custom(FontName.mono, size: 28, relativeTo: .title)
+        static let dataHero = Font.custom(FontName.mono, size: 56, relativeTo: .largeTitle)
+        static let data = Font.custom(FontName.mono, size: 15, relativeTo: .body)
+        static let dataSmall = Font.custom(FontName.mono, size: 13, relativeTo: .footnote)
+    }
+
+    enum FontName {
+        static let display = "SpaceGrotesk-Bold"
+        static let mono = "JetBrainsMono-Medium"
+        static let monoBold = "JetBrainsMono-Bold"
+        static let files = ["SpaceGrotesk-Bold", "JetBrainsMono-Medium", "JetBrainsMono-Bold"]
+    }
+
+    /// Registers the bundled fonts so no Info.plist entry is needed. Call once at launch.
+    static func registerFonts() {
+        for name in FontName.files {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
     }
 
     enum Spacing {
@@ -35,12 +71,14 @@ enum Theme {
         static let m: CGFloat = 12
         static let l: CGFloat = 16
         static let xl: CGFloat = 20
-        static let xxl: CGFloat = 28
+        static let xxl: CGFloat = 24
+        static let xxxl: CGFloat = 32
     }
 
     enum Radius {
         static let card: CGFloat = 20
-        static let control: CGFloat = 14
+        static let control: CGFloat = 12
+        static let sheet: CGFloat = 28
         static let pill: CGFloat = 999
     }
 
@@ -108,6 +146,11 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+extension PrimaryButtonStyle {
+    /// Orange button for live actions such as Start workout and Log set.
+    static var signal: PrimaryButtonStyle { PrimaryButtonStyle(tint: Theme.Palette.signal, foreground: Theme.Palette.onSignal) }
+}
+
 struct GhostButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -122,8 +165,8 @@ struct GhostButtonStyle: ButtonStyle {
 
 struct Pill: View {
     let text: String
-    var tint: Color = Theme.Palette.accentSoft
-    var foreground: Color = Theme.Palette.accent
+    var tint: Color = Theme.Palette.signalSoft
+    var foreground: Color = Theme.Palette.signalText
 
     var body: some View {
         Text(text)

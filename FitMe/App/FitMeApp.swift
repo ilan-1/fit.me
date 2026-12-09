@@ -7,6 +7,7 @@ struct FitMeApp: App {
     @State private var health = HealthService()
 
     init() {
+        Theme.registerFonts()
         let schema = Schema(JournalSchema.models)
         do {
             container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema))
@@ -21,7 +22,7 @@ struct FitMeApp: App {
         WindowGroup {
             RootView()
                 .environment(health)
-                .tint(Theme.Palette.accent)
+                .tint(Theme.Palette.signal)
         }
         .modelContainer(container)
     }
