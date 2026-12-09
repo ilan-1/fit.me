@@ -164,7 +164,7 @@ struct SetEditor: View {
         _rir = State(initialValue: set.repsInReserve)
     }
 
-    private var exercise: Exercise? { set.entry?.performedExercise }
+    private var exercise: Exercise? { self.set.entry?.performedExercise }
 
     var body: some View {
         NavigationStack {
