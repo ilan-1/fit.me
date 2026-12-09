@@ -38,12 +38,12 @@ final class ChatGPTAccount {
         var name: String?
     }
 
-    static let issuer = "https://auth.openai.com"
-    static let resource = "https://api.openai.com/v1"
-    static let scopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
-    static let appName = "Fit.me"
+    nonisolated static let issuer = "https://auth.openai.com"
+    nonisolated static let resource = "https://api.openai.com/v1"
+    nonisolated static let scopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+    nonisolated static let appName = "Fit.me"
     /// The model the coach uses until the user picks another, when the account offers it.
-    static let preferredDefaultModel = "gpt-6.2-sol"
+    nonisolated static let preferredDefaultModel = "gpt-6.2-sol"
 
     private static let credentialsAccount = "credentials"
     /// Kept apart from the credentials so a failed code exchange never registers the app twice.

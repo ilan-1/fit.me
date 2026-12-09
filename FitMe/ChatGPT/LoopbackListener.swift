@@ -27,13 +27,13 @@ final class LoopbackListener: @unchecked Sendable {
     /// Starts listening and returns the redirect URI to send in the authorization request.
     func start() async throws -> String {
         try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, Error>) in
-            var resumed = false
+            let once = Once()
             listener.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
-                    if !resumed { resumed = true; ready.resume() }
+                    if once.claim() { ready.resume() }
                 case .failed(let error):
-                    if !resumed { resumed = true; ready.resume(throwing: error) } else { self?.finish(.failure(error)) }
+                    if once.claim() { ready.resume(throwing: error) } else { self?.finish(.failure(error)) }
                 default:
                     break
                 }
@@ -114,5 +114,19 @@ final class LoopbackListener: @unchecked Sendable {
         let head = "HTTP/1.1 \(status)\r\nContent-Type: \(html ? "text/html" : "text/plain"); charset=utf-8\r\n" +
             "Content-Length: \(bytes.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8) + bytes, completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+/// True for the first caller only, from any thread.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
     }
 }
