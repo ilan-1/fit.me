@@ -1,0 +1,186 @@
+import Foundation
+
+/// Computed metrics. Pure functions over plain values so they are easy to test
+/// and can be recomputed after any journal change. Warm-ups and skipped sets
+/// never count. The coach receives the results; the model never does arithmetic.
+enum Metrics {
+
+    /// A done set, flattened out of the journal.
+    struct SetSample: Hashable {
+        var exerciseKey: String
+        var date: Date
+        var setType: SetType
+        var status: SetStatus
+        var loadKg: Double
+        var reps: Int
+        var isPerSide: Bool
+        var isBodyweight: Bool
+
+        var counts: Bool { setType == .working && status == .done }
+    }
+
+    // MARK: Estimated 1-rep max
+
+    /// Epley: load × (1 + reps / 30). Only sets of 1–12 reps give an estimate.
+    static func epley(loadKg: Double, reps: Int) -> Double? {
+        guard reps > 0, reps <= 12, loadKg > 0 else { return nil }
+        return loadKg * (1 + Double(reps) / 30)
+    }
+
+    // MARK: Volume
+
+    struct Volume: Equatable {
+        var kg: Double = 0
+        /// Bodyweight exercises count reps only.
+        var bodyweightReps: Int = 0
+    }
+
+    /// Sum of load × reps over working sets that are done. One-arm exercises count both sides.
+    static func volume(_ sets: [SetSample]) -> Volume {
+        sets.filter(\.counts).reduce(into: Volume()) { total, s in
+            if s.isBodyweight || s.loadKg == 0 {
+                total.bodyweightReps += s.reps * (s.isPerSide ? 2 : 1)
+            } else {
+                total.kg += s.loadKg * Double(s.reps) * (s.isPerSide ? 2 : 1)
+            }
+        }
+    }
+
+    // MARK: Personal records
+
+    struct Record: Equatable {
+        var exerciseKey: String
+        var date: Date
+        var loadKg: Double
+        var reps: Int
+        /// e1RM in kg, or reps for bodyweight exercises.
+        var value: Double
+    }
+
+    /// Score used for records: e1RM, or reps for bodyweight.
+    static func score(_ s: SetSample) -> Double? {
+        s.isBodyweight || s.loadKg == 0 ? Double(s.reps) : epley(loadKg: s.loadKg, reps: s.reps)
+    }
+
+    /// Best set per exercise across all history.
+    static func bests(_ sets: [SetSample]) -> [String: Record] {
+        var out: [String: Record] = [:]
+        for s in sets where s.counts {
+            guard let v = score(s) else { continue }
+            if v > (out[s.exerciseKey]?.value ?? -1) {
+                out[s.exerciseKey] = Record(exerciseKey: s.exerciseKey, date: s.date, loadKg: s.loadKg, reps: s.reps, value: v)
+            }
+        }
+        return out
+    }
+
+    /// Sets in `new` that beat the best from `history` (the set before this session).
+    /// Returns the best new record per exercise.
+    static func newRecords(history: [SetSample], new: [SetSample]) -> [Record] {
+        let previous = bests(history)
+        let candidates = bests(new)
+        return candidates.values
+            .filter { rec in
+                guard let prev = previous[rec.exerciseKey] else { return false } // first time is not a record
+                return rec.value > prev.value + 0.05
+            }
+            .sorted { $0.exerciseKey < $1.exerciseKey }
+    }
+
+    // MARK: Goal progress
+
+    /// Best reps achieved at (or above) the goal's load, capped at the target reps.
+    static func goalProgress(_ sets: [SetSample], exerciseKey: String, targetLoadKg: Double, targetReps: Int) -> Int {
+        let best = sets
+            .filter { $0.counts && $0.exerciseKey == exerciseKey && $0.loadKg >= targetLoadKg }
+            .map(\.reps)
+            .max() ?? 0
+        return min(best, targetReps)
+    }
+
+    // MARK: Adherence
+
+    /// Done working sets ÷ planned working sets.
+    static func adherence(_ sets: [SetSample]) -> Double? {
+        let planned = sets.filter { $0.setType == .working }
+        guard !planned.isEmpty else { return nil }
+        return Double(planned.filter { $0.status == .done }.count) / Double(planned.count)
+    }
+
+    // MARK: Weekly load
+
+    struct LoadSample {
+        var date: Date
+        var minutes: Int
+        var effort: Int
+    }
+
+    struct WeeklyLoad: Equatable {
+        var last7Days: Double
+        /// Average weekly load over the 28 days before today.
+        var weeklyAverage28: Double
+        var ratio: Double? { weeklyAverage28 > 0 ? last7Days / weeklyAverage28 : nil }
+    }
+
+    /// Minutes × effort for gym sessions and other activities.
+    static func weeklyLoad(_ samples: [LoadSample], now: Date, calendar: Calendar = .current) -> WeeklyLoad {
+        let today = calendar.startOfDay(for: now)
+        let start7 = calendar.date(byAdding: .day, value: -6, to: today)!
+        let start28 = calendar.date(byAdding: .day, value: -27, to: today)!
+        func sum(from: Date) -> Double {
+            samples
+                .filter { $0.date >= from && $0.date <= now }
+                .reduce(0) { $0 + Double($1.minutes * $1.effort) }
+        }
+        return WeeklyLoad(last7Days: sum(from: start7), weeklyAverage28: sum(from: start28) / 4)
+    }
+
+    // MARK: Streak
+
+    /// Consecutive weeks where sessions done reached the weekly target.
+    /// `sessionsDonePerWeek` is ordered oldest to newest and ends with the current week.
+    /// The current week extends the streak once it counts, and never breaks it while in progress.
+    static func streak(sessionsDonePerWeek: [Int], weeklyTarget: Int) -> Int {
+        guard weeklyTarget > 0, let current = sessionsDonePerWeek.last else { return 0 }
+        var count = current >= weeklyTarget ? 1 : 0
+        for done in sessionsDonePerWeek.dropLast().reversed() {
+            guard done >= weeklyTarget else { break }
+            count += 1
+        }
+        return count
+    }
+
+    // MARK: Recovery flags
+
+    enum RecoveryFlag: String, CaseIterable {
+        case shortSleep
+        case highRestingHeartRate
+        case lowHRV
+
+        var label: String {
+            switch self {
+            case .shortSleep: "Under 6 hours of sleep"
+            case .highRestingHeartRate: "Resting heart rate up"
+            case .lowHRV: "HRV below your normal"
+            }
+        }
+    }
+
+    /// HRV counts as "clearly below" baseline under this fraction of it. Tunable.
+    static let hrvLowFraction = 0.85
+
+    /// Flags computed on the phone. Missing signals are unknown, never normal, so they raise no flag.
+    static func recoveryFlags(
+        sleepHours: Double?,
+        restingHR: Double?,
+        restingHRBaseline: Double?,
+        hrv: Double?,
+        hrvBaseline: Double?
+    ) -> [RecoveryFlag] {
+        var flags: [RecoveryFlag] = []
+        if let sleep = sleepHours, sleep < 6 { flags.append(.shortSleep) }
+        if let rhr = restingHR, let base = restingHRBaseline, rhr - base >= 5 { flags.append(.highRestingHeartRate) }
+        if let h = hrv, let base = hrvBaseline, base > 0, h < base * hrvLowFraction { flags.append(.lowHRV) }
+        return flags
+    }
+}
