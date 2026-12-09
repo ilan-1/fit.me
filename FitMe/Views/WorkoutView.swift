@@ -140,7 +140,7 @@ struct WorkoutView: View {
                                isBodyweight: exercise?.isBodyweight ?? false)
                 if next.setType == .working { RIRPicker(value: $rir) }
                 Button("Log set \(next.label)") { log(next, in: entry) }
-                    .buttonStyle(PrimaryButtonStyle())
+                    .buttonStyle(PrimaryButtonStyle.signal)
                 HStack {
                     Menu("Skip set") {
                         ForEach(SkipReason.allCases, id: \.self) { reason in
@@ -166,7 +166,7 @@ struct WorkoutView: View {
                 .buttonStyle(PrimaryButtonStyle())
             } else {
                 Button("Finish workout") { finishing = true }
-                    .buttonStyle(PrimaryButtonStyle(tint: Theme.Palette.hot, foreground: .white))
+                    .buttonStyle(PrimaryButtonStyle.signal)
             }
         }
         .card()

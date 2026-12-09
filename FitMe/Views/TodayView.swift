@@ -76,7 +76,7 @@ struct TodayView: View {
                 Text(session.status.isFinished ? "Workout done · see recap"
                      : session.status == .inProgress ? "Resume workout" : "Start workout")
             }
-            .buttonStyle(PrimaryButtonStyle(tint: Theme.Palette.onAccent, foreground: Theme.Palette.accent))
+            .buttonStyle(PrimaryButtonStyle.signal)
             .padding(.top, Theme.Spacing.s)
         }
         .foregroundStyle(Theme.Palette.onAccent)
