@@ -45,7 +45,8 @@ struct Journal {
     // MARK: Sets
 
     /// Log a set from the set card (or a fact the user just told the coach). Saves at once.
-    func log(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int? = nil, via: LoggedVia = .setCard) {
+    func log(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int? = nil, via: LoggedVia = .setCard,
+             coachRequestID: UUID? = nil) {
         let before = Snapshot.of(set)
         set.actualLoadKg = loadKg
         set.actualReps = reps
@@ -57,7 +58,7 @@ struct Journal {
         startIfNeeded(set.entry?.session)
         let d = Snapshot.diff(before, Snapshot.of(set))
         record(.logSet, actor: via == .coach ? .coach : .user, targets: [set.id], session: set.entry?.session,
-               before: d.before, after: d.after, scope: .thisSet)
+               before: d.before, after: d.after, scope: .thisSet, coachRequestID: coachRequestID)
     }
 
     /// Change a logged set later, on any past day.
@@ -119,7 +120,8 @@ struct Journal {
     }
 
     /// Revise today's targets on sets still to do. Planned values never change.
-    func reviseTargets(_ sets: [WorkoutSet], loadKg: Double, reps: Int, actor: ChangeActor = .user, reason: String) {
+    func reviseTargets(_ sets: [WorkoutSet], loadKg: Double, reps: Int, actor: ChangeActor = .user, reason: String,
+                       coachRequestID: UUID? = nil) {
         let open = sets.filter { $0.status == .toDo }
         guard !open.isEmpty else { return }
         var before: [String: String] = [:]
@@ -133,7 +135,7 @@ struct Journal {
             after["\(set.id).targetReps"] = String(reps)
         }
         record(.reviseTargets, actor: actor, targets: open.map(\.id), session: open.first?.entry?.session,
-               before: before, after: after, scope: .today, reason: reason)
+               before: before, after: after, scope: .today, reason: reason, coachRequestID: coachRequestID)
     }
 
     // MARK: Undo
@@ -166,12 +168,13 @@ struct Journal {
 
     // MARK: Helpers
 
-    private func startIfNeeded(_ session: Session?) {
+    func startIfNeeded(_ session: Session?) {
         guard let session, session.status == .planned else { return }
         start(session)
     }
 
-    private func record(
+    /// Appends a change record. Only `Journal` and its extensions call this.
+    func record(
         _ action: JournalAction,
         actor: ChangeActor,
         targets: [UUID],
@@ -180,11 +183,12 @@ struct Journal {
         after: [String: String] = [:],
         scope: ChangeScope,
         reason: String = "",
+        coachRequestID: UUID? = nil,
         reverts: UUID? = nil
     ) {
         context.insert(ChangeRecord(
             at: now(), actor: actor, action: action, targetIDs: targets, sessionID: session?.id,
-            before: before, after: after, scope: scope, reason: reason, reverts: reverts
+            before: before, after: after, scope: scope, reason: reason, coachRequestID: coachRequestID, reverts: reverts
         ))
     }
 }

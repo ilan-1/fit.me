@@ -5,6 +5,7 @@ import SwiftUI
 struct FitMeApp: App {
     let container: ModelContainer
     @State private var health = HealthService()
+    @State private var chatGPT = ChatGPTAccount()
 
     init() {
         Theme.registerFonts()
@@ -22,6 +23,7 @@ struct FitMeApp: App {
         WindowGroup {
             RootView()
                 .environment(health)
+                .environment(chatGPT)
                 .tint(Theme.Palette.signal)
         }
         .modelContainer(container)

@@ -6,9 +6,11 @@ struct TodayView: View {
     @Environment(HealthService.self) private var health
     @Query(sort: \Session.date) private var sessions: [Session]
     @Query private var schedules: [Schedule]
+    @Query(filter: #Predicate<CoachReminder> { $0.isDone == false }, sort: \CoachReminder.day) private var reminders: [CoachReminder]
 
     @State private var workout: Presented<Session>?
     @State private var recap: Presented<Session>?
+    @State private var settings = false
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var todays: [Session] {
@@ -27,11 +29,30 @@ struct TodayView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide)).eyebrow()
-                        Text("Today").font(Theme.Typography.largeTitle)
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide)).eyebrow()
+                            Text("Today").font(Theme.Typography.largeTitle)
+                        }
+                        Spacer()
+                        Button { settings = true } label: { Image(systemName: "gearshape").font(.title3) }
+                            .frame(width: Theme.minTap, height: Theme.minTap)
+                            .accessibilityLabel("Settings")
                     }
                     .padding(.bottom, Theme.Spacing.xs)
+
+                    ForEach(reminders.filter { $0.day <= cal.startOfDay(for: .now) }, id: \.id) { reminder in
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(reminder.text, systemImage: "bell")
+                            Spacer()
+                            Button("Done") {
+                                reminder.isDone = true
+                                try? context.save()
+                            }
+                            .font(Theme.Typography.bodyStrong)
+                        }
+                        .card()
+                    }
 
                     if let session = gymToday {
                         hero(session)
@@ -55,6 +76,7 @@ struct TodayView: View {
                 if finished { recap = Presented(item.value) }
             }
         }
+        .sheet(isPresented: $settings) { SettingsView() }
         .sheet(item: $recap) { item in
             NavigationStack { RecapView(session: item.value, showsDone: true) }
         }
