@@ -7,8 +7,8 @@ struct TodayView: View {
     @Query(sort: \Session.date) private var sessions: [Session]
     @Query private var schedules: [Schedule]
 
-    @State private var workout: Session?
-    @State private var recap: Session?
+    @State private var workout: Presented<Session>?
+    @State private var recap: Presented<Session>?
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var todays: [Session] {
@@ -39,7 +39,7 @@ struct TodayView: View {
                     } else {
                         restCard
                     }
-                    ForEach(activitiesToday) { ActivityRow(session: $0).card() }
+                    ForEach(activitiesToday, id: \.id) { ActivityRow(session: $0).card() }
                     weekCard
                     RecoveryCard()
                 }
@@ -49,14 +49,14 @@ struct TodayView: View {
             .background(Theme.Palette.background)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .fullScreenCover(item: $workout) { session in
-            WorkoutView(session: session) { finished in
+        .fullScreenCover(item: $workout) { item in
+            WorkoutView(session: item.value) { finished in
                 workout = nil
-                if finished { recap = session }
+                if finished { recap = Presented(item.value) }
             }
         }
-        .sheet(item: $recap) { session in
-            NavigationStack { RecapView(session: session, showsDone: true) }
+        .sheet(item: $recap) { item in
+            NavigationStack { RecapView(session: item.value, showsDone: true) }
         }
         .task { await syncHealth() }
     }
@@ -71,7 +71,7 @@ struct TodayView: View {
                 Text(session.summary).font(Theme.Typography.body).opacity(0.9)
             }
             Button {
-                if session.status.isFinished { recap = session } else { workout = session }
+                if session.status.isFinished { recap = Presented(session) } else { workout = Presented(session) }
             } label: {
                 Text(session.status.isFinished ? "Workout done · see recap"
                      : session.status == .inProgress ? "Resume workout" : "Start workout")
@@ -85,7 +85,7 @@ struct TodayView: View {
 
     private func exercises(_ session: Session) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            ForEach(session.orderedEntries) { entry in
+            ForEach(session.orderedEntries, id: \.id) { entry in
                 HStack(alignment: .firstTextBaseline) {
                     Text(entry.exerciseName).font(Theme.Typography.bodyStrong)
                     Spacer()

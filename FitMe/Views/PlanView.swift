@@ -49,7 +49,7 @@ struct PlanView: View {
                 if daySessions.isEmpty {
                     dayRow(day, title: "Rest", subtitle: nil, sessions: [], highlight: highlightToday && cal.isDateInToday(day))
                 } else {
-                    ForEach(daySessions) { s in
+                    ForEach(daySessions, id: \.id) { s in
                         NavigationLink(value: s) {
                             dayRow(day, title: s.title, subtitle: subtitle(s), sessions: [s],
                                    highlight: highlightToday && cal.isDateInToday(day))

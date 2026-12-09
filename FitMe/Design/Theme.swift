@@ -134,3 +134,10 @@ struct Pill: View {
             .background(tint, in: Capsule())
     }
 }
+
+/// Wraps a model for `sheet(item:)` and `fullScreenCover(item:)`, keyed by object identity.
+struct Presented<Value: AnyObject>: Identifiable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+    var id: ObjectIdentifier { ObjectIdentifier(value) }
+}

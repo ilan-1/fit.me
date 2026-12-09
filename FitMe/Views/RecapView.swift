@@ -10,7 +10,7 @@ struct RecapView: View {
     let session: Session
     var showsDone = false
 
-    @State private var editing: WorkoutSet?
+    @State private var editing: Presented<WorkoutSet>?
     @State private var changes: [ChangeRecord] = []
     @State private var records: [Metrics.Record] = []
 
@@ -39,7 +39,7 @@ struct RecapView: View {
         .background(Theme.Palette.background)
         .navigationTitle(session.date.formatted(.dateTime.weekday(.wide).day().month()))
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $editing, onDismiss: reload) { SetEditor(set: $0) }
+        .sheet(item: $editing, onDismiss: reload) { SetEditor(set: $0.value) }
         .onAppear(perform: reload)
     }
 
@@ -99,19 +99,19 @@ struct RecapView: View {
 
     private var whatYouDid: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            ForEach(session.orderedEntries) { entry in
+            ForEach(session.orderedEntries, id: \.id) { entry in
                 VStack(alignment: .leading, spacing: 0) {
                     Text(entry.exerciseName).font(Theme.Typography.heading)
                     if entry.isSwapped { Text("Swapped from \(entry.plannedExercise?.name ?? "")").eyebrow() }
-                    ForEach(entry.orderedSets) { set in
+                    ForEach(entry.orderedSets, id: \.id) { set in
                         SetRow(set: set)
-                            .onTapGesture { editing = set }
+                            .onTapGesture { editing = Presented(set) }
                             .accessibilityAddTraits(.isButton)
                     }
                     Button {
                         let set = journal.addSet(to: entry)
                         try? context.save()
-                        editing = set
+                        editing = Presented(set)
                     } label: {
                         Label("Add a missed set", systemImage: "plus").font(Theme.Typography.caption)
                     }
@@ -127,7 +127,7 @@ struct RecapView: View {
             if changes.isEmpty {
                 Text("No changes. You did the plan as written.").foregroundStyle(Theme.Palette.mute)
             }
-            ForEach(changes) { change in
+            ForEach(changes, id: \.id) { change in
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(describe(change)).font(Theme.Typography.body)

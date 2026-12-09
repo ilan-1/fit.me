@@ -17,7 +17,7 @@ struct WorkoutView: View {
     @State private var rir: Int?
     @State private var restEnd: Date?
     @State private var restLength: TimeInterval = 90
-    @State private var editing: WorkoutSet?
+    @State private var editing: Presented<WorkoutSet>?
     @State private var finishing = false
 
     private var journal: Journal { Journal(context: context) }
@@ -43,7 +43,7 @@ struct WorkoutView: View {
             current = entries.firstIndex { !$0.isComplete } ?? 0
             syncInputs()
         }
-        .sheet(item: $editing, onDismiss: syncInputs) { SetEditor(set: $0) }
+        .sheet(item: $editing, onDismiss: syncInputs) { SetEditor(set: $0.value) }
         .sheet(isPresented: $finishing) {
             FinishSheet(session: session) { effort in
                 journal.finish(session, effort: effort, skipRemainingAs: .notDone)
@@ -124,9 +124,9 @@ struct WorkoutView: View {
             }
 
             VStack(spacing: 0) {
-                ForEach(entry.orderedSets) { set in
+                ForEach(entry.orderedSets, id: \.id) { set in
                     SetRow(set: set, isNext: set.id == next?.id)
-                        .onTapGesture { if set.status != .toDo { editing = set } }
+                        .onTapGesture { if set.status != .toDo { editing = Presented(set) } }
                         .accessibilityAddTraits(set.status != .toDo ? .isButton : [])
                     if set.id != entry.orderedSets.last?.id { Divider() }
                 }
