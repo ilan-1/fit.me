@@ -31,8 +31,8 @@ enum OnboardingPrompt {
     main sport day sits next to a gym day, ask how they want the gym to fit around it ("Do you want your legs fresh for \
     Saturday?") and record the answer in fit_around_sport. For 30-minute sessions ask whether busy days should drop \
     exercises or sets. Ask once whether they want cardio in their gym sessions (for example a few minutes on the bike \
-or rower at the end) and record it in cardio_preference; skip the question when a main sport already covers it. \
-Agree, don't impose.
+    or rower at the end) and record it in cardio_preference; skip the question when a main sport already covers it. \
+    Agree, don't impose.
     5. gym - "What's in your gym? List what you remember." Facts: equipment, using only these words: barbell, rack, \
     bench, dumbbells, cable, machines, pull_up_bar, kettlebells, bands, bodyweight. "Full commercial gym" means all of \
     them. Ask the smallest jump between dumbbells (and plates when there is a barbell) when it matters. If they train in \
