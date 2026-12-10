@@ -120,9 +120,12 @@ enum JournalAction: String, Codable {
 
 /// Formatting helpers for loads. Kilograms only, by decision.
 enum Load {
-    static func kg(_ value: Double) -> String {
+    static func kg(_ value: Double) -> String { "\(number(value)) kg" }
+
+    /// The load without its unit: "16" or "17.5".
+    static func number(_ value: Double) -> String {
         let rounded = (value * 10).rounded() / 10
-        return rounded == rounded.rounded() ? "\(Int(rounded)) kg" : String(format: "%.1f kg", rounded)
+        return rounded == rounded.rounded() ? "\(Int(rounded))" : String(format: "%.1f", rounded)
     }
 
     /// "16 kg × 10", or "12 reps" for bodyweight.

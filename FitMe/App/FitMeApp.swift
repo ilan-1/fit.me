@@ -22,13 +22,36 @@ struct FitMeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            ThemedRoot()
                 .environment(health)
                 .environment(chatGPT)
-                .tint(Theme.Palette.signal)
         }
         .modelContainer(container)
     }
+}
+
+/// Applies the appearance and colour theme from Settings. Settings is presented here, above the
+/// themed content, so changing the theme redraws the app without closing Settings.
+struct ThemedRoot: View {
+    @AppStorage(AppTheme.storageKey) private var theme = AppTheme.monoLab.rawValue
+    @AppStorage(Appearance.storageKey) private var appearance = Appearance.system.rawValue
+    @State private var chrome = AppChrome()
+
+    var body: some View {
+        RootView()
+            .id(theme)
+            .sheet(isPresented: $chrome.showSettings) { SettingsView() }
+            .environment(chrome)
+            .tint(Theme.Palette.ink)
+            .preferredColorScheme(Appearance(rawValue: appearance)?.colorScheme)
+    }
+}
+
+/// App-wide presentation state shared by screens.
+@MainActor
+@Observable
+final class AppChrome {
+    var showSettings = false
 }
 
 /// Onboarding until it has been accepted once (or the user chose the sample user), then the tabs.

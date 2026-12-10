@@ -8,26 +8,31 @@ import UIKit
 /// orange marks anything live (current set, other sports, finish, records).
 enum Theme {
     enum Palette {
-        // Figma: color/bg/canvas, bg/surface, text/primary, text/secondary, border/default
-        static let background = Color(light: 0xFAFAF7, dark: 0x0B0B0A)
-        static let card = Color(light: 0xFFFFFF, dark: 0x161615)
-        static let sunken = Color(light: 0xECECE7, dark: 0x242422)
-        static let ink = Color(light: 0x0A0A0A, dark: 0xFAFAF7)
-        static let mute = Color(light: 0x6B6B66, dark: 0xA3A39D)
-        static let line = Color(light: 0xE5E5E0, dark: 0x242422)
-        /// Primary actions and hero cards (Figma: bg/inverse). Black on light, paper on dark.
-        static let accent = Color(light: 0x0A0A0A, dark: 0xFAFAF7)
-        static let onAccent = Color(light: 0xFAFAF7, dark: 0x0A0A0A)
-        static let accentSoft = Color(light: 0xECECE7, dark: 0x242422)
-        /// Signal orange (Figma: accent/signal): live state, current set, coach.
-        static let signal = Color(light: 0xFF4F00, dark: 0xFF6A2B)
-        static let onSignal = Color(light: 0xFFFFFF, dark: 0x0A0A0A)
-        static let signalSoft = Color(light: 0xFFF0E8, dark: 0x2A1508)
-        /// Orange for small text, darker on light for contrast (Figma: text/accent).
-        static let signalText = Color(light: 0xC73E00, dark: 0xFF6A2B)
-        /// Highlights: other sports, below-target sets, finish. Same as signal in Mono Lab.
-        static let hot = signal
-        static let hotSoft = signalSoft
+        // Figma: color/bg/canvas, bg/surface, text/primary, text/secondary, border/default.
+        // Hues come from the theme picked in Settings (AppTheme); Mono Lab is the default.
+        static var background: Color { Color { $0.background } }
+        static var card: Color { Color { $0.card } }
+        static var sunken: Color { Color { $0.sunken } }
+        static var ink: Color { Color { $0.ink } }
+        static var mute: Color { Color { $0.mute } }
+        static var line: Color { Color { $0.line } }
+        /// Primary actions and hero cards (Figma: bg/inverse). Ink on light, paper on dark.
+        static var accent: Color { ink }
+        static var onAccent: Color { Color { $0.background } }
+        static var accentSoft: Color { sunken }
+        /// The hero card (today's workout, a recap). Ink on light; a raised surface on dark,
+        /// so dark mode never flashes a paper-white block.
+        static var hero: Color { Color { ($0.ink.0, $0.sunken.1) } }
+        static var onHero: Color { Color { ($0.background.0, $0.ink.1) } }
+        /// Signal colour (Figma: accent/signal): live state only (start, log set, finish, records).
+        static var signal: Color { Color { $0.signal } }
+        static var onSignal: Color { Color { $0.onSignal } }
+        static var signalSoft: Color { Color { $0.signalSoft } }
+        /// Signal for small text, darker on light for contrast (Figma: text/accent).
+        static var signalText: Color { Color { $0.signalText } }
+        /// Highlights: other sports, below-target sets, finish. Same as signal.
+        static var hot: Color { signal }
+        static var hotSoft: Color { signalSoft }
         static let success = Color(light: 0x1F9D55, dark: 0x3DD68C)
         static let danger = Color(light: 0xD92D20, dark: 0xFF6B5E)
     }
@@ -48,6 +53,8 @@ enum Theme {
         static let dataHero = Font.custom(FontName.mono, size: 56, relativeTo: .largeTitle)
         static let data = Font.custom(FontName.mono, size: 15, relativeTo: .body)
         static let dataSmall = Font.custom(FontName.mono, size: 13, relativeTo: .footnote)
+        /// Bold mono for the main number in a row, such as a set's "16 kg × 10".
+        static let dataStrong = Font.custom(FontName.monoBold, size: 16, relativeTo: .body)
     }
 
     enum FontName {
@@ -76,9 +83,9 @@ enum Theme {
     }
 
     enum Radius {
-        static let card: CGFloat = 20
-        static let control: CGFloat = 12
-        static let sheet: CGFloat = 28
+        static let card: CGFloat = 12
+        static let control: CGFloat = 8
+        static let sheet: CGFloat = 20
         static let pill: CGFloat = 999
     }
 
@@ -128,8 +135,12 @@ struct CardModifier: ViewModifier {
 
 extension View {
     func card() -> some View { modifier(CardModifier()) }
-    func heroCard() -> some View { modifier(CardModifier(fill: Theme.Palette.accent, bordered: false)) }
+    func heroCard() -> some View { modifier(CardModifier(fill: Theme.Palette.hero, bordered: false)) }
     func eyebrow() -> some View { font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute) }
+    /// Uppercase section label, the Mono Lab overline.
+    func overline() -> some View {
+        font(Theme.Typography.overline).tracking(1).textCase(.uppercase).foregroundStyle(Theme.Palette.mute)
+    }
 }
 
 struct PrimaryButtonStyle: ButtonStyle {

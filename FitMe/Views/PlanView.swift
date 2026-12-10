@@ -23,7 +23,7 @@ struct PlanView: View {
                     weekCard(weekStart, highlightToday: true)
 
                     ForEach(earlierWeeks, id: \.self) { start in
-                        Text(weekRange(start)).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                        Text(weekRange(start)).overline()
                             .padding(.top, Theme.Spacing.s)
                         weekCard(start, highlightToday: false)
                     }
@@ -66,21 +66,21 @@ struct PlanView: View {
         HStack(spacing: Theme.Spacing.m) {
             VStack(spacing: 0) {
                 Text(day, format: .dateTime.weekday(.abbreviated)).eyebrow()
-                Text(day, format: .dateTime.day()).font(Theme.Typography.bodyStrong)
+                Text(day, format: .dateTime.day()).font(Theme.Typography.dataStrong)
             }
             .frame(width: 40)
             DayDot(sessions: sessions)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.Typography.bodyStrong)
+                Text(title).font(sessions.isEmpty ? Theme.Typography.body : Theme.Typography.bodyStrong)
                     .foregroundStyle(sessions.isEmpty ? Theme.Palette.mute : Theme.Palette.ink)
                 if let subtitle { Text(subtitle).eyebrow() }
             }
             Spacer()
             if !sessions.isEmpty { Image(systemName: "chevron.right").foregroundStyle(Theme.Palette.mute) }
         }
-        .padding(.vertical, Theme.Spacing.s)
+        .padding(.vertical, sessions.isEmpty ? Theme.Spacing.xs : Theme.Spacing.s)
         .padding(.horizontal, Theme.Spacing.xs)
-        .background(highlight ? Theme.Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(highlight ? Theme.Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         .contentShape(Rectangle())
     }
 
