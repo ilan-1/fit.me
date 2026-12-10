@@ -17,7 +17,8 @@ extension Journal {
         let profile = Profile(aboutYou: p.aboutYou, experienceLevel: p.experienceLevel, createdAt: now())
         profile.medicalFlag = facts.medicalFlag ?? false
         profile.medicalNote = facts.medicalNote ?? ""
-        profile.preferences = [facts.likes.map { "Likes: \($0)" }, facts.dislikes.map { "Dislikes: \($0)" }]
+        profile.preferences = [facts.likes.map { "Likes: \($0)" }, facts.dislikes.map { "Dislikes: \($0)" },
+                               facts.cardioPreference.map { "Cardio: \($0)" }]
             .compactMap { $0 }.joined(separator: ". ")
         profile.pastBests = (facts.bestLifts ?? []).map { l in
             var s = l.exercise
@@ -73,6 +74,9 @@ extension Journal {
                                   plannedDurationMin: part.durationMin)
             context.insert(session)
             session.week = week(for: date)
+            addActivities(part.preWorkout, block: .preWorkout, to: session, catalog: catalog)
+            addActivities(part.cardio, block: .cardio, to: session, catalog: catalog)
+            addActivities(part.postWorkout, block: .postWorkout, to: session, catalog: catalog)
             for (i, ex) in part.exercises.enumerated() {
                 guard let exercise = catalog[ex.key] else { continue }
                 let entry = ExerciseEntry(order: i, exercise: exercise, restSeconds: ex.restSeconds)
@@ -102,6 +106,25 @@ extension Journal {
                after: ["goal": g.statement, "sessions": String(sessions.count), "weekSummary": p.weekSummary],
                scope: .todayAndFuture, reason: "onboarding")
         return sessions
+    }
+
+    /// Writes pre-workout, cardio or post-workout items: one set per round, in reps or seconds.
+    func addActivities(_ parts: [PlanProposal.ActivityPart], block: SessionBlock, to session: Session,
+                       catalog: [String: Exercise]) {
+        for (i, part) in parts.enumerated() {
+            guard let exercise = catalog[part.key] else { continue }
+            let entry = ExerciseEntry(order: i, exercise: exercise, restSeconds: part.restSeconds,
+                                      block: block, note: part.note)
+            context.insert(entry)
+            entry.session = session
+            for round in 0..<max(part.rounds, 1) {
+                let set = WorkoutSet(index: round + 1, type: .working, plannedLoadKg: 0,
+                                     plannedReps: part.seconds == nil ? (part.reps ?? 1) : 0,
+                                     plannedSeconds: part.seconds ?? 0)
+                context.insert(set)
+                set.entry = entry
+            }
+        }
     }
 
     /// Removes everything but the exercise catalog, Apple Health activities and the

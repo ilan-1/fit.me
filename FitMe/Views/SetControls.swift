@@ -65,6 +65,29 @@ struct LoadRepsInputs: View {
     }
 }
 
+/// Time for a stretch hold or cardio, and distance for cardio.
+struct TimeInputs: View {
+    @Binding var seconds: Int
+    @Binding var distanceKm: Double
+    var showsDistance = false
+
+    /// 5 s steps for holds, 30 s up to 5 minutes, then whole minutes.
+    private var step: Int { seconds < 60 ? 5 : seconds < 300 ? 30 : 60 }
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            StepperBox(title: "Time", value: Load.duration(seconds), canDecrement: seconds > 5,
+                       decrement: { seconds = max(5, seconds - (seconds <= 60 ? 5 : seconds <= 300 ? 30 : 60)) },
+                       increment: { seconds += step })
+            if showsDistance {
+                StepperBox(title: "Distance", value: Load.number(distanceKm), unit: "km", canDecrement: distanceKm > 0,
+                           decrement: { distanceKm = max(0, ((distanceKm - 0.1) * 10).rounded() / 10) },
+                           increment: { distanceKm = ((distanceKm + 0.1) * 10).rounded() / 10 })
+            }
+        }
+    }
+}
+
 /// Optional reps in reserve, 0–4. Working sets only.
 struct RIRPicker: View {
     @Binding var value: Int?
@@ -120,18 +143,18 @@ struct SetRow: View {
     private var main: some View {
         switch set.status {
         case .done:
-            Text(Load.set(set.actualLoadKg ?? 0, set.actualReps ?? 0)).font(Theme.Typography.dataStrong)
+            Text(set.actualText).font(Theme.Typography.dataStrong)
         case .skipped:
-            Text(Load.set(set.targetLoadKg, set.targetReps)).font(Theme.Typography.dataStrong).strikethrough().foregroundStyle(Theme.Palette.mute)
+            Text(set.targetText).font(Theme.Typography.dataStrong).strikethrough().foregroundStyle(Theme.Palette.mute)
         case .toDo:
-            Text(Load.set(set.targetLoadKg, set.targetReps)).font(Theme.Typography.dataStrong)
+            Text(set.targetText).font(Theme.Typography.dataStrong)
         }
     }
 
     private var plannedLine: String {
         if set.status == .skipped { return "Skipped · \(set.skipReason?.label ?? "")" }
-        var s = "Planned \(Load.set(set.plannedLoadKg, set.plannedReps))"
-        if set.targetsRevised { s += " · revised to \(Load.set(set.targetLoadKg, set.targetReps))" }
+        var s = "Planned \(set.plannedText)"
+        if set.targetsRevised { s += " · revised to \(set.targetText)" }
         if let rir = set.repsInReserve { s += " · RIR \(rir)" }
         return s
     }
@@ -158,6 +181,8 @@ struct SetEditor: View {
     @State private var load: Double
     @State private var reps: Int
     @State private var rir: Int?
+    @State private var seconds: Int
+    @State private var distanceKm: Double
     @State private var confirmDelete = false
     @State private var deleted = false
     private let title: String
@@ -168,6 +193,8 @@ struct SetEditor: View {
         _load = State(initialValue: set.actualLoadKg ?? set.targetLoadKg)
         _reps = State(initialValue: set.actualReps ?? set.targetReps)
         _rir = State(initialValue: set.repsInReserve)
+        _seconds = State(initialValue: set.actualSeconds ?? set.targetSeconds)
+        _distanceKm = State(initialValue: set.actualDistanceKm ?? 0)
     }
 
     private var exercise: Exercise? { self.set.entry?.performedExercise }
@@ -185,14 +212,20 @@ struct SetEditor: View {
 
     private var form: some View {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                Text("Planned \(Load.set(set.plannedLoadKg, set.plannedReps)) · target \(Load.set(set.targetLoadKg, set.targetReps))")
+                Text("Planned \(set.plannedText) · target \(set.targetText)")
                     .eyebrow()
-                LoadRepsInputs(load: $load, reps: $reps,
-                               step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
-                               isBodyweight: exercise?.isBodyweight ?? false)
-                if set.setType == .working { RIRPicker(value: $rir) }
+                if set.isTimed {
+                    TimeInputs(seconds: $seconds, distanceKm: $distanceKm, showsDistance: exercise?.kind == .cardio)
+                } else {
+                    LoadRepsInputs(load: $load, reps: $reps,
+                                   step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
+                                   isBodyweight: exercise?.isBodyweight ?? false)
+                }
+                if set.setType == .working && set.entry?.isStrength == true { RIRPicker(value: $rir) }
                 Button("Save") {
-                    Journal(context: context).edit(set, loadKg: load, reps: reps, repsInReserve: rir)
+                    Journal(context: context).edit(set, loadKg: load, reps: reps, repsInReserve: rir,
+                                                   seconds: set.isTimed ? seconds : nil,
+                                                   distanceKm: set.isTimed ? distanceKm : nil)
                     save()
                 }
                 .buttonStyle(PrimaryButtonStyle())

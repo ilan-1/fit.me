@@ -24,6 +24,13 @@ final class WorkoutSet {
     var actualReps: Int?
     /// Working sets only, 0–4.
     var repsInReserve: Int?
+    /// Timed sets (a stretch hold, a cardio block or interval): seconds instead of reps.
+    /// 0 means the set is counted in reps.
+    var plannedSeconds: Int = 0
+    var targetSeconds: Int = 0
+    var actualSeconds: Int?
+    /// Cardio only, optional.
+    var actualDistanceKm: Double?
 
     var statusRaw: String
     var skipReasonRaw: String?
@@ -37,7 +44,8 @@ final class WorkoutSet {
         index: Int,
         type: SetType,
         plannedLoadKg: Double,
-        plannedReps: Int
+        plannedReps: Int,
+        plannedSeconds: Int = 0
     ) {
         self.id = id
         self.index = index
@@ -46,6 +54,8 @@ final class WorkoutSet {
         self.plannedReps = plannedReps
         self.targetLoadKg = plannedLoadKg
         self.targetReps = plannedReps
+        self.plannedSeconds = max(0, plannedSeconds)
+        self.targetSeconds = max(0, plannedSeconds)
         self.statusRaw = SetStatus.toDo.rawValue
     }
 
@@ -72,11 +82,38 @@ final class WorkoutSet {
     /// "W1", "W2", "1", "2"…
     var label: String { setType == .warmUp ? "W\(index)" : "\(index)" }
 
+    var isTimed: Bool { plannedSeconds > 0 || targetSeconds > 0 }
+
+    /// Target as shown: "16 kg × 10", "12 reps", "30 s", "20 min".
+    var targetText: String {
+        isTimed ? Load.duration(targetSeconds) : Load.set(targetLoadKg, targetReps)
+    }
+
+    var plannedText: String {
+        isTimed ? Load.duration(plannedSeconds) : Load.set(plannedLoadKg, plannedReps)
+    }
+
+    /// What was done, once logged.
+    var actualText: String {
+        if isTimed {
+            var s = Load.duration(actualSeconds ?? targetSeconds)
+            if let km = actualDistanceKm, km > 0 { s += " · \(Load.km(km))" }
+            return s
+        }
+        return Load.set(actualLoadKg ?? 0, actualReps ?? 0)
+    }
+
     /// Below target when actual reps or load is lower than target.
     var isBelowTarget: Bool {
+        if isTimed {
+            guard status == .done, let secs = actualSeconds else { return false }
+            return secs < targetSeconds
+        }
         guard status == .done, let load = actualLoadKg, let reps = actualReps else { return false }
         return reps < targetReps || load < targetLoadKg
     }
 
-    var targetsRevised: Bool { targetLoadKg != plannedLoadKg || targetReps != plannedReps }
+    var targetsRevised: Bool {
+        targetLoadKg != plannedLoadKg || targetReps != plannedReps || targetSeconds != plannedSeconds
+    }
 }

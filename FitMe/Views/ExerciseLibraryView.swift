@@ -16,6 +16,7 @@ struct ExerciseLibraryView: View {
     @Query private var profiles: [EquipmentProfile]
     @State private var search = ""
     @State private var muscle: MuscleGroup?
+    @State private var kind: ExerciseKind?
     @State private var myEquipmentOnly = false
     @State private var picked: [String] = []
     @State private var creating = false
@@ -30,6 +31,7 @@ struct ExerciseLibraryView: View {
     private var shown: [Exercise] {
         exercises.filter { e in
             (muscle == nil || e.muscleGroup == muscle)
+                && (kind == nil || e.kind == kind)
                 && (!myEquipmentOnly || myEquipment.map { Set(e.equipment).isSubset(of: $0) } ?? true)
                 && (search.isEmpty || e.name.localizedCaseInsensitiveContains(search)
                     || e.muscleGroup.label.localizedCaseInsensitiveContains(search)
@@ -37,9 +39,25 @@ struct ExerciseLibraryView: View {
         }
     }
 
-    private var groups: [(MuscleGroup, [Exercise])] {
-        let byMuscle = Dictionary(grouping: shown, by: \.muscleGroup)
-        return MuscleGroup.allCases.compactMap { m in byMuscle[m].map { (m, $0) } }
+    /// Strength by muscle, then pre-workout mobility, stretches and cardio in their own sections.
+    private var groups: [(String, [Exercise])] {
+        let strength = shown.filter { $0.kind == .strength }
+        let byMuscle = Dictionary(grouping: strength, by: \.muscleGroup)
+        var out: [(String, [Exercise])] = MuscleGroup.allCases.compactMap { m in byMuscle[m].map { (m.label, $0) } }
+        for k in [ExerciseKind.mobility, .stretch, .cardio] {
+            let items = shown.filter { $0.kind == k }
+            if !items.isEmpty { out.append((Self.sectionTitle(k), items)) }
+        }
+        return out
+    }
+
+    static func sectionTitle(_ k: ExerciseKind) -> String {
+        switch k {
+        case .strength: "Strength"
+        case .mobility: "Pre-workout mobility"
+        case .stretch: "Post-workout stretches"
+        case .cardio: "Cardio"
+        }
     }
 
     var body: some View {
@@ -57,7 +75,7 @@ struct ExerciseLibraryView: View {
                     ForEach(items, id: \.id) { row($0) }
                 } header: {
                     HStack {
-                        Text(group.label).overline()
+                        Text(group).overline()
                         Spacer()
                         Text("\(items.count)").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
                     }
@@ -101,6 +119,15 @@ struct ExerciseLibraryView: View {
 
     private var filters: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Spacing.s) {
+                    chip("Everything", selected: kind == nil) { kind = nil }
+                    ForEach(ExerciseKind.allCases) { k in
+                        chip(k.label, selected: kind == k) { kind = kind == k ? nil : k }
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.l)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Spacing.s) {
                     chip("All", selected: muscle == nil) { muscle = nil }
@@ -209,7 +236,8 @@ struct ExerciseDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(exercise.muscleGroup.label).eyebrow()
+                    Text(exercise.kind == .strength ? exercise.muscleGroup.label
+                         : "\(Self.kindLabel(exercise.kind)) · \(exercise.muscleGroup.label)").eyebrow()
                     Text(exercise.name).font(Theme.Typography.title)
                 }
                 HStack(spacing: Theme.Spacing.s) {
@@ -281,14 +309,18 @@ struct ExerciseDetailView: View {
         }
     }
 
+    static func kindLabel(_ k: ExerciseKind) -> String { ExerciseLibraryView.sectionTitle(k) }
+
     private func line(_ sets: [WorkoutSet]) -> String {
+        if sets.first?.isTimed == true { return sets.map(\.actualText).joined(separator: ", ") }
         let load = sets.first?.actualLoadKg ?? 0
         let reps = sets.compactMap(\.actualReps).map(String.init).joined(separator: ", ")
         return load == 0 ? "\(reps) reps" : "\(Load.kg(load)) × \(reps)"
     }
 
     private func bestSet(_ sets: [WorkoutSet]) -> String? {
-        sets.max { a, b in
+        if sets.first?.isTimed == true { return nil }
+        return sets.max { a, b in
             let la = a.actualLoadKg ?? 0, lb = b.actualLoadKg ?? 0
             return la == lb ? (a.actualReps ?? 0) < (b.actualReps ?? 0) : la < lb
         }.map { Load.set($0.actualLoadKg ?? 0, $0.actualReps ?? 0) }

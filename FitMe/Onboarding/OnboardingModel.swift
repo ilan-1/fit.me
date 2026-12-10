@@ -136,6 +136,8 @@ struct OnboardingFacts: Codable, Equatable {
     var sessionLengthMin: Int?
     var fitAroundSport: String?
     var shortSessionPreference: String?
+    /// Cardio in the gym, in the user's words ("10 min on the bike after", "none, I run").
+    var cardioPreference: String?
     // Your gym
     var gymPlace: String?
     var equipment: [String]?
@@ -168,6 +170,7 @@ struct OnboardingFacts: Codable, Equatable {
         case sessionLengthMin = "session_length_min"
         case fitAroundSport = "fit_around_sport"
         case shortSessionPreference = "short_session_preference"
+        case cardioPreference = "cardio_preference"
         case gymPlace = "gym_place"
         case equipment
         case dumbbellStepKg = "dumbbell_step_kg"
@@ -218,6 +221,7 @@ struct OnboardingFacts: Codable, Equatable {
         m.sessionLengthMin = pick(sessionLengthMin, new.sessionLengthMin).map { min(max($0, 15), 150) }
         m.fitAroundSport = text(fitAroundSport, new.fitAroundSport)
         m.shortSessionPreference = text(shortSessionPreference, new.shortSessionPreference)
+        m.cardioPreference = text(cardioPreference, new.cardioPreference)
         m.gymPlace = text(gymPlace, new.gymPlace)
         m.equipment = pick(equipment, new.equipment)?.filter { ExerciseCatalogVocabulary.equipment.contains($0) }
         m.dumbbellStepKg = pick(dumbbellStepKg, new.dumbbellStepKg)

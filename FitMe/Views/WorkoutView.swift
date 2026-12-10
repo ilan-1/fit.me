@@ -16,6 +16,10 @@ struct WorkoutView: View {
     @State private var load: Double = 0
     @State private var reps = 0
     @State private var rir: Int?
+    @State private var seconds = 30
+    @State private var distanceKm: Double = 0
+    /// A running countdown for a hold or a cardio piece.
+    @State private var holdEnd: Date?
     @State private var restEnd: Date?
     @State private var restLength: TimeInterval = 90
     @State private var editing: Presented<WorkoutSet>?
@@ -106,7 +110,11 @@ struct WorkoutView: View {
                         syncInputs()
                     } label: {
                         HStack(spacing: 4) {
-                            if e.isComplete { Image(systemName: "checkmark") }
+                            if e.isComplete {
+                                Image(systemName: "checkmark")
+                            } else if e.block != .main {
+                                Image(systemName: Self.icon(e.block))
+                            }
                             Text("\(i + 1). \(e.exerciseName)")
                         }
                         .font(Theme.Typography.caption)
@@ -131,15 +139,20 @@ struct WorkoutView: View {
         let exercise = entry.performedExercise
         let next = entry.nextSet
         let shown = entry.workingSets.first { $0.status == .toDo } ?? entry.workingSets.last
+        let blockEntries = entries.filter { $0.block == entry.block }
+        let place = (blockEntries.firstIndex { $0.id == entry.id } ?? 0) + 1
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Exercise \(current + 1) of \(entries.count)\(entry.isSwapped ? " · swapped from \(entry.plannedExercise?.name ?? "")" : "")")
+            Text("\(entry.block.label) · \(place) of \(blockEntries.count)\(entry.isSwapped ? " · swapped from \(entry.plannedExercise?.name ?? "")" : "")")
                 .eyebrow()
             Text(entry.exerciseName).font(Theme.Typography.title)
             if let cue = exercise?.cue, !cue.isEmpty {
                 Text(cue).foregroundStyle(Theme.Palette.mute)
             }
+            if !entry.note.isEmpty {
+                Label(entry.note, systemImage: "quote.bubble").font(Theme.Typography.body)
+            }
             HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                infoBox("Target", shown.map { "\(entry.workingSets.count) × \(Load.set($0.targetLoadKg, $0.targetReps))" } ?? "–")
+                infoBox("Target", shown.map { entry.workingSets.count > 1 ? "\(entry.workingSets.count) × \($0.targetText)" : $0.targetText } ?? "–")
                 infoBox("Last time", exercise.flatMap { journal.lastTime(exerciseKey: $0.key, before: session.date) } ?? "First time")
             }
 
@@ -155,11 +168,26 @@ struct WorkoutView: View {
             if let restEnd { restBar(restEnd) }
 
             if let next {
-                LoadRepsInputs(load: $load, reps: $reps,
-                               step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
-                               isBodyweight: exercise?.isBodyweight ?? false)
-                if next.setType == .working { RIRPicker(value: $rir) }
-                Button("Log set \(next.label)") { log(next, in: entry) }
+                if next.isTimed {
+                    TimeInputs(seconds: $seconds, distanceKm: $distanceKm, showsDistance: exercise?.kind == .cardio)
+                    if let holdEnd {
+                        holdBar(holdEnd)
+                    } else {
+                        Button {
+                            holdEnd = .now.addingTimeInterval(TimeInterval(seconds))
+                            restEnd = nil
+                        } label: {
+                            Label("Start \(Load.duration(seconds)) timer", systemImage: "timer")
+                        }
+                        .buttonStyle(GhostButtonStyle())
+                    }
+                } else {
+                    LoadRepsInputs(load: $load, reps: $reps,
+                                   step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
+                                   isBodyweight: exercise?.isBodyweight ?? false)
+                }
+                if next.setType == .working && entry.isStrength { RIRPicker(value: $rir) }
+                Button(logLabel(next, in: entry)) { log(next, in: entry) }
                     .buttonStyle(PrimaryButtonStyle.signal)
                 HStack {
                     Menu("Skip set") {
@@ -225,6 +253,46 @@ struct WorkoutView: View {
         }
     }
 
+    /// Counts down a hold or a cardio piece; buzzes when time is up.
+    private func holdBar(_ end: Date) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let left = max(0, end.timeIntervalSince(ctx.date))
+            HStack(spacing: Theme.Spacing.m) {
+                Text(left > 0 ? Self.clock(left) : "Time")
+                    .font(Theme.Typography.dataStrong)
+                ProgressView(value: seconds > 0 ? left / TimeInterval(seconds) : 0)
+                    .tint(Theme.Palette.signal)
+                Button("Stop") {
+                    // Log what was actually held.
+                    seconds = max(5, seconds - Int(left.rounded()))
+                    holdEnd = nil
+                }
+            }
+            .font(Theme.Typography.caption)
+            .padding(Theme.Spacing.m)
+            .background(Theme.Palette.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .sensoryFeedback(.success, trigger: left == 0) { _, done in done && haptics }
+        }
+    }
+
+    private func logLabel(_ set: WorkoutSet, in entry: ExerciseEntry) -> String {
+        switch entry.block {
+        case .main: return "Log set \(set.label)"
+        case .cardio: return entry.workingSets.count > 1 ? "Log round \(set.label)" : "Log cardio"
+        case .preWorkout, .postWorkout:
+            return entry.workingSets.count > 1 ? "Done · \(set.label) of \(entry.workingSets.count)" : "Done"
+        }
+    }
+
+    static func icon(_ block: SessionBlock) -> String {
+        switch block {
+        case .preWorkout: "figure.flexibility"
+        case .main: "dumbbell"
+        case .cardio: "heart"
+        case .postWorkout: "figure.cooldown"
+        }
+    }
+
     // MARK: Actions
 
     private var nextIncompleteIndex: Int? {
@@ -233,11 +301,21 @@ struct WorkoutView: View {
     }
 
     private func log(_ set: WorkoutSet, in entry: ExerciseEntry) {
-        journal.log(set, loadKg: load, reps: reps, repsInReserve: rir)
+        if set.isTimed {
+            journal.log(set, loadKg: 0, reps: 0, seconds: seconds, distanceKm: distanceKm)
+        } else {
+            journal.log(set, loadKg: load, reps: reps, repsInReserve: entry.isStrength ? rir : nil)
+        }
         try? context.save()
         loggedCount += 1
-        restLength = TimeInterval(entry.restSeconds)
-        restEnd = .now.addingTimeInterval(restLength)
+        holdEnd = nil
+        // Stretches have no rest; per-side holds go straight to the other side.
+        if entry.restSeconds > 0 && (entry.isStrength || !entry.isComplete) {
+            restLength = TimeInterval(entry.restSeconds)
+            restEnd = .now.addingTimeInterval(restLength)
+        } else {
+            restEnd = nil
+        }
         syncInputs()
     }
 
@@ -267,9 +345,12 @@ struct WorkoutView: View {
     }
 
     private func syncInputs() {
+        holdEnd = nil
         guard let next = entry?.nextSet else { return }
         load = next.targetLoadKg
         reps = next.targetReps
+        seconds = max(5, next.targetSeconds)
+        distanceKm = 0
         rir = nil
     }
 
@@ -286,7 +367,7 @@ struct FinishSheet: View {
     @State private var effort: Int?
 
     var body: some View {
-        let left = session.allSets.filter { $0.status == .toDo && $0.setType == .working }.count
+        let left = session.strengthEntries.flatMap(\.workingSets).filter { $0.status == .toDo }.count
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             Text("Finish workout").font(Theme.Typography.title)
             if left > 0 {

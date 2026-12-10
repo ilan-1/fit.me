@@ -334,18 +334,20 @@ struct ThemeSwatchButton: View {
 enum TrainingExport {
     static func write(context: ModelContext) -> URL? {
         let sessions = (try? context.fetch(FetchDescriptor<Session>(sortBy: [SortDescriptor(\.date)]))) ?? []
-        var lines = ["date,session,exercise,set,type,status,load_kg,reps,reps_in_reserve"]
+        var lines = ["date,session,block,exercise,set,type,status,load_kg,reps,reps_in_reserve,seconds,distance_km"]
         let day = Date.ISO8601FormatStyle().year().month().day()
         for s in sessions where s.kind == .gym {
             for entry in s.orderedEntries {
                 for set in entry.orderedSets {
                     let done = set.status == .done
                     lines.append([
-                        s.date.formatted(day), csv(s.title), csv(entry.exerciseName), set.label,
+                        s.date.formatted(day), csv(s.title), entry.block.rawValue, csv(entry.exerciseName), set.label,
                         set.setType == .working ? "working" : "warm-up", set.status.rawValue,
                         done ? Load.number(set.actualLoadKg ?? 0) : Load.number(set.targetLoadKg),
                         done ? "\(set.actualReps ?? 0)" : "\(set.targetReps)",
                         set.repsInReserve.map(String.init) ?? "",
+                        set.isTimed ? "\(done ? set.actualSeconds ?? 0 : set.targetSeconds)" : "",
+                        set.actualDistanceKm.map(Load.number) ?? "",
                     ].joined(separator: ","))
                 }
             }

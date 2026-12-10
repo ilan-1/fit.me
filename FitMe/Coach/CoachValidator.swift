@@ -94,7 +94,7 @@ struct CoachValidator {
             return .logSet(set, loadKg: load, reps: reps, repsInReserve: rir)
 
         case .reviseTargets:
-            guard let entry = entry(a.entryID), let reps = a.targetReps, (1...100).contains(reps),
+            guard let entry = entry(a.entryID), entry.isStrength, let reps = a.targetReps, (1...100).contains(reps),
                   let load = snap(a.targetLoadKg, for: entry.performedExercise) else { return nil }
             let working = entry.workingSets
             let sets: [WorkoutSet]
@@ -121,6 +121,10 @@ struct CoachValidator {
                 load = snapped
             }
             if let r = a.targetReps, !(1...100).contains(r) { return nil }
+            // A stretch or cardio swap keeps its time; only strength takes new load and reps.
+            guard entry.isStrength else {
+                return .swap(entry, to: target, loadKg: nil, reps: nil, scope: scope, reason: a.reason ?? "")
+            }
             return .swap(entry, to: target, loadKg: load, reps: a.targetReps, scope: scope, reason: a.reason ?? "")
 
         case .undoSwap:

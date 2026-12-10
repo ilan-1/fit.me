@@ -73,12 +73,22 @@ struct RecapView: View {
             HStack {
                 stat("\(session.durationMin ?? 0)", "min")
                 stat("\(done)/\(total)", "sets")
-                stat(Int(volume.kg).formatted(), "kg volume")
+                if cardioDone > 0 {
+                    stat("\(cardioDone)", "min cardio")
+                } else {
+                    stat(Int(volume.kg).formatted(), "kg volume")
+                }
             }
             .padding(.top, Theme.Spacing.s)
         }
         .foregroundStyle(Theme.Palette.onHero)
         .heroCard()
+    }
+
+    /// Minutes of cardio logged.
+    private var cardioDone: Int {
+        session.entries(in: .cardio).flatMap(\.sets).filter { $0.status == .done }
+            .reduce(0) { $0 + ($1.actualSeconds ?? 0) } / 60
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
@@ -107,7 +117,11 @@ struct RecapView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             ForEach(session.orderedEntries, id: \.id) { entry in
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(entry.exerciseName).font(Theme.Typography.heading)
+                    if entry.id == session.entries(in: entry.block).first?.id, session.blocks.count > 1 {
+                        Label(entry.block.label, systemImage: WorkoutView.icon(entry.block)).overline()
+                            .padding(.bottom, Theme.Spacing.xs)
+                    }
+                    Text(entry.exerciseName).font(entry.isStrength ? Theme.Typography.heading : Theme.Typography.bodyStrong)
                     if entry.isSwapped { Text("Swapped from \(entry.plannedExercise?.name ?? "")").eyebrow() }
                     ForEach(entry.orderedSets, id: \.id) { set in
                         SetRow(set: set)
@@ -176,6 +190,11 @@ struct RecapView: View {
     }
 
     private func value(_ d: [String: String]) -> String? {
+        if let secs = d["actualSeconds"].flatMap(Int.init) {
+            var s = Load.duration(secs)
+            if let km = d["actualDistanceKm"].flatMap(Double.init) { s += " · \(Load.km(km))" }
+            return s
+        }
         guard let reps = d["actualReps"] else { return nil }
         let load = Double(d["actualLoadKg"] ?? "0") ?? 0
         return Load.set(load, Int(reps) ?? 0)

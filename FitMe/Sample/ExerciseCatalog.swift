@@ -32,7 +32,7 @@ enum ExerciseCatalog {
 
     // swiftlint:disable function_body_length
     static func entries() -> [Exercise] {
-        let all = core() + ExerciseLibrary.entries()
+        let all = core() + ExerciseLibrary.entries() + ExerciseExtras.entries()
         for e in all where e.muscleRaw.isEmpty {
             e.muscleRaw = (muscleOverrides[e.key] ?? MuscleGroup.from(pattern: e.movementPattern)).rawValue
         }

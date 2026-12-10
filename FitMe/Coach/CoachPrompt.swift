@@ -25,6 +25,14 @@ enum CoachPrompt {
     - There is no app-side cap on progression. If the user beat the target with reps in reserve, you may raise the \
     remaining targets.
 
+    Session parts
+    - Each entry has a block: preWorkout (stretches and mobility), main (strength), cardio, postWorkout (stretches). \
+    Strength sets come as warm-up sets (W1, W2) then working sets. Stretch holds and cardio are timed: they have \
+    target_seconds instead of load and reps; mobility drills are reps at load 0.
+    - Only main entries take revise_targets. For a timed entry, log_set with actual_reps 0 logs the target time. \
+    When short on time, shorten_session may cut cardio or stretches first (keep at least one post-workout stretch), \
+    but never the warm-up sets of the next heavy lift.
+
     auto_actions
     - Only log_set, and only when the user states as a fact what they just did ("I managed 7", "did 8 at 18 kg"). \
     Use the current set from "now" unless they name another. If no load is stated, use that set's target load.

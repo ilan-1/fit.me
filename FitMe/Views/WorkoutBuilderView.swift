@@ -12,6 +12,7 @@ struct WorkoutBuilderView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query private var exercises: [Exercise]
+    @Query private var profiles: [EquipmentProfile]
 
     @State private var title = ""
     @State private var date = Date.now
@@ -123,11 +124,16 @@ struct WorkoutBuilderView: View {
     private func itemCard(_ item: Binding<WorkoutDraftItem>) -> some View {
         let exercise = byKey[item.wrappedValue.exerciseKey]
         let bodyweight = exercise?.isBodyweight ?? false
+        let kind = exercise?.kind ?? .strength
+        let timed = item.wrappedValue.sets.contains { $0.seconds > 0 }
         return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(exercise?.name ?? "Exercise").font(Theme.Typography.bodyStrong)
-                    if let exercise { Text(exercise.muscleGroup.label + (exercise.isPerSide ? " · per side" : "")).eyebrow() }
+                    if let exercise {
+                        Text((kind == .strength ? exercise.muscleGroup.label : kind.defaultBlock.label)
+                             + (exercise.isPerSide ? " · per side" : "")).eyebrow()
+                    }
                 }
                 Spacer()
                 Button {
@@ -138,35 +144,67 @@ struct WorkoutBuilderView: View {
                     .accessibilityLabel("Remove \(exercise?.name ?? "exercise")")
             }
             HStack {
-                Text("Set").frame(width: 34, alignment: .leading)
-                Text(bodyweight ? "Added kg" : "kg").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Reps").frame(maxWidth: .infinity, alignment: .leading)
+                Text(kind == .strength ? "Set" : "Round").frame(width: 44, alignment: .leading)
+                if timed {
+                    Text(kind == .cardio ? "Minutes" : "Seconds").frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    if kind == .strength {
+                        Text(bodyweight ? "Added kg" : "kg").frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text("Reps").frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Color.clear.frame(width: 32, height: 1)
             }
             .overline()
             ForEach(item.sets) { $set in
-                let index = item.wrappedValue.sets.firstIndex { $0.id == set.id } ?? 0
                 HStack {
-                    Text("\(index + 1)").font(Theme.Typography.dataStrong).frame(width: 34, alignment: .leading)
-                    numberField(value: $set.loadKg, decimal: true)
-                    numberField(value: Binding(get: { Double(set.reps) }, set: { set.reps = max(0, Int($0)) }), decimal: false)
+                    Text(label(set, in: item.wrappedValue)).font(Theme.Typography.dataStrong).frame(width: 44, alignment: .leading)
+                    if timed {
+                        if kind == .cardio {
+                            numberField(value: Binding(get: { Double(set.seconds) / 60 },
+                                                       set: { set.seconds = max(60, Int(($0 * 60).rounded())) }), decimal: true)
+                        } else {
+                            numberField(value: Binding(get: { Double(set.seconds) }, set: { set.seconds = max(5, Int($0)) }),
+                                        decimal: false)
+                        }
+                    } else {
+                        if kind == .strength { numberField(value: $set.loadKg, decimal: true) }
+                        numberField(value: Binding(get: { Double(set.reps) }, set: { set.reps = max(0, Int($0)) }), decimal: false)
+                    }
                     Button {
                         item.wrappedValue.sets.removeAll { $0.id == set.id }
                     } label: { Image(systemName: "minus.circle") }
                         .frame(width: 32, height: 32)
                         .foregroundStyle(Theme.Palette.mute)
-                        .accessibilityLabel("Delete set \(index + 1)")
+                        .accessibilityLabel("Delete set \(label(set, in: item.wrappedValue))")
                 }
             }
-            Button {
-                let last = item.wrappedValue.sets.last ?? .init(loadKg: 0, reps: 10)
-                item.wrappedValue.sets.append(.init(loadKg: last.loadKg, reps: last.reps))
-            } label: { Label("Add set", systemImage: "plus") }
-                .font(Theme.Typography.bodyStrong)
-                .foregroundStyle(Theme.Palette.ink)
-                .frame(minHeight: Theme.minTap)
+            HStack(spacing: Theme.Spacing.l) {
+                Button {
+                    let last = item.wrappedValue.sets.last { !$0.isWarmUp } ?? .init(loadKg: 0, reps: 10)
+                    item.wrappedValue.sets.append(.init(loadKg: last.loadKg, reps: last.reps, seconds: last.seconds))
+                } label: { Label(kind == .strength ? "Add set" : "Add round", systemImage: "plus") }
+                if kind == .strength && !bodyweight {
+                    Button {
+                        let step = profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5
+                        let warm = Journal.warmUpSet(for: item.wrappedValue, step: step)
+                        let at = item.wrappedValue.sets.lastIndex(where: \.isWarmUp).map { $0 + 1 } ?? 0
+                        item.wrappedValue.sets.insert(warm, at: at)
+                    } label: { Label("Add warm-up", systemImage: "flame") }
+                }
+            }
+            .font(Theme.Typography.bodyStrong)
+            .foregroundStyle(Theme.Palette.ink)
+            .frame(minHeight: Theme.minTap)
         }
         .card()
+    }
+
+    /// "W1", "W2" for warm-ups, then 1, 2, 3 for the rest.
+    private func label(_ set: WorkoutDraftItem.Set, in item: WorkoutDraftItem) -> String {
+        let same = item.sets.filter { $0.isWarmUp == set.isWarmUp }
+        let n = (same.firstIndex { $0.id == set.id } ?? 0) + 1
+        return set.isWarmUp ? "W\(n)" : "\(n)"
     }
 
     private func numberField(value: Binding<Double>, decimal: Bool) -> some View {

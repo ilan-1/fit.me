@@ -77,7 +77,22 @@ final class Session {
         set { sourceRaw = newValue.rawValue }
     }
 
-    var orderedEntries: [ExerciseEntry] { entries.sorted { $0.order < $1.order } }
+    /// Pre-workout, strength, cardio, then post-workout; by order within each.
+    var orderedEntries: [ExerciseEntry] {
+        entries.sorted { ($0.block.rank, $0.order) < ($1.block.rank, $1.order) }
+    }
+
+    func entries(in block: SessionBlock) -> [ExerciseEntry] { orderedEntries.filter { $0.block == block } }
+
+    /// The blocks this session has, in order.
+    var blocks: [SessionBlock] { SessionBlock.allCases.filter { b in entries.contains { $0.block == b } } }
+
+    var strengthEntries: [ExerciseEntry] { orderedEntries.filter(\.isStrength) }
+
+    /// Planned cardio minutes, for the Today and Plan summaries.
+    var cardioMinutes: Int {
+        entries(in: .cardio).flatMap(\.sets).reduce(0) { $0 + $1.targetSeconds } / 60
+    }
 
     var allSets: [WorkoutSet] { orderedEntries.flatMap(\.orderedSets) }
 }
