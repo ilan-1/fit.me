@@ -9,7 +9,7 @@ import Foundation
 @MainActor
 enum ExerciseExtras {
     private static func m(
-        _ key: String, _ name: String, _ muscle: MuscleGroup, _ equipment: [String] = ["bodyweight"],
+        _ key: String, _ name: String, _ muscle: MuscleGroup, eq equipment: [String] = ["bodyweight"],
         side: Bool = false, _ cue: String, alt: [String]
     ) -> Exercise {
         Exercise(key: key, name: name, movementPattern: "dynamic_mobility", equipment: equipment, isPerSide: side,
@@ -17,7 +17,7 @@ enum ExerciseExtras {
     }
 
     private static func s(
-        _ key: String, _ name: String, _ muscle: MuscleGroup, _ equipment: [String] = ["bodyweight"],
+        _ key: String, _ name: String, _ muscle: MuscleGroup, eq equipment: [String] = ["bodyweight"],
         side: Bool = false, _ cue: String, alt: [String]
     ) -> Exercise {
         Exercise(key: key, name: name, movementPattern: "static_stretch", equipment: equipment, isPerSide: side,
@@ -57,7 +57,7 @@ enum ExerciseExtras {
               "Per side. Lie on your side, knees bent, open the top arm across.", alt: ["cat_cow"]),
             m("arm_circle", "Arm circles", .shoulders,
               "Small to big circles, forwards then backwards.", alt: ["band_dislocate"]),
-            m("band_dislocate", "Band pass-through", .shoulders, ["bands"],
+            m("band_dislocate", "Band pass-through", .shoulders, eq: ["bands"],
               "Wide grip, straight arms over the head and behind, then back.", alt: ["arm_circle"]),
             m("scap_push_up", "Scapula push-up", .shoulders,
               "Plank on the hands, arms straight, let the chest sink then push it away.", alt: ["arm_circle"]),
@@ -77,13 +77,13 @@ enum ExerciseExtras {
             // Post-workout: static holds, done for time.
             s("standing_quad_stretch", "Standing quad stretch", .quads, side: true,
               "Per leg. Heel to the glute, knees together, hips forward.", alt: ["couch_stretch"]),
-            s("couch_stretch", "Couch stretch", .quads, ["bench", "bodyweight"], side: true,
+            s("couch_stretch", "Couch stretch", .quads, eq: ["bench", "bodyweight"], side: true,
               "Per leg. Back knee by the bench, foot up on it, squeeze the glute.", alt: ["standing_quad_stretch"]),
             s("kneeling_hip_flexor_stretch", "Kneeling hip flexor stretch", .glutes, side: true,
               "Per side. Tuck the pelvis under, shift forward a little.", alt: ["couch_stretch"]),
             s("seated_hamstring_stretch", "Seated hamstring stretch", .hamstrings, side: true,
               "Per leg. One leg long, fold forward from the hips with a long back.", alt: ["supine_hamstring_stretch"]),
-            s("supine_hamstring_stretch", "Lying hamstring stretch", .hamstrings, ["bands", "bodyweight"], side: true,
+            s("supine_hamstring_stretch", "Lying hamstring stretch", .hamstrings, eq: ["bands", "bodyweight"], side: true,
               "Per leg. Band around the foot, raise the straight leg until it pulls.", alt: ["seated_hamstring_stretch"]),
             s("figure_four_stretch", "Figure-four glute stretch", .glutes, side: true,
               "Per side. On your back, ankle over the knee, pull the thigh in.", alt: ["pigeon_stretch"]),
@@ -97,7 +97,7 @@ enum ExerciseExtras {
               "Per leg. Back leg straight, heel down, lean into the wall.", alt: ["ankle_rock"]),
             s("childs_pose", "Child's pose", .back,
               "Knees wide, sit back on the heels, arms long.", alt: ["lat_stretch"]),
-            s("lat_stretch", "Kneeling lat stretch", .back, ["bench", "bodyweight"],
+            s("lat_stretch", "Kneeling lat stretch", .back, eq: ["bench", "bodyweight"],
               "Elbows on the bench, sit the hips back, head between the arms.", alt: ["childs_pose"]),
             s("doorway_chest_stretch", "Doorway chest stretch", .chest, side: true,
               "Per side. Forearm on the frame at shoulder height, step through.", alt: ["floor_chest_opener"]),
