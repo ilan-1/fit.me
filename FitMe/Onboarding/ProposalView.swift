@@ -18,7 +18,7 @@ struct ProposalView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Your first week").eyebrow()
+                        OnboardingStepLabel(step: .week)
                         Text("Here's what I heard").font(Theme.Typography.largeTitle)
                     }
                     if !p.message.isEmpty { Text(p.message).foregroundStyle(Theme.Palette.mute) }
