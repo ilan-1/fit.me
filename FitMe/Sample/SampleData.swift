@@ -1,14 +1,14 @@
 import Foundation
 import SwiftData
 
-/// A sample user so the app has something to show until onboarding is built.
+/// A sample user, for exploring the app without doing onboarding (and for tests).
 /// Two gym days a week (lower body Monday, upper body today), four weeks of history,
 /// goal: dumbbell shoulder press 20 kg × 10. No other sport is assumed; other
 /// activities arrive from Apple Health.
 @MainActor
 enum SampleData {
     static func seedIfNeeded(_ context: ModelContext, now: Date = .now) {
-        let count = (try? context.fetchCount(FetchDescriptor<Exercise>())) ?? 0
+        let count = (try? context.fetchCount(FetchDescriptor<Profile>())) ?? 0
         guard count == 0 else { return }
         seed(context, now: now)
         try? context.save()
@@ -17,11 +17,10 @@ enum SampleData {
     static func seed(_ context: ModelContext, now: Date = .now) {
         let cal = JournalCalendar.calendar
         let today = cal.startOfDay(for: now)
-        let catalog = makeCatalog()
-        for exercise in catalog.values { context.insert(exercise) }
+        let catalog = ExerciseCatalog.ensure(in: context)
 
         context.insert(Profile(
-            aboutYou: "Sample profile. Trains twice a week for about 45 minutes at a full gym. Wants a stronger overhead press. Six months to two years of experience.",
+            aboutYou: "\(Profile.samplePrefix) Trains twice a week for about 45 minutes at a full gym. Wants a stronger overhead press. Six months to two years of experience.",
             experienceLevel: "6 months to 2 years"
         ))
         context.insert(Schedule(gymDaysPerWeek: 2, preferredDays: [1, 3], sessionLengthMin: 45))
@@ -148,42 +147,6 @@ enum SampleData {
 
     // MARK: Catalog
 
-    static func makeCatalog() -> [String: Exercise] {
-        let list = [
-            Exercise(key: "db_shoulder_press", name: "Dumbbell shoulder press", movementPattern: "vertical_push",
-                     equipment: ["dumbbells", "bench"], cue: "Ribs down, press up and slightly back.",
-                     alternativeKeys: ["half_kneeling_press"]),
-            Exercise(key: "half_kneeling_press", name: "Half-kneeling one-arm press", movementPattern: "vertical_push",
-                     equipment: ["dumbbells"], isPerSide: true, cue: "Per arm. Squeeze the glute of the down knee.",
-                     alternativeKeys: ["db_shoulder_press"]),
-            Exercise(key: "seated_cable_row", name: "Seated cable row", movementPattern: "horizontal_pull",
-                     equipment: ["cable"], cue: "Pull to the belly button, pause one second.",
-                     alternativeKeys: ["one_arm_db_row"]),
-            Exercise(key: "one_arm_db_row", name: "One-arm dumbbell row", movementPattern: "horizontal_pull",
-                     equipment: ["dumbbells", "bench"], isPerSide: true, cue: "Per arm. Hand and knee on the bench.",
-                     alternativeKeys: ["seated_cable_row"]),
-            Exercise(key: "db_bench_press", name: "Dumbbell bench press", movementPattern: "horizontal_push",
-                     equipment: ["dumbbells", "bench"], cue: "Shoulder blades pinned, elbows at 45 degrees.",
-                     alternativeKeys: ["incline_push_up"]),
-            Exercise(key: "incline_push_up", name: "Incline push-up", movementPattern: "horizontal_push",
-                     equipment: ["bench", "bodyweight"], isBodyweight: true, cue: "Hands on the bench, body in one straight line.",
-                     alternativeKeys: ["knee_push_up"]),
-            Exercise(key: "knee_push_up", name: "Knee push-up", movementPattern: "horizontal_push",
-                     equipment: ["bodyweight"], isBodyweight: true, cue: "Knees on a mat, one straight line from knees to head.",
-                     alternativeKeys: ["incline_push_up"]),
-            Exercise(key: "goblet_squat", name: "Goblet squat", movementPattern: "squat",
-                     equipment: ["dumbbells"], cue: "Elbows inside knees, chest tall.",
-                     alternativeKeys: ["db_split_squat"]),
-            Exercise(key: "db_split_squat", name: "Dumbbell split squat", movementPattern: "squat",
-                     equipment: ["dumbbells"], isPerSide: true, cue: "Per leg. Back knee drops straight down.",
-                     alternativeKeys: ["goblet_squat"]),
-            Exercise(key: "db_romanian_deadlift", name: "Dumbbell Romanian deadlift", movementPattern: "hinge",
-                     equipment: ["dumbbells"], cue: "Soft knees, push the hips back, long spine.",
-                     alternativeKeys: ["glute_bridge"]),
-            Exercise(key: "glute_bridge", name: "Glute bridge", movementPattern: "hinge",
-                     equipment: ["bodyweight"], isBodyweight: true, cue: "Drive through the heels, squeeze at the top.",
-                     alternativeKeys: ["db_romanian_deadlift"]),
-        ]
-        return Dictionary(uniqueKeysWithValues: list.map { ($0.key, $0) })
-    }
+    /// A fresh, unsaved copy of the whole exercise catalog, keyed by exercise key.
+    static func makeCatalog() -> [String: Exercise] { ExerciseCatalog.make() }
 }

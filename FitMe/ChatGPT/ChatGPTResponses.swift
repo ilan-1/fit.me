@@ -19,14 +19,22 @@ struct ChatGPTResponses: CoachModel {
     private static var structuredOutputUnsupported = false
 
     func complete(instructions: String, input: String, schema: [String: Any]) async throws -> String {
-        do {
-            return try await send(instructions: instructions, input: input,
-                                  schema: Self.structuredOutputUnsupported ? nil : schema, retryAuth: true)
-        } catch ChatGPTError.unsupported {
-            guard !Self.structuredOutputUnsupported else { throw ChatGPTError.unsupported("this request") }
-            Self.structuredOutputUnsupported = true
-            return try await send(instructions: instructions, input: input, schema: nil, retryAuth: true)
+        if Self.structuredOutputUnsupported {
+            return try await send(instructions: Self.withSchema(instructions, schema), input: input, schema: nil, retryAuth: true)
         }
+        do {
+            return try await send(instructions: instructions, input: input, schema: schema, retryAuth: true)
+        } catch ChatGPTError.unsupported {
+            Self.structuredOutputUnsupported = true
+            return try await send(instructions: Self.withSchema(instructions, schema), input: input, schema: nil, retryAuth: true)
+        }
+    }
+
+    /// Without structured output, the schema goes into the instructions so the reply keeps its shape.
+    static func withSchema(_ instructions: String, _ schema: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return instructions }
+        return instructions + "\n\nReply with only a JSON object, no code fence, that matches this JSON schema:\n" + text
     }
 
     private func send(instructions: String, input: String, schema: [String: Any]?, retryAuth: Bool) async throws -> String {

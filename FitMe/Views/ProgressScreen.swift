@@ -63,11 +63,32 @@ struct ProgressScreen: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Pill(text: "Goal · review \(goal.reviewDate.formatted(.dateTime.day().month()))")
                 Text(goal.statement).font(Theme.Typography.heading)
-                if let key = goal.exerciseKey, let load = goal.targetLoadKg, let reps = goal.targetReps {
-                    let best = Metrics.goalProgress(samples, exerciseKey: key, targetLoadKg: load, targetReps: reps)
-                    Text("\(best) of \(reps) reps at \(Load.kg(load))").eyebrow()
-                    ProgressView(value: Double(best), total: Double(max(reps, 1)))
-                        .tint(Theme.Palette.accent)
+                if !goal.reason.isEmpty { Text(goal.reason).eyebrow() }
+                switch goal.kind {
+                case .lift:
+                    if let key = goal.exerciseKey, let load = goal.targetLoadKg, let reps = goal.targetReps {
+                        let best = Metrics.goalProgress(samples, exerciseKey: key, targetLoadKg: load, targetReps: reps)
+                        Text(load == 0 ? "\(best) of \(reps) reps" : "\(best) of \(reps) reps at \(Load.kg(load))").eyebrow()
+                        ProgressView(value: Double(best), total: Double(max(reps, 1)))
+                            .tint(Theme.Palette.accent)
+                    }
+                case .consistency:
+                    if let weeks = goal.targetWeeks {
+                        let target = schedules.first?.weeklySessionTarget ?? 0
+                        let streak = Metrics.streak(sessionsDonePerWeek: journal.sessionsDonePerWeek(weeks: 26, now: .now),
+                                                    weeklyTarget: target)
+                        Text("\(min(streak, weeks)) of \(weeks) weeks in a row").eyebrow()
+                        ProgressView(value: Double(min(streak, weeks)), total: Double(max(weeks, 1)))
+                            .tint(Theme.Palette.accent)
+                    }
+                case .body:
+                    if goal.bodyMetric == "body_fat" {
+                        Text(health.recovery.bodyFatPercent.map { "Now \(Int($0.rounded()))% body fat, from Apple Health" }
+                             ?? "Log body fat in Apple Health to track this goal.").eyebrow()
+                    } else {
+                        Text(health.recovery.bodyMassKg.map { "Now \(Load.kg($0)), from Apple Health" }
+                             ?? "Log your weight in Apple Health to track this goal.").eyebrow()
+                    }
                 }
             }
             .card()

@@ -1,6 +1,6 @@
 # Fit.me
 
-An iPhone workout coach. The journal of planned and actual training lives on the phone, the coach proposes changes and the user taps to apply them. This first version builds the on-device journal, the Today and workout logging screens, and Apple Health reads. AI coaching and onboarding come next.
+An iPhone workout coach. The journal of planned and actual training lives on the phone, the coach proposes changes and the user taps to apply them. The app starts with onboarding: a typed chat with the coach (on the user's ChatGPT plan) that ends with an editable About you profile, a measurable goal and a first gym week, written to the journal when the user accepts.
 
 Specs: journal data model and coach spec, onboarding interview spec, and the clickable prototype (links in the project).
 
@@ -9,7 +9,7 @@ Specs: journal data model and coach spec, onboarding interview spec, and the cli
 Requires Xcode 16 or later (the project uses folder-synced groups) and iOS 17 or later.
 
 1. Open `FitMe.xcodeproj`.
-2. Pick an iPhone simulator and press Run. The app starts with a sample user: four weeks of history and today's upper body session.
+2. Pick an iPhone simulator and press Run. The app opens on onboarding: sign in with ChatGPT and talk to the coach. To look around without signing in, tap Explore with a sample user (four weeks of history and today's upper body session). Settings has Redo onboarding.
 3. To run on your own iPhone, choose your team under Signing & Capabilities for the FitMe target. HealthKit is already in the entitlements.
 
 Tests: `Cmd-U` in Xcode, or
@@ -28,7 +28,8 @@ xcodebuild test -project FitMe.xcodeproj -scheme FitMe -destination 'platform=iO
 | `FitMe/Health` | `HealthService`: read-only HealthKit access for workouts, sleep, resting heart rate, HRV, steps, energy, body mass, body fat, VO2 max, with 28-day baselines |
 | `FitMe/Design` | `Theme`: colour, type, spacing and radius tokens. Screens read only from here, so the design system can be swapped in one place. |
 | `FitMe/Views` | Today, Workout (set logging, rest timer, finish), Recap (also any past day, editable), Plan, Progress |
-| `FitMe/Sample` | Sample user until onboarding exists |
+| `FitMe/Onboarding` | Onboarding chat, facts checklist, prompts, plan proposal and its validator, proposal screen |
+| `FitMe/Sample` | Exercise catalog (seeded at launch) and the optional sample user |
 
 ## Decisions carried from the spec
 

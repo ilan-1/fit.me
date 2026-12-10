@@ -38,6 +38,8 @@ enum CoachIDs {
 struct CoachContext {
     struct Goal: Encodable {
         var statement: String
+        /// "lift", "body" or "consistency".
+        var kind: String = "lift"
         var exerciseKey: String?
         var targetLoadKg: Double?
         var targetReps: Int?
@@ -305,7 +307,7 @@ struct CoachContextBuilder {
             let best = Metrics.goalProgress(samples, exerciseKey: key, targetLoadKg: load, targetReps: reps)
             progress = "\(best) of \(reps) reps at \(Load.kg(load))"
         }
-        return .init(statement: g.statement, exerciseKey: g.exerciseKey, targetLoadKg: g.targetLoadKg,
+        return .init(statement: g.statement, kind: g.kindRaw, exerciseKey: g.exerciseKey, targetLoadKg: g.targetLoadKg,
                      targetReps: g.targetReps, reviewDate: Self.day.string(from: g.reviewDate), progress: progress)
     }
 
