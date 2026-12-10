@@ -1,0 +1,123 @@
+import SwiftData
+import XCTest
+@testable import FitMe
+
+@MainActor
+final class LibraryTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext!
+    private var journal: Journal!
+
+    override func setUp() async throws {
+        let schema = Schema(JournalSchema.models)
+        container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
+        context = container.mainContext
+        journal = Journal(context: context)
+        ExerciseCatalog.ensure(in: context)
+    }
+
+    private func item(_ key: String, _ sets: [(Double, Int)]) -> WorkoutDraftItem {
+        WorkoutDraftItem(exerciseKey: key, sets: sets.map { .init(loadKg: $0.0, reps: $0.1) })
+    }
+
+    // MARK: Catalog
+
+    func testLibraryHasAtLeast150UniqueExercisesWithValidAlternatives() {
+        let all = ExerciseCatalog.entries()
+        XCTAssertGreaterThanOrEqual(all.count, 150)
+        let keys = all.map(\.key)
+        XCTAssertEqual(Set(keys).count, keys.count, "keys are unique")
+        XCTAssertEqual(Set(all.map { $0.name.lowercased() }).count, all.count, "names are unique")
+        let known = Set(keys)
+        for e in all {
+            XCTAssertFalse(e.muscleRaw.isEmpty, "\(e.key) has a muscle")
+            XCTAssertTrue(Set(e.equipment).isSubset(of: ExerciseCatalogVocabulary.equipment), "\(e.key) equipment")
+            for alt in e.alternativeKeys { XCTAssertTrue(known.contains(alt), "\(e.key) → \(alt)") }
+        }
+        for m in MuscleGroup.allCases {
+            XCTAssertGreaterThanOrEqual(all.filter { $0.muscleGroup == m }.count, 4, "\(m) has exercises")
+        }
+    }
+
+    func testEnsureBackfillsMuscleOnOldRows() throws {
+        let squat = try XCTUnwrap(journal.allExercises().first { $0.key == "goblet_squat" })
+        squat.muscleRaw = ""
+        ExerciseCatalog.ensure(in: context)
+        XCTAssertEqual(squat.muscleRaw, MuscleGroup.quads.rawValue)
+    }
+
+    // MARK: Custom exercises
+
+    func testCustomExerciseNeedsAUniqueName() throws {
+        let made = try journal.addCustomExercise(name: "  Landmine press ", muscle: .shoulders, equipment: ["barbell"])
+        XCTAssertEqual(made.name, "Landmine press")
+        XCTAssertTrue(made.isCustom)
+        XCTAssertEqual(made.muscleGroup, .shoulders)
+        XCTAssertThrowsError(try journal.addCustomExercise(name: "landmine PRESS", muscle: .chest, equipment: []))
+        XCTAssertThrowsError(try journal.addCustomExercise(name: "Goblet squat", muscle: .quads, equipment: []))
+        XCTAssertThrowsError(try journal.addCustomExercise(name: "   ", muscle: .quads, equipment: []))
+        let plain = try journal.addCustomExercise(name: "Sandbag hold", muscle: .core, equipment: [])
+        XCTAssertEqual(plain.equipment, ["bodyweight"])
+    }
+
+    func testCustomExerciseCanBeDeletedOnlyWhenUnused() throws {
+        let unused = try journal.addCustomExercise(name: "Sled push", muscle: .fullBody, equipment: [])
+        XCTAssertTrue(journal.deleteCustomExercise(unused))
+
+        let used = try journal.addCustomExercise(name: "Landmine row", muscle: .back, equipment: ["barbell"])
+        try journal.logWorkout(title: "Back", on: .now, minutes: 30, effort: 6, items: [item(used.key, [(40, 8)])])
+        XCTAssertFalse(journal.deleteCustomExercise(used), "deleting would break history")
+
+        let library = try XCTUnwrap(journal.allExercises().first { $0.key == "push_up" })
+        XCTAssertFalse(journal.deleteCustomExercise(library), "library exercises stay")
+    }
+
+    // MARK: Plan and log
+
+    func testPlannedWorkoutIsAManualPlannedSession() throws {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        let s = try journal.planWorkout(title: "Push", on: tomorrow, minutes: 50, items: [
+            item("db_bench_press", [(20, 10), (20, 10), (20, 8)]),
+            item("push_up", []),
+        ])
+        XCTAssertEqual(s.status, .planned)
+        XCTAssertEqual(s.source, .manual)
+        XCTAssertEqual(s.orderedEntries.count, 1, "exercises with no sets are left out")
+        XCTAssertEqual(s.allSets.map(\.targetReps), [10, 10, 8])
+        XCTAssertTrue(s.allSets.allSatisfy { $0.status == .toDo })
+    }
+
+    func testLoggedWorkoutIsDoneAndCountsTowardTheWeek() throws {
+        let s = try journal.logWorkout(title: "", on: .now, minutes: 40, effort: 12, items: [
+            item("goblet_squat", [(16, 10), (16, 9)]),
+        ])
+        XCTAssertEqual(s.title, "Workout")
+        XCTAssertEqual(s.status, .done)
+        XCTAssertEqual(s.effort, 10, "effort is clamped to 10")
+        XCTAssertEqual(s.durationMin, 40)
+        XCTAssertTrue(s.countsTowardWeek)
+        XCTAssertEqual(s.allSets.compactMap(\.actualReps), [10, 9])
+        XCTAssertTrue(s.allSets.allSatisfy { $0.loggedVia == .manual })
+        XCTAssertEqual(journal.lastTime(exerciseKey: "goblet_squat", before: .distantFuture), "16 kg × 10, 9")
+        let records = try context.fetch(FetchDescriptor<ChangeRecord>()).compactMap(\.journalAction)
+        XCTAssertTrue(records.contains(.logWorkout))
+    }
+
+    func testCannotLogTheFutureOrAnEmptyWorkout() {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        XCTAssertThrowsError(try journal.logWorkout(title: "x", on: tomorrow, minutes: 30, effort: nil,
+                                                    items: [item("push_up", [(0, 10)])]))
+        XCTAssertThrowsError(try journal.logWorkout(title: "x", on: .now, minutes: 30, effort: nil, items: []))
+    }
+
+    func testDraftStartsFromLastSession() throws {
+        let squat = try XCTUnwrap(journal.allExercises().first { $0.key == "goblet_squat" })
+        XCTAssertEqual(journal.draftItem(for: squat).sets.map(\.reps), [10, 10, 10])
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: .now)!
+        try journal.logWorkout(title: "Legs", on: yesterday, minutes: 30, effort: nil,
+                               items: [item("goblet_squat", [(18, 8), (18, 7)])])
+        let draft = journal.draftItem(for: squat)
+        XCTAssertEqual(draft.sets.map(\.loadKg), [18, 18])
+        XCTAssertEqual(draft.sets.map(\.reps), [8, 7])
+    }
+}

@@ -200,6 +200,8 @@ struct RecapView: View {
         case .stopExercise: return "Stopped \(entryName(c.targetIDs.first)) for pain"
         case .setReminder: return "Reminder set"
         case .moveSession: return "Moved to another day"
+        case .planWorkout: return "Planned by you"
+        case .logWorkout: return "Logged by hand"
         case .importActivity: return c.reason
         case .undo: return "Undid a change"
         default: return c.action

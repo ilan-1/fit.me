@@ -13,7 +13,12 @@ enum ExerciseCatalog {
     static func ensure(in context: ModelContext) -> [String: Exercise] {
         let existing = (try? context.fetch(FetchDescriptor<Exercise>())) ?? []
         var byKey = Dictionary(existing.map { ($0.key, $0) }) { a, _ in a }
-        for exercise in entries() where byKey[exercise.key] == nil {
+        for exercise in entries() {
+            if let old = byKey[exercise.key] {
+                // Rows saved before the library have no muscle yet.
+                if old.muscleRaw.isEmpty { old.muscleRaw = exercise.muscleRaw }
+                continue
+            }
             context.insert(exercise)
             byKey[exercise.key] = exercise
         }
@@ -27,6 +32,20 @@ enum ExerciseCatalog {
 
     // swiftlint:disable function_body_length
     static func entries() -> [Exercise] {
+        let all = core() + ExerciseLibrary.entries()
+        for e in all where e.muscleRaw.isEmpty {
+            e.muscleRaw = (muscleOverrides[e.key] ?? MuscleGroup.from(pattern: e.movementPattern)).rawValue
+        }
+        return all
+    }
+
+    /// Core exercises whose pattern alone would give the wrong muscle.
+    private static let muscleOverrides: [String: MuscleGroup] = [
+        "glute_bridge": .glutes, "barbell_hip_thrust": .glutes, "kb_swing": .glutes,
+        "barbell_deadlift": .back, "cable_face_pull": .shoulders,
+    ]
+
+    private static func core() -> [Exercise] {
         [
             // The first eleven are the original sample catalog; keep their alternatives as they are.
             Exercise(key: "db_shoulder_press", name: "Dumbbell shoulder press", movementPattern: "vertical_push",

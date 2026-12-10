@@ -1,0 +1,173 @@
+import Foundation
+import SwiftData
+
+/// One exercise of a workout the user builds by hand: its sets as load and reps.
+struct WorkoutDraftItem: Identifiable, Equatable {
+    struct Set: Identifiable, Equatable {
+        var id = UUID()
+        var loadKg: Double
+        var reps: Int
+    }
+
+    var id = UUID()
+    var exerciseKey: String
+    var sets: [Set]
+}
+
+/// Building workouts and exercises by hand. Works offline and without a ChatGPT account.
+@MainActor
+extension Journal {
+    enum LibraryError: Error, Equatable {
+        case emptyName
+        case duplicateName
+        case noSets
+        case futureLog
+    }
+
+    func allExercises() -> [Exercise] {
+        (try? context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.name)]))) ?? []
+    }
+
+    // MARK: Custom exercises
+
+    /// Adds a user-made exercise: a name, a muscle group and equipment, nothing else.
+    @discardableResult
+    func addCustomExercise(name: String, muscle: MuscleGroup, equipment: [String],
+                           isPerSide: Bool = false, isBodyweight: Bool = false) throws -> Exercise {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw LibraryError.emptyName }
+        guard !nameTaken(clean, except: nil) else { throw LibraryError.duplicateName }
+        let gear = equipment.isEmpty ? ["bodyweight"] : equipment
+        let exercise = Exercise(
+            key: "custom_\(UUID().uuidString.prefix(8).lowercased())", name: clean,
+            movementPattern: "custom", equipment: gear, isPerSide: isPerSide, isBodyweight: isBodyweight,
+            muscle: muscle, isCustom: true
+        )
+        context.insert(exercise)
+        record(.createExercise, actor: .user, targets: [exercise.id], session: nil,
+               after: ["name": clean, "muscle": muscle.rawValue, "equipment": gear.joined(separator: ",")], scope: .none)
+        return exercise
+    }
+
+    /// Renames or regroups a custom exercise. Library exercises can't be edited.
+    func editCustomExercise(_ exercise: Exercise, name: String, muscle: MuscleGroup, equipment: [String],
+                            isPerSide: Bool, isBodyweight: Bool) throws {
+        guard exercise.isCustom else { return }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw LibraryError.emptyName }
+        guard !nameTaken(clean, except: exercise) else { throw LibraryError.duplicateName }
+        let before = ["name": exercise.name, "muscle": exercise.muscleRaw, "equipment": exercise.equipment.joined(separator: ",")]
+        exercise.name = clean
+        exercise.muscleGroup = muscle
+        exercise.equipment = equipment.isEmpty ? ["bodyweight"] : equipment
+        exercise.isPerSide = isPerSide
+        exercise.isBodyweight = isBodyweight
+        record(.editExercise, actor: .user, targets: [exercise.id], session: nil, before: before,
+               after: ["name": clean, "muscle": muscle.rawValue, "equipment": exercise.equipment.joined(separator: ",")],
+               scope: .none)
+    }
+
+    /// True when any session uses the exercise, so deleting it would break history.
+    func isUsed(_ exercise: Exercise) -> Bool {
+        let id = exercise.id
+        let entries = (try? context.fetch(FetchDescriptor<ExerciseEntry>())) ?? []
+        return entries.contains { $0.plannedExercise?.id == id || $0.performedExercise?.id == id }
+    }
+
+    /// Deletes a custom exercise that no session uses.
+    @discardableResult
+    func deleteCustomExercise(_ exercise: Exercise) -> Bool {
+        guard exercise.isCustom, !isUsed(exercise) else { return false }
+        record(.editExercise, actor: .user, targets: [exercise.id], session: nil,
+               before: ["name": exercise.name], after: ["deleted": "true"], scope: .none)
+        context.delete(exercise)
+        return true
+    }
+
+    private func nameTaken(_ name: String, except: Exercise?) -> Bool {
+        allExercises().contains { $0.id != except?.id && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+    }
+
+    // MARK: Drafts
+
+    /// Starting sets for an exercise: the last session's working sets, else 3 × 10 at 0 kg.
+    func draftItem(for exercise: Exercise, before date: Date = .now) -> WorkoutDraftItem {
+        let last = history(exerciseKey: exercise.key, before: date, sessions: 1).first ?? []
+        let sets = last.isEmpty
+            ? Array(repeating: (0.0, 10), count: 3).map { WorkoutDraftItem.Set(loadKg: $0.0, reps: $0.1) }
+            : last.map { WorkoutDraftItem.Set(loadKg: $0.actualLoadKg ?? $0.targetLoadKg, reps: $0.actualReps ?? $0.targetReps) }
+        return WorkoutDraftItem(exerciseKey: exercise.key, sets: sets)
+    }
+
+    // MARK: Plan and log
+
+    /// Adds a workout the user built to the plan, as a planned gym session on `date`.
+    @discardableResult
+    func planWorkout(title: String, on date: Date, minutes: Int, items: [WorkoutDraftItem]) throws -> Session {
+        let session = try buildSession(title: title, on: date, minutes: minutes, items: items, status: .planned)
+        record(.planWorkout, actor: .user, targets: [session.id], session: session,
+               after: ["date": Self.dayString(session.date), "exercises": String(items.count)], scope: .today)
+        return session
+    }
+
+    /// Logs a workout done earlier: every set is saved as done at the load and reps given.
+    @discardableResult
+    func logWorkout(title: String, on date: Date, minutes: Int, effort: Int?, items: [WorkoutDraftItem]) throws -> Session {
+        let cal = JournalCalendar.calendar
+        guard cal.startOfDay(for: date) <= cal.startOfDay(for: now()) else { throw LibraryError.futureLog }
+        let session = try buildSession(title: title, on: date, minutes: minutes, items: items, status: .done)
+        let loggedAt = now()
+        for set in session.allSets {
+            set.actualLoadKg = set.targetLoadKg
+            set.actualReps = set.targetReps
+            set.status = .done
+            set.loggedVia = .manual
+            set.loggedAt = loggedAt
+        }
+        session.durationMin = max(1, minutes)
+        session.effort = effort.map { min(max($0, 1), 10) }
+        session.endedAt = loggedAt
+        var after = ["date": Self.dayString(session.date), "sets": String(session.allSets.count)]
+        if let effort = session.effort { after["effort"] = String(effort) }
+        record(.logWorkout, actor: .user, targets: [session.id] + session.allSets.map(\.id), session: session,
+               after: after, scope: .today)
+        return session
+    }
+
+    private func buildSession(title: String, on date: Date, minutes: Int, items: [WorkoutDraftItem],
+                              status: SessionStatus) throws -> Session {
+        let usable = items.filter { !$0.sets.isEmpty }
+        guard !usable.isEmpty else { throw LibraryError.noSets }
+        let byKey = Dictionary(allExercises().map { ($0.key, $0) }) { a, _ in a }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let session = Session(date: date, kind: .gym, title: name.isEmpty ? "Workout" : name,
+                              status: status, source: .manual, plannedDurationMin: max(1, minutes))
+        context.insert(session)
+        var order = 0
+        for item in usable {
+            guard let exercise = byKey[item.exerciseKey] else { continue }
+            let entry = ExerciseEntry(order: order, exercise: exercise)
+            order += 1
+            context.insert(entry)
+            session.entries.append(entry)
+            for (i, s) in item.sets.enumerated() {
+                let load = max(0, s.loadKg)
+                let set = WorkoutSet(index: i + 1, type: .working, plannedLoadKg: load, plannedReps: max(1, s.reps))
+                context.insert(set)
+                entry.sets.append(set)
+            }
+        }
+        guard order > 0 else {
+            context.delete(session)
+            throw LibraryError.noSets
+        }
+        return session
+    }
+
+    private static func dayString(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = JournalCalendar.calendar
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+}

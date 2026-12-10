@@ -59,6 +59,8 @@ enum LoggedVia: String, Codable {
     case setCard
     case coach
     case laterEdit
+    /// Entered after the fact with Log a workout.
+    case manual
 }
 
 enum SwapScope: String, Codable {
@@ -117,6 +119,60 @@ enum JournalAction: String, Codable {
     case createPlan = "create_plan"
     case editProfile = "edit_profile"
     case moveSession = "move_session"
+    case createExercise = "create_exercise"
+    case editExercise = "edit_exercise"
+    case planWorkout = "plan_workout"
+    case logWorkout = "log_workout"
+}
+
+/// The main muscle an exercise trains, for the library filter.
+enum MuscleGroup: String, Codable, CaseIterable, Identifiable {
+    case chest, back, shoulders, biceps, triceps, quads, hamstrings, glutes, calves, core
+    case fullBody = "full_body"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .fullBody: "Full body"
+        default: rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+        }
+    }
+
+    /// The usual muscle for a movement pattern, for exercises saved without one.
+    static func from(pattern: String) -> MuscleGroup {
+        switch pattern {
+        case "horizontal_push", "chest_fly": .chest
+        case "vertical_push", "shoulder_raise", "rear_delt": .shoulders
+        case "horizontal_pull", "vertical_pull", "shrug": .back
+        case "squat", "lunge", "knee_extension": .quads
+        case "hinge", "knee_flexion": .hamstrings
+        case "hip_extension", "hip_abduction": .glutes
+        case "elbow_flexion": .biceps
+        case "elbow_extension": .triceps
+        case "calf": .calves
+        case "core": .core
+        default: .fullBody
+        }
+    }
+}
+
+/// Equipment words in the library, with labels. Same vocabulary as onboarding.
+enum EquipmentLabel {
+    static let order = ["bodyweight", "dumbbells", "barbell", "rack", "bench", "kettlebells", "cable", "machines", "bands", "pull_up_bar"]
+
+    static func label(_ word: String) -> String {
+        switch word {
+        case "pull_up_bar": "Pull-up bar"
+        case "bodyweight": "Body weight"
+        default: word.prefix(1).uppercased() + word.dropFirst()
+        }
+    }
+
+    static func summary(_ words: [String]) -> String {
+        let shown = words.filter { $0 != "bodyweight" }
+        return shown.isEmpty ? "Body weight" : shown.map(label).joined(separator: ", ")
+    }
 }
 
 /// Formatting helpers for loads. Kilograms only, by decision.

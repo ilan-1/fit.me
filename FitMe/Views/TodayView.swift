@@ -10,13 +10,19 @@ struct TodayView: View {
 
     @State private var workout: Presented<Session>?
     @State private var recap: Presented<Session>?
+    @State private var tool: WorkoutTool?
     @Environment(AppChrome.self) private var chrome
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var todays: [Session] {
         sessions.filter { cal.isDateInToday($0.date) && !$0.isHidden }
     }
-    private var gymToday: Session? { todays.first { $0.kind == .gym } }
+    /// The session to train: an unfinished one first, else the last one done.
+    private var gymToday: Session? {
+        todays.first { $0.kind == .gym && !$0.status.isFinished } ?? todays.last { $0.kind == .gym }
+    }
+    /// Other gym sessions today, such as a workout logged by hand.
+    private var otherGymToday: [Session] { todays.filter { $0.kind == .gym && $0.id != gymToday?.id } }
     private var activitiesToday: [Session] { todays.filter { $0.kind == .activity } }
 
     private var thisWeek: [Session] {
@@ -35,6 +41,7 @@ struct TodayView: View {
                             Text("Today").font(Theme.Typography.largeTitle)
                         }
                         Spacer()
+                        WorkoutToolsMenu(tool: $tool)
                         Button { chrome.showSettings = true } label: { Image(systemName: "gearshape").font(.title3) }
                             .frame(width: Theme.minTap, height: Theme.minTap)
                             .accessibilityLabel("Settings")
@@ -60,6 +67,10 @@ struct TodayView: View {
                     } else {
                         restCard
                     }
+                    ForEach(otherGymToday, id: \.id) { s in
+                        Button { recap = Presented(s) } label: { LoggedRow(session: s).card() }
+                            .buttonStyle(.plain)
+                    }
                     ForEach(activitiesToday, id: \.id) { ActivityRow(session: $0).card() }
                     weekCard
                     RecoveryCard()
@@ -79,6 +90,7 @@ struct TodayView: View {
         .sheet(item: $recap) { item in
             NavigationStack { RecapView(session: item.value, showsDone: true) }
         }
+        .workoutTools($tool)
         .task { await syncHealth() }
     }
 
@@ -124,6 +136,12 @@ struct TodayView: View {
             Text("No gym today").font(Theme.Typography.heading)
             Text("Recover well. Anything you do in another app reaches Fit.me through Apple Health.")
                 .foregroundStyle(Theme.Palette.mute)
+            HStack(spacing: Theme.Spacing.s) {
+                Button("Log a workout") { tool = .log }
+                Button("Plan one") { tool = .plan }
+            }
+            .buttonStyle(GhostButtonStyle())
+            .padding(.top, Theme.Spacing.xs)
         }
         .card()
     }
@@ -191,6 +209,24 @@ struct DayDot: View {
             .background(Circle().fill(filled ? color : .clear))
             .frame(width: 14, height: 14)
             .accessibilityLabel(gym?.title ?? activity?.title ?? "Rest")
+    }
+}
+
+/// A gym session finished today that isn't the main card, such as a hand-logged workout.
+struct LoggedRow: View {
+    let session: Session
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Palette.ink)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.title).font(Theme.Typography.bodyStrong)
+                Text("\(session.doneSetCount) sets\(session.source == .manual ? " · logged by hand" : "")").eyebrow()
+            }
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(Theme.Palette.mute)
+        }
+        .contentShape(Rectangle())
     }
 }
 

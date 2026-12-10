@@ -368,7 +368,7 @@ final class OnboardingFlow {
     }
 
     private func catalogItems() -> [String: CatalogItem] {
-        let all = ExerciseCatalog.ensure(in: context)
+        let all = ExerciseCatalog.ensure(in: context).filter { !$0.value.isCustom }
         return all.mapValues(CatalogItem.init)
     }
 
