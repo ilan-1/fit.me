@@ -82,12 +82,21 @@ struct CoachContext {
         var actualLoadKg: Double?
         var actualReps: Int?
         var repsInReserve: Int?
+        /// Timed sets only (stretch holds, cardio): seconds instead of reps.
+        var targetSeconds: Int?
+        var actualSeconds: Int?
+        var actualDistanceKm: Double?
         var status: String
         var skipReason: String?
     }
 
     struct Entry: Encodable {
         var entryId: String
+        /// preWorkout, main, cardio or postWorkout.
+        var block: String
+        /// strength, mobility, stretch or cardio.
+        var kind: String
+        var note: String?
         var exerciseKey: String
         var exercise: String
         var swappedFrom: String?
@@ -267,6 +276,9 @@ struct CoachContextBuilder {
             today: .init(title: session.title, status: session.statusRaw, entries: entries.enumerated().map { i, e in
                 .init(
                     entryId: CoachIDs.entryID(i),
+                    block: e.blockRaw,
+                    kind: e.performedExercise?.kindRaw ?? ExerciseKind.strength.rawValue,
+                    note: e.note.isEmpty ? nil : e.note,
                     exerciseKey: e.performedExercise?.key ?? "",
                     exercise: e.exerciseName,
                     swappedFrom: e.isSwapped ? e.plannedExercise?.key : nil,
@@ -278,7 +290,10 @@ struct CoachContextBuilder {
                               plannedLoadKg: s.plannedLoadKg, plannedReps: s.plannedReps,
                               targetLoadKg: s.targetLoadKg, targetReps: s.targetReps,
                               actualLoadKg: s.actualLoadKg, actualReps: s.actualReps,
-                              repsInReserve: s.repsInReserve, status: s.statusRaw, skipReason: s.skipReasonRaw)
+                              repsInReserve: s.repsInReserve,
+                              targetSeconds: s.isTimed ? s.targetSeconds : nil,
+                              actualSeconds: s.actualSeconds, actualDistanceKm: s.actualDistanceKm,
+                              status: s.statusRaw, skipReason: s.skipReasonRaw)
                     }
                 )
             }),
@@ -303,7 +318,7 @@ struct CoachContextBuilder {
         let bests = Metrics.bests(journal.samples(before: session.date))
         var seen = Set<String>()
         return entries.compactMap { e in
-            guard let key = e.performedExercise?.key, seen.insert(key).inserted else { return nil }
+            guard e.isStrength, let key = e.performedExercise?.key, seen.insert(key).inserted else { return nil }
             let past = journal.history(exerciseKey: key, before: session.date, sessions: 3)
             return .init(
                 exerciseKey: key,

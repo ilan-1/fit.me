@@ -99,16 +99,41 @@ struct PlanProposal: Codable, Equatable {
         }
     }
 
+    /// A stretch, mobility drill or cardio piece: done for reps or for time, never load.
+    /// `rounds` is how many times (sets, holds or intervals); each round is `reps` or `seconds`.
+    struct ActivityPart: Codable, Equatable {
+        var key: String
+        var rounds: Int
+        var reps: Int?
+        var seconds: Int?
+        var restSeconds: Int
+        /// How to do it: "Easy pace, you can talk", "Hard, 8 out of 10", "Hold each side".
+        var note: String
+        enum CodingKeys: String, CodingKey {
+            case key, rounds, reps, seconds, note
+            case restSeconds = "rest_seconds"
+        }
+    }
+
     struct SessionPart: Codable, Equatable {
         /// YYYY-MM-DD, within the seven days the request offered.
         var date: String
         var title: String
         var summary: String
         var durationMin: Int
+        /// Pre-workout stretches and mobility (and maybe a few easy cardio minutes).
+        var preWorkout: [ActivityPart] = []
+        /// Strength exercises, each with warm-up and working sets.
         var exercises: [ExercisePart]
+        /// Cardio after the lifting, or the whole session on a cardio day.
+        var cardio: [ActivityPart] = []
+        /// Post-workout stretches.
+        var postWorkout: [ActivityPart] = []
         enum CodingKeys: String, CodingKey {
-            case date, title, summary, exercises
+            case date, title, summary, exercises, cardio
             case durationMin = "duration_min"
+            case preWorkout = "pre_workout"
+            case postWorkout = "post_workout"
         }
     }
 
@@ -148,6 +173,21 @@ struct PlanProposal: Codable, Equatable {
     }
 }
 
+extension PlanProposal.SessionPart {
+    /// Proposals saved before warm-ups, cardio and stretches have none of those keys.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decode(String.self, forKey: .date)
+        title = try c.decode(String.self, forKey: .title)
+        summary = try c.decode(String.self, forKey: .summary)
+        durationMin = try c.decode(Int.self, forKey: .durationMin)
+        exercises = try c.decodeIfPresent([PlanProposal.ExercisePart].self, forKey: .exercises) ?? []
+        preWorkout = try c.decodeIfPresent([PlanProposal.ActivityPart].self, forKey: .preWorkout) ?? []
+        cardio = try c.decodeIfPresent([PlanProposal.ActivityPart].self, forKey: .cardio) ?? []
+        postWorkout = try c.decodeIfPresent([PlanProposal.ActivityPart].self, forKey: .postWorkout) ?? []
+    }
+}
+
 /// The catalog as plain values, so validation can run without the journal.
 struct CatalogItem: Equatable {
     var key: String
@@ -156,6 +196,7 @@ struct CatalogItem: Equatable {
     var equipment: [String]
     var isPerSide: Bool
     var isBodyweight: Bool
+    var kind: ExerciseKind
 
     init(_ e: Exercise) {
         key = e.key
@@ -164,15 +205,18 @@ struct CatalogItem: Equatable {
         equipment = e.equipment
         isPerSide = e.isPerSide
         isBodyweight = e.isBodyweight
+        kind = e.kind
     }
 
-    init(key: String, name: String, movementPattern: String, equipment: [String], isPerSide: Bool = false, isBodyweight: Bool = false) {
+    init(key: String, name: String, movementPattern: String, equipment: [String], isPerSide: Bool = false,
+         isBodyweight: Bool = false, kind: ExerciseKind = .strength) {
         self.key = key
         self.name = name
         self.movementPattern = movementPattern
         self.equipment = equipment
         self.isPerSide = isPerSide
         self.isBodyweight = isBodyweight
+        self.kind = kind
     }
 }
 
@@ -202,11 +246,28 @@ struct PlanValidator {
     }
 
     /// Rough minutes for a session: each set takes about 40 s of work plus its rest, plus 5 min to set up.
-    static func estimatedMinutes(_ s: PlanProposal.SessionPart) -> Int {
-        let seconds = s.exercises.reduce(0) { total, e in
+    /// Pre-workout, cardio and post-workout items add their own time (`activitySeconds`).
+    static func estimatedMinutes(_ s: PlanProposal.SessionPart, catalog: [String: CatalogItem] = [:]) -> Int {
+        let lifting = s.exercises.reduce(0) { total, e in
             total + (e.warmUp.count * (40 + 45)) + (e.working.count * (40 + max(e.restSeconds, 0)))
         }
-        return Int((Double(seconds) / 60).rounded()) + 5
+        let extras = (s.preWorkout + s.cardio + s.postWorkout).reduce(0) { total, a in
+            total + activitySeconds(a, perSide: catalog[a.key]?.isPerSide ?? false)
+        }
+        return Int((Double(lifting + extras) / 60).rounded()) + 5
+    }
+
+    /// One stretch, drill or cardio piece: each round is its time (or 3 s a rep), twice when per side,
+    /// with rest between rounds and 15 s to change over.
+    static func activitySeconds(_ a: PlanProposal.ActivityPart, perSide: Bool) -> Int {
+        let rounds = max(a.rounds, 1)
+        let each = (a.seconds ?? (a.reps ?? 0) * 3) * (perSide ? 2 : 1)
+        return rounds * each + (rounds - 1) * max(a.restSeconds, 0) + 15
+    }
+
+    /// Minutes of cardio a session plans, counting every round.
+    static func cardioMinutes(_ s: PlanProposal.SessionPart) -> Int {
+        s.cardio.reduce(0) { $0 + max($1.rounds, 1) * ($1.seconds ?? 0) } / 60
     }
 
     func validate(_ input: PlanProposal) -> Result {
@@ -256,7 +317,7 @@ struct PlanValidator {
             }
             if !seenDates.insert(s.date).inserted { errors.append("\(label): two sessions on the same day.") }
             if s.title.trimmingCharacters(in: .whitespaces).isEmpty { errors.append("\(label): title is empty.") }
-            if s.exercises.isEmpty { errors.append("\(label): no exercises.") }
+            if s.exercises.isEmpty && s.cardio.isEmpty { errors.append("\(label): no exercises and no cardio.") }
             if s.exercises.count > cap + 1 {
                 errors.append("\(label): \(s.exercises.count) exercises is too many for \(p.schedule.sessionLengthMin) minutes (about \(cap)).")
             }
@@ -265,6 +326,9 @@ struct PlanValidator {
                 guard let item = catalog[e.key] else {
                     errors.append("\(label): exercise key \(e.key) is not in the catalog.")
                     continue
+                }
+                if item.kind != .strength {
+                    errors.append("\(label): \(e.key) is \(item.kind.rawValue), not strength; put it in \(Self.blockKey(for: item.kind)).")
                 }
                 if !Set(item.equipment).isSubset(of: available) {
                     errors.append("\(label): \(e.key) needs \(item.equipment.joined(separator: ", ")), which the gym doesn't have.")
@@ -278,9 +342,42 @@ struct PlanValidator {
                 e.restSeconds = min(max(e.restSeconds, 30), 300)
                 e.warmUp = e.warmUp.map { snapSet($0, item: item, steps: p.equipment.steps) }
                 e.working = e.working.map { snapSet($0, item: item, steps: p.equipment.steps) }
+                if let top = e.working.map(\.loadKg).max(), e.warmUp.contains(where: { $0.loadKg > top }) {
+                    errors.append("\(label): \(e.key) has a warm-up set heavier than its working sets.")
+                }
                 s.exercises[ei] = e
             }
-            let estimate = Self.estimatedMinutes(s)
+            // The first loaded lift of the session is warmed up with at least one lighter set.
+            if let first = s.exercises.first(where: { catalog[$0.key].map { !$0.isBodyweight && $0.kind == .strength } ?? false }),
+               first.warmUp.isEmpty {
+                errors.append("\(label): \(first.key) is the first loaded lift and needs 1 to 2 warm-up sets.")
+            }
+
+            // Pre-workout stretches and mobility, cardio, post-workout stretches.
+            if s.preWorkout.count < 2 || s.preWorkout.count > 6 {
+                errors.append("\(label): pre_workout needs 2 to 6 stretches or mobility drills.")
+            }
+            if s.postWorkout.count < 2 || s.postWorkout.count > 6 {
+                errors.append("\(label): post_workout needs 2 to 6 stretches.")
+            }
+            if s.cardio.count > 3 { errors.append("\(label): cardio has more than 3 pieces.") }
+            s.preWorkout = s.preWorkout.map {
+                validateActivity($0, in: "pre_workout", allowed: [.mobility, .stretch, .cardio], label: label,
+                                 available: available, restricted: restricted, errors: &errors)
+            }
+            s.cardio = s.cardio.map {
+                validateActivity($0, in: "cardio", allowed: [.cardio], label: label,
+                                 available: available, restricted: restricted, errors: &errors)
+            }
+            s.postWorkout = s.postWorkout.map {
+                validateActivity($0, in: "post_workout", allowed: [.stretch, .mobility], label: label,
+                                 available: available, restricted: restricted, errors: &errors)
+            }
+            if Self.cardioMinutes(s) > p.schedule.sessionLengthMin {
+                errors.append("\(label): \(Self.cardioMinutes(s)) minutes of cardio is longer than the session.")
+            }
+
+            let estimate = Self.estimatedMinutes(s, catalog: catalog)
             if estimate > Int(Double(p.schedule.sessionLengthMin) * 1.25) + 5 {
                 errors.append("\(label): estimated \(estimate) minutes is longer than the agreed \(p.schedule.sessionLengthMin).")
             }
@@ -334,6 +431,56 @@ struct PlanValidator {
             errors.append("goal.kind must be lift, body or consistency.")
         }
         return errors
+    }
+
+    static func blockKey(for kind: ExerciseKind) -> String {
+        switch kind {
+        case .strength: "exercises"
+        case .mobility: "pre_workout"
+        case .stretch: "post_workout"
+        case .cardio: "cardio"
+        }
+    }
+
+    /// Checks one stretch, drill or cardio piece and tidies its numbers.
+    private func validateActivity(
+        _ input: PlanProposal.ActivityPart, in block: String, allowed: Set<ExerciseKind>, label: String,
+        available: Set<String>, restricted: Set<String>, errors: inout [String]
+    ) -> PlanProposal.ActivityPart {
+        var a = input
+        guard let item = catalog[a.key] else {
+            errors.append("\(label): \(block) key \(a.key) is not in the catalog.")
+            return a
+        }
+        if !allowed.contains(item.kind) {
+            errors.append("\(label): \(a.key) is \(item.kind.rawValue) and can't go in \(block); use \(Self.blockKey(for: item.kind)).")
+        }
+        if !Set(item.equipment).isSubset(of: available) {
+            errors.append("\(label): \(a.key) needs \(item.equipment.joined(separator: ", ")), which the gym doesn't have.")
+        }
+        if restricted.contains(a.key) { errors.append("\(label): \(a.key) is restricted.") }
+        if !(1...12).contains(a.rounds) { errors.append("\(label): \(a.key) needs 1 to 12 rounds.") }
+        // Exactly one of reps and seconds. Cardio and static stretches are timed.
+        if let r = a.reps, r <= 0 { a.reps = nil }
+        if let sec = a.seconds, sec <= 0 { a.seconds = nil }
+        switch (a.reps, a.seconds) {
+        case (nil, nil), (.some, .some):
+            errors.append("\(label): \(a.key) needs either reps or seconds, not both.")
+        case (.some(let r), nil):
+            if item.kind == .cardio || item.kind == .stretch {
+                errors.append("\(label): \(a.key) is \(item.kind.rawValue); give seconds, not reps.")
+            } else if r > 50 {
+                errors.append("\(label): \(a.key) has \(r) reps; use 1 to 50.")
+            }
+        case (nil, .some(let sec)):
+            let range = item.kind == .cardio ? 10...3600 : item.kind == .stretch ? 15...180 : 10...300
+            if !range.contains(sec) {
+                errors.append("\(label): \(a.key) has \(sec) seconds; use \(range.lowerBound) to \(range.upperBound).")
+            }
+        }
+        a.restSeconds = min(max(a.restSeconds, 0), 300)
+        a.note = String(a.note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        return a
     }
 
     /// Snaps a load to the equipment's step. Body weight is always 0.

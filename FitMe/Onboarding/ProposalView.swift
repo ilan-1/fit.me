@@ -94,7 +94,7 @@ struct ProposalView: View {
                         if let session {
                             Text(session.title).font(Theme.Typography.bodyStrong)
                             Spacer()
-                            Text("\(session.exercises.count) exercises · \(session.durationMin) min").eyebrow()
+                            Text(Self.weekLine(session)).eyebrow()
                         } else if !sports.isEmpty {
                             Text(sports.joined(separator: ", ")).font(Theme.Typography.body)
                             Spacer()
@@ -119,6 +119,10 @@ struct ProposalView: View {
             }
             Text(s.title).font(Theme.Typography.heading)
             if !s.summary.isEmpty { Text(s.summary).foregroundStyle(Theme.Palette.mute) }
+            activityGroup(.preWorkout, s.preWorkout)
+            if !s.exercises.isEmpty {
+                Text(SessionBlock.main.label).overline().padding(.top, Theme.Spacing.s)
+            }
             ForEach(Array(s.exercises.enumerated()), id: \.offset) { _, e in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(names[e.key] ?? e.key).font(Theme.Typography.bodyStrong)
@@ -126,8 +130,42 @@ struct ProposalView: View {
                 }
                 .padding(.top, Theme.Spacing.xs)
             }
+            activityGroup(.cardio, s.cardio)
+            activityGroup(.postWorkout, s.postWorkout)
         }
         .card()
+    }
+
+    @ViewBuilder
+    private func activityGroup(_ block: SessionBlock, _ items: [PlanProposal.ActivityPart]) -> some View {
+        if !items.isEmpty {
+            Text(block.label).overline().padding(.top, Theme.Spacing.s)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, a in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(names[a.key] ?? a.key).font(Theme.Typography.body)
+                    Spacer()
+                    Text(Self.activityLine(a)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                }
+            }
+        }
+    }
+
+    /// "5 exercises · 10 min cardio · 45 min"
+    static func weekLine(_ s: PlanProposal.SessionPart) -> String {
+        var parts: [String] = []
+        if !s.exercises.isEmpty { parts.append("\(s.exercises.count) exercises") }
+        let cardio = PlanValidator.cardioMinutes(s)
+        if cardio > 0 { parts.append("\(cardio) min cardio") }
+        parts.append("\(s.durationMin) min")
+        return parts.joined(separator: " · ")
+    }
+
+    /// "2 × 30 s", "10 reps", "20 min", "6 × 30 s, 90 s rest".
+    static func activityLine(_ a: PlanProposal.ActivityPart) -> String {
+        let each = a.seconds.map(Load.duration) ?? "\(a.reps ?? 0) reps"
+        var s = a.rounds > 1 ? "\(a.rounds) × \(each)" : each
+        if a.rounds > 1, a.restSeconds > 0, a.seconds != nil, a.restSeconds >= 30 { s += ", \(Load.duration(a.restSeconds)) rest" }
+        return s
     }
 
     private var changeCard: some View {

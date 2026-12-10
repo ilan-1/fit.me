@@ -4,7 +4,7 @@ import SwiftData
 /// Read helpers that turn journal records into the plain values metrics use.
 extension WorkoutSet {
     var sample: Metrics.SetSample? {
-        guard let entry, let session = entry.session, let ex = entry.performedExercise else { return nil }
+        guard let entry, entry.isStrength, !isTimed, let session = entry.session, let ex = entry.performedExercise else { return nil }
         return Metrics.SetSample(
             exerciseKey: ex.key,
             date: session.date,
@@ -21,8 +21,10 @@ extension WorkoutSet {
 extension Session {
     var samples: [Metrics.SetSample] { allSets.compactMap(\.sample) }
 
-    var doneSetCount: Int { allSets.filter { $0.status == .done && $0.setType == .working }.count }
-    var workingSetCount: Int { allSets.filter { $0.setType == .working }.count }
+    /// Strength working sets only: warm-ups, stretches and cardio don't count.
+    var doneSetCount: Int { strengthWorkingSets.filter { $0.status == .done }.count }
+    var workingSetCount: Int { strengthWorkingSets.count }
+    private var strengthWorkingSets: [WorkoutSet] { strengthEntries.flatMap(\.workingSets) }
 
     /// Counts toward the weekly target: any finished gym session or logged activity.
     var countsTowardWeek: Bool {
@@ -94,6 +96,7 @@ extension Journal {
     func lastTime(exerciseKey: String, before date: Date) -> String? {
         guard let sets = history(exerciseKey: exerciseKey, before: date, sessions: 1).first,
               let first = sets.first else { return nil }
+        if first.isTimed { return sets.map(\.actualText).joined(separator: ", ") }
         let reps = sets.compactMap(\.actualReps).map(String.init).joined(separator: ", ")
         let load = first.actualLoadKg ?? 0
         return load == 0 ? "Bodyweight × \(reps)" : "\(Load.kg(load)) × \(reps)"

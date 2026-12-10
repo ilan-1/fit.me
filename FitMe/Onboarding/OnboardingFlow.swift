@@ -324,8 +324,10 @@ final class OnboardingFlow {
         var equipment: [String]
         var perSide: Bool
         var bodyweight: Bool
+        /// strength, mobility, stretch or cardio: which part of a session it belongs in.
+        var kind: String
         enum CodingKeys: String, CodingKey {
-            case key, name, pattern, equipment, bodyweight
+            case key, name, pattern, equipment, bodyweight, kind
             case perSide = "per_side"
         }
     }
@@ -356,7 +358,7 @@ final class OnboardingFlow {
             .filter { Set($0.equipment).isSubset(of: available) }
             .sorted { $0.key < $1.key }
             .map { CatalogLine(key: $0.key, name: $0.name, pattern: $0.movementPattern, equipment: $0.equipment,
-                               perSide: $0.isPerSide, bodyweight: $0.isBodyweight) }
+                               perSide: $0.isPerSide, bodyweight: $0.isBodyweight, kind: $0.kind.rawValue) }
         let hasChange = !(change ?? "").isEmpty
         let body = PlanRequest(
             today: Self.day.string(from: now()), planDays: planDays(), facts: facts, appleHealth: health,

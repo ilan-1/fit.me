@@ -7,6 +7,9 @@ struct WorkoutDraftItem: Identifiable, Equatable {
         var id = UUID()
         var loadKg: Double
         var reps: Int
+        /// Timed (stretch hold, cardio) when above 0; then load and reps are ignored.
+        var seconds: Int = 0
+        var isWarmUp = false
     }
 
     var id = UUID()
@@ -90,13 +93,32 @@ extension Journal {
 
     // MARK: Drafts
 
-    /// Starting sets for an exercise: the last session's working sets, else 3 × 10 at 0 kg.
+    /// Starting sets for an exercise: the last session's working sets, else a default by kind:
+    /// strength 3 × 10 at 0 kg, mobility 1 × 10 reps, stretch 2 × 30 s, cardio 20 minutes.
     func draftItem(for exercise: Exercise, before date: Date = .now) -> WorkoutDraftItem {
         let last = history(exerciseKey: exercise.key, before: date, sessions: 1).first ?? []
-        let sets = last.isEmpty
-            ? Array(repeating: (0.0, 10), count: 3).map { WorkoutDraftItem.Set(loadKg: $0.0, reps: $0.1) }
-            : last.map { WorkoutDraftItem.Set(loadKg: $0.actualLoadKg ?? $0.targetLoadKg, reps: $0.actualReps ?? $0.targetReps) }
+        let sets: [WorkoutDraftItem.Set]
+        if !last.isEmpty {
+            sets = last.map {
+                WorkoutDraftItem.Set(loadKg: $0.actualLoadKg ?? $0.targetLoadKg, reps: $0.actualReps ?? $0.targetReps,
+                                     seconds: $0.isTimed ? ($0.actualSeconds ?? $0.targetSeconds) : 0)
+            }
+        } else {
+            switch exercise.kind {
+            case .strength: sets = (0..<3).map { _ in .init(loadKg: 0, reps: 10) }
+            case .mobility: sets = [.init(loadKg: 0, reps: 10)]
+            case .stretch: sets = (0..<2).map { _ in .init(loadKg: 0, reps: 0, seconds: 30) }
+            case .cardio: sets = [.init(loadKg: 0, reps: 0, seconds: 20 * 60)]
+            }
+        }
         return WorkoutDraftItem(exerciseKey: exercise.key, sets: sets)
+    }
+
+    /// A warm-up set for the top of a strength item: about half the first working load, for 8.
+    static func warmUpSet(for item: WorkoutDraftItem, step: Double = 2.5) -> WorkoutDraftItem.Set {
+        let work = item.sets.first { !$0.isWarmUp }?.loadKg ?? 0
+        let half = step > 0 ? ((work / 2) / step).rounded() * step : work / 2
+        return .init(loadKg: max(0, half), reps: 8, isWarmUp: true)
     }
 
     // MARK: Plan and log
@@ -120,6 +142,7 @@ extension Journal {
         for set in session.allSets {
             set.actualLoadKg = set.targetLoadKg
             set.actualReps = set.targetReps
+            if set.isTimed { set.actualSeconds = set.targetSeconds }
             set.status = .done
             set.loggedVia = .manual
             set.loggedAt = loggedAt
@@ -146,13 +169,20 @@ extension Journal {
         var order = 0
         for item in usable {
             guard let exercise = byKey[item.exerciseKey] else { continue }
-            let entry = ExerciseEntry(order: order, exercise: exercise)
+            let entry = ExerciseEntry(order: order, exercise: exercise, restSeconds: exercise.kind == .strength ? 90 : 0,
+                                      block: exercise.kind.defaultBlock)
             order += 1
             context.insert(entry)
             session.entries.append(entry)
-            for (i, s) in item.sets.enumerated() {
-                let load = max(0, s.loadKg)
-                let set = WorkoutSet(index: i + 1, type: .working, plannedLoadKg: load, plannedReps: max(1, s.reps))
+            var warmUps = 0
+            var working = 0
+            for s in item.sets {
+                let timed = s.seconds > 0
+                let warm = s.isWarmUp && exercise.kind == .strength && !timed
+                if warm { warmUps += 1 } else { working += 1 }
+                let set = WorkoutSet(index: warm ? warmUps : working, type: warm ? .warmUp : .working,
+                                     plannedLoadKg: timed ? 0 : max(0, s.loadKg),
+                                     plannedReps: timed ? 0 : max(1, s.reps), plannedSeconds: max(0, s.seconds))
                 context.insert(set)
                 entry.sets.append(set)
             }

@@ -285,11 +285,13 @@ final class CoachChat {
             date: CoachBlocks.day.string(from: s.date), kind: s.kindRaw, title: s.activityType ?? s.title,
             status: s.statusRaw,
             exercises: s.orderedEntries.map { e in
-                let sets = e.workingSets.map { w in
-                    w.status == .done ? Load.set(w.actualLoadKg ?? 0, w.actualReps ?? 0)
-                        : w.status == .skipped ? "skipped" : "planned \(Load.set(w.targetLoadKg, w.targetReps))"
+                let sets = e.orderedSets.map { w in
+                    let text = w.status == .done ? w.actualText
+                        : w.status == .skipped ? "skipped" : "planned \(w.targetText)"
+                    return w.setType == .warmUp ? "W \(text)" : text
                 }
-                return .init(exercise: e.exerciseName, sets: sets.joined(separator: ", "))
+                let name = e.block == .main ? e.exerciseName : "\(e.block.label): \(e.exerciseName)"
+                return .init(exercise: name, sets: sets.joined(separator: ", "))
             }
         )
     }

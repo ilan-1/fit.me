@@ -98,7 +98,7 @@ struct TodayView: View {
 
     private func hero(_ session: Session) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Pill(text: "Strength · \(session.plannedDurationMin) min", tint: Theme.Palette.onHero.opacity(0.16), foreground: Theme.Palette.onHero)
+            Pill(text: SessionText.kindLine(session), tint: Theme.Palette.onHero.opacity(0.16), foreground: Theme.Palette.onHero)
             Text(session.title).font(Theme.Typography.title)
             if !session.summary.isEmpty {
                 Text(session.summary).font(Theme.Typography.body).opacity(0.9)
@@ -117,18 +117,7 @@ struct TodayView: View {
     }
 
     private func exercises(_ session: Session) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            ForEach(session.orderedEntries, id: \.id) { entry in
-                HStack(alignment: .firstTextBaseline) {
-                    Text(entry.exerciseName).font(Theme.Typography.bodyStrong)
-                    Spacer()
-                    if let first = entry.workingSets.first {
-                        Text("\(entry.workingSets.count) × \(Load.set(first.targetLoadKg, first.targetReps))").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
-                    }
-                }
-            }
-        }
-        .card()
+        SessionOutline(session: session).card()
     }
 
     private var restCard: some View {
@@ -251,5 +240,51 @@ struct ActivityRow: View {
         if let kcal = session.activeEnergyKcal { parts.append("\(Int(kcal)) kcal") }
         if session.source == .appleHealth { parts.append("Apple Health") }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Short descriptions of a session shared by Today and Plan.
+enum SessionText {
+    /// "Strength · 45 min", "Strength + cardio · 45 min", "Cardio · 30 min".
+    static func kindLine(_ s: Session) -> String {
+        let lifts = !s.strengthEntries.isEmpty
+        let cardio = !s.entries(in: .cardio).isEmpty
+        let kind = lifts && cardio ? "Strength + cardio" : cardio ? "Cardio" : "Strength"
+        return "\(kind) · \(s.plannedDurationMin) min"
+    }
+
+    /// "2 × 16 kg × 10" with warm-ups noted, "2 × 30 s", "20 min".
+    static func entryLine(_ e: ExerciseEntry) -> String {
+        guard let first = e.workingSets.first else { return "" }
+        let count = e.workingSets.count
+        var line = count > 1 || e.isStrength ? "\(count) × \(first.targetText)" : first.targetText
+        let warmUps = e.orderedSets.filter { $0.setType == .warmUp }.count
+        if warmUps > 0 { line = "\(warmUps)W + " + line }
+        return line
+    }
+}
+
+/// The session block by block: pre-workout, strength, cardio, post-workout.
+struct SessionOutline: View {
+    let session: Session
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            ForEach(session.blocks) { block in
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    if session.blocks.count > 1 {
+                        Label(block.label, systemImage: WorkoutView.icon(block)).overline()
+                    }
+                    ForEach(session.entries(in: block), id: \.id) { entry in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(entry.exerciseName)
+                                .font(block == .main ? Theme.Typography.bodyStrong : Theme.Typography.body)
+                            Spacer()
+                            Text(SessionText.entryLine(entry)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -30,7 +30,9 @@ enum OnboardingPrompt {
     4 gym days with an in-season sport), suggest a gentler start and explain the trade-off, but let the user decide. If a \
     main sport day sits next to a gym day, ask how they want the gym to fit around it ("Do you want your legs fresh for \
     Saturday?") and record the answer in fit_around_sport. For 30-minute sessions ask whether busy days should drop \
-    exercises or sets. Agree, don't impose.
+    exercises or sets. Ask once whether they want cardio in their gym sessions (for example a few minutes on the bike \
+or rower at the end) and record it in cardio_preference; skip the question when a main sport already covers it. \
+Agree, don't impose.
     5. gym - "What's in your gym? List what you remember." Facts: equipment, using only these words: barbell, rack, \
     bench, dumbbells, cable, machines, pull_up_bar, kettlebells, bands, bodyweight. "Full commercial gym" means all of \
     them. Ask the smallest jump between dumbbells (and plates when there is a barbell) when it matters. If they train in \
@@ -119,6 +121,7 @@ enum OnboardingPrompt {
             "session_length_min": n("integer"),
             "fit_around_sport": n("string"),
             "short_session_preference": n("string"),
+            "cardio_preference": n("string"),
             "gym_place": n("string"),
             "equipment": ["type": ["array", "null"],
                           "items": ["type": "string", "enum": ExerciseCatalogVocabulary.equipment.sorted()]],
@@ -146,7 +149,8 @@ enum OnboardingPrompt {
     static let planInstructions = """
     You are the coach in Fit.me, an iPhone strength training app. The onboarding conversation is finished. From the \
     facts, the transcript and Apple Health, write the user's About you profile, one measurable goal and their first \
-    gym week, as JSON. The app validates your plan before the user sees it; errors from an earlier attempt, if any, \
+    gym week, as JSON. Every gym session is a whole session: pre-workout stretches and mobility, the strength work \
+    with warm-up sets, cardio where it helps, and post-workout stretches. The app validates your plan before the user sees it; errors from an earlier attempt, if any, \
     are in validation_errors and must all be fixed. If change_request is present, the user saw previous_proposal and \
     asked for that change: keep everything else and apply it.
 
@@ -187,10 +191,31 @@ enum OnboardingPrompt {
     between gym days where the week allows, arranged around a main sport the way coach and user agreed.
     2. Split: 1 to 2 days full body; 3 days full body or upper, lower, full; 4 days upper and lower twice. Fewer, shorter \
     sessions during a sport's season are a suggestion, not a rule.
-    3. Exercises only from catalog (already filtered to the user's equipment and restrictions); respect dislikes. The goal \
-    lift appears in every session that trains it. About 4 exercises in 30 min, 5 in 45, 6 in 60.
-    4. Reps: strength 3 to 6, muscle 8 to 12, general fitness 8 to 15. Main lifts get 1 or 2 warm-up sets before 2 to 4 \
-    working sets. rest_seconds 60 to 180.
+    3. Exercises only from catalog (already filtered to the user's equipment and restrictions); respect dislikes. Each \
+    catalog line has a kind: strength goes in exercises, mobility and stretch in pre_workout or post_workout, cardio in \
+    cardio (a few easy minutes may also open pre_workout). The goal lift appears in every session that trains it. About \
+    4 strength exercises in 30 min, 5 in 45, 6 in 60, fewer when the session also has cardio.
+    4. Reps: strength 3 to 6, muscle 8 to 12, general fitness 8 to 15. rest_seconds 60 to 180.
+    Warm-up sets: every loaded compound lift (squat, hinge, press, row, pull) gets 1 or 2 warm-up sets before 2 to 4 \
+    working sets, and the first loaded lift of the session always does. Ramp them up: about 50% of the working load \
+    for 8 reps, then about 75% for 3 to 5 reps; never as heavy as the working sets. A second lift for the same muscles \
+    and small isolation or bodyweight exercises need none.
+    Pre-workout (pre_workout): 3 to 5 dynamic mobility drills for about 5 minutes that prepare the joints and muscles \
+    the session trains (hips and legs before a lower day; shoulders and upper back before pressing), for reps or a short \
+    time. It may start with 3 to 5 easy minutes of cardio. Static holds are for after training, not before.
+    Cardio (cardio): follow cardio_preference when the user gave one; otherwise plan it for the goal across the week. Fat loss or general fitness: cardio in most sessions, \
+    10 to 20 minutes steady at an easy, conversational pace (zone 2), or short intervals once a week. Strength or \
+    muscle: one or two sessions a week end with 8 to 15 easy minutes, kept easy so it doesn't hurt the lifting. A main \
+    sport that is already hard cardio (running, football) needs little or none; say so in summary. A session can be \
+    cardio only (no exercises) if the user wanted a cardio day. Steady cardio is 1 round of seconds; intervals are \
+    rounds of seconds with rest_seconds between (for example 6 rounds of 30 seconds hard, 90 seconds easy). note \
+    says how hard in plain words ("Easy pace, you could chat", "Hard, about 8 out of 10").
+    Post-workout (post_workout): 3 to 5 static stretches for about 5 minutes, for the muscles worked, each held 30 to \
+    60 seconds (per side when per_side) for 1 or 2 rounds. note can add a cue such as "Breathe out and sink deeper".
+    Pre-workout, cardio and post-workout time counts inside the agreed session length; drop a strength exercise or a \
+    set rather than run long.
+    Items in pre_workout, cardio and post_workout: key, rounds, either reps or seconds (the other null), \
+    rest_seconds (0 for stretches), note (empty string if nothing to add).
     5. Week 1 is deliberately easy: every working set at 2 to 3 reps in reserve, because it also finds real working weights. \
     Starting loads: from past best lifts estimate a 1-rep max (Epley: load × (1 + reps / 30)), scale it down for time off, \
     check it against what the user said they would start with, then choose a load for the target reps at 2 to 3 reps in \
@@ -212,9 +237,18 @@ enum OnboardingPrompt {
             "key": ["type": "string"], "rest_seconds": ["type": "integer"],
             "warm_up": ["type": "array", "items": set], "working": ["type": "array", "items": set],
         ])
+        let activity = object([
+            "key": ["type": "string"], "rounds": ["type": "integer"],
+            "reps": n("integer"), "seconds": n("integer"),
+            "rest_seconds": ["type": "integer"], "note": ["type": "string"],
+        ])
         let session = object([
             "date": ["type": "string"], "title": ["type": "string"], "summary": ["type": "string"],
-            "duration_min": ["type": "integer"], "exercises": ["type": "array", "items": exercise],
+            "duration_min": ["type": "integer"],
+            "pre_workout": ["type": "array", "items": activity],
+            "exercises": ["type": "array", "items": exercise],
+            "cardio": ["type": "array", "items": activity],
+            "post_workout": ["type": "array", "items": activity],
         ])
         let goal = object([
             "statement": ["type": "string"],

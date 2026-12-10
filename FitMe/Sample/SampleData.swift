@@ -49,6 +49,8 @@ enum SampleData {
             let wed = cal.date(byAdding: .day, value: 2, to: start)!
             let lower = gym(context, catalog, date: mon, title: "Lower body", plan: lowerPlan(step))
             let upper = gym(context, catalog, date: wed, title: "Upper body", plan: upperPlan(step))
+            addExtras(context, catalog, to: lower, lower: true)
+            addExtras(context, catalog, to: upper, lower: false)
             for s in [lower, upper] {
                 s.week = week
                 complete(s, shortOn: back == 1 ? "db_shoulder_press" : nil)
@@ -64,6 +66,7 @@ enum SampleData {
         let lower = gym(context, catalog, date: lowerDate, title: "Lower body", plan: lowerPlan(4),
                         summary: "Squat and hinge strength. Keeps the legs moving without wrecking them for the week.")
         lower.week = week
+        addExtras(context, catalog, to: lower, lower: true)
         if !isMonday { complete(lower, shortOn: nil) }
 
         let upper = gym(context, catalog, date: today, title: "Upper body strength", plan: upperPlan(4),
@@ -71,6 +74,32 @@ enum SampleData {
                             ? "Pressing and pulling strength to start the week. Legs come on Thursday."
                             : "Monday was legs, so today builds pressing and pulling strength toward your press goal.")
         upper.week = week
+        addExtras(context, catalog, to: upper, lower: false)
+    }
+
+    /// Pre-workout mobility, a short cardio finisher and post-workout stretches, as the coach plans them.
+    static func addExtras(_ context: ModelContext, _ catalog: [String: Exercise], to session: Session, lower: Bool) {
+        typealias A = PlanProposal.ActivityPart
+        let pre: [A] = lower
+            ? [.init(key: "leg_swing_front", rounds: 1, reps: 10, restSeconds: 0, note: ""),
+               .init(key: "hip_90_90_switch", rounds: 1, reps: 8, restSeconds: 0, note: ""),
+               .init(key: "bodyweight_good_morning", rounds: 1, reps: 10, restSeconds: 0, note: "")]
+            : [.init(key: "arm_circle", rounds: 1, seconds: 30, restSeconds: 0, note: "Small to big"),
+               .init(key: "thoracic_rotation", rounds: 1, reps: 8, restSeconds: 0, note: ""),
+               .init(key: "scap_push_up", rounds: 1, reps: 10, restSeconds: 0, note: "")]
+        let cardio: [A] = lower ? [] : [.init(key: "brisk_walk", rounds: 1, seconds: 8 * 60, restSeconds: 0,
+                                              note: "Easy pace, you could chat")]
+        let post: [A] = lower
+            ? [.init(key: "standing_quad_stretch", rounds: 1, seconds: 30, restSeconds: 0, note: ""),
+               .init(key: "seated_hamstring_stretch", rounds: 1, seconds: 30, restSeconds: 0, note: ""),
+               .init(key: "figure_four_stretch", rounds: 1, seconds: 30, restSeconds: 0, note: "")]
+            : [.init(key: "doorway_chest_stretch", rounds: 1, seconds: 30, restSeconds: 0, note: ""),
+               .init(key: "cross_body_shoulder_stretch", rounds: 1, seconds: 30, restSeconds: 0, note: ""),
+               .init(key: "childs_pose", rounds: 1, seconds: 45, restSeconds: 0, note: "Breathe out and sink back")]
+        let journal = Journal(context: context)
+        journal.addActivities(pre, block: .preWorkout, to: session, catalog: catalog)
+        journal.addActivities(cardio, block: .cardio, to: session, catalog: catalog)
+        journal.addActivities(post, block: .postWorkout, to: session, catalog: catalog)
     }
 
     // MARK: Plans
@@ -138,7 +167,8 @@ enum SampleData {
                 set.status = .done
                 set.actualLoadKg = set.targetLoadKg
                 set.actualReps = short && set.setType == .working ? max(set.targetReps - i, 1) : set.targetReps
-                set.repsInReserve = set.setType == .working ? (short ? 0 : 2) : nil
+                if set.isTimed { set.actualSeconds = set.targetSeconds }
+                set.repsInReserve = set.setType == .working && entry.isStrength ? (short ? 0 : 2) : nil
                 set.loggedVia = .setCard
                 set.loggedAt = start.addingTimeInterval(Double(i) * 180)
             }

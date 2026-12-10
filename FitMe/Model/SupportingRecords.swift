@@ -21,6 +21,8 @@ final class Exercise {
     var muscleRaw: String = ""
     /// Made by the user in the library. The coach never plans these.
     var isCustom: Bool = false
+    /// `ExerciseKind`. Rows saved before cardio and stretches are strength.
+    var kindRaw: String = ExerciseKind.strength.rawValue
 
     init(
         id: UUID = UUID(),
@@ -33,7 +35,8 @@ final class Exercise {
         cue: String = "",
         alternativeKeys: [String] = [],
         muscle: MuscleGroup? = nil,
-        isCustom: Bool = false
+        isCustom: Bool = false,
+        kind: ExerciseKind = .strength
     ) {
         self.id = id
         self.key = key
@@ -46,6 +49,12 @@ final class Exercise {
         self.alternativeKeys = alternativeKeys
         self.muscleRaw = muscle?.rawValue ?? ""
         self.isCustom = isCustom
+        self.kindRaw = kind.rawValue
+    }
+
+    var kind: ExerciseKind {
+        get { ExerciseKind(rawValue: kindRaw) ?? .strength }
+        set { kindRaw = newValue.rawValue }
     }
 
     var muscleGroup: MuscleGroup {

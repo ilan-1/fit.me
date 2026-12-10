@@ -11,14 +11,21 @@ final class ExerciseEntry {
     var performedExercise: Exercise?
     var swapScopeRaw: String
     var restSeconds: Int
+    /// `SessionBlock`: pre-workout, strength, cardio or post-workout. Older rows are strength.
+    var blockRaw: String = SessionBlock.main.rawValue
+    /// The coach's how-to for this entry, such as "Easy pace, you can talk" or "Hold each side".
+    var note: String = ""
 
     var session: Session?
 
     @Relationship(deleteRule: .cascade, inverse: \WorkoutSet.entry)
     var sets: [WorkoutSet]
 
-    init(id: UUID = UUID(), order: Int, exercise: Exercise, restSeconds: Int = 90) {
+    init(id: UUID = UUID(), order: Int, exercise: Exercise, restSeconds: Int = 90,
+         block: SessionBlock = .main, note: String = "") {
         self.id = id
+        self.blockRaw = block.rawValue
+        self.note = note
         self.order = order
         self.plannedExercise = exercise
         self.performedExercise = exercise
@@ -26,6 +33,17 @@ final class ExerciseEntry {
         self.restSeconds = restSeconds
         self.sets = []
     }
+
+    var block: SessionBlock {
+        get { SessionBlock(rawValue: blockRaw) ?? .main }
+        set { blockRaw = newValue.rawValue }
+    }
+
+    /// Strength work: the only entries that count toward sets, volume and bests.
+    var isStrength: Bool { block == .main && (performedExercise?.kind ?? .strength) == .strength }
+
+    /// Held or done for time (stretches, cardio) rather than lifted for load.
+    var isTimed: Bool { sets.contains(where: \.isTimed) }
 
     var swapScope: SwapScope {
         get { SwapScope(rawValue: swapScopeRaw) ?? .none }

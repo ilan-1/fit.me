@@ -28,6 +28,63 @@ enum SessionSource: String, Codable {
     case appleHealth
 }
 
+/// What an exercise is for. Only strength work counts toward volume, bests and the set count.
+enum ExerciseKind: String, Codable, CaseIterable, Identifiable {
+    case strength
+    /// Dynamic moves that prepare the body: leg swings, hip openers, arm circles.
+    case mobility
+    /// Static holds for after training.
+    case stretch
+    /// Steady or interval work on a machine or with body weight.
+    case cardio
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .strength: "Strength"
+        case .mobility: "Mobility"
+        case .stretch: "Stretch"
+        case .cardio: "Cardio"
+        }
+    }
+
+    /// Where the app files this kind when the user adds it by hand.
+    var defaultBlock: SessionBlock {
+        switch self {
+        case .strength: .main
+        case .mobility: .preWorkout
+        case .stretch: .postWorkout
+        case .cardio: .cardio
+        }
+    }
+}
+
+/// The parts of a gym session, in the order they are done.
+enum SessionBlock: String, Codable, CaseIterable, Identifiable {
+    /// Pre-workout stretches and mobility, sometimes a few easy minutes of cardio.
+    case preWorkout
+    /// Strength exercises with warm-up and working sets.
+    case main
+    /// Conditioning after the lifting.
+    case cardio
+    /// Post-workout stretches.
+    case postWorkout
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .preWorkout: "Pre-workout"
+        case .main: "Strength"
+        case .cardio: "Cardio"
+        case .postWorkout: "Post-workout stretches"
+        }
+    }
+
+    var rank: Int { Self.allCases.firstIndex(of: self) ?? 1 }
+}
+
 enum SetType: String, Codable {
     case warmUp
     case working
@@ -189,4 +246,14 @@ enum Load {
     static func set(_ load: Double, _ reps: Int) -> String {
         load == 0 ? "\(reps) reps" : "\(kg(load)) × \(reps)"
     }
+
+    /// "45 s", "5 min", "2:30".
+    static func duration(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds) s" }
+        if seconds % 60 == 0 { return "\(seconds / 60) min" }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// "3.2 km".
+    static func km(_ value: Double) -> String { "\(number(value)) km" }
 }

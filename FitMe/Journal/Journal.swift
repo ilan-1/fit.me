@@ -27,7 +27,8 @@ struct Journal {
             set.status = .skipped
             set.skipReason = reason
         }
-        let endedEarly = remaining.contains { $0.setType == .working }
+        // Skipped stretches, warm-up sets or cardio never make a workout "ended early".
+        let endedEarly = remaining.contains { $0.setType == .working && $0.entry?.isStrength == true }
         let before = ["status": session.statusRaw]
         session.status = endedEarly ? .endedEarly : .done
         session.endedAt = now()
@@ -45,12 +46,14 @@ struct Journal {
     // MARK: Sets
 
     /// Log a set from the set card (or a fact the user just told the coach). Saves at once.
-    func log(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int? = nil, via: LoggedVia = .setCard,
-             coachRequestID: UUID? = nil) {
+    /// For a timed set (stretch hold, cardio) `seconds` is the time done; left out, the target counts as done.
+    func log(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int? = nil, seconds: Int? = nil,
+             distanceKm: Double? = nil, via: LoggedVia = .setCard, coachRequestID: UUID? = nil) {
         let before = Snapshot.of(set)
         set.actualLoadKg = loadKg
         set.actualReps = reps
-        set.repsInReserve = set.setType == .working ? repsInReserve.map { min(max($0, 0), 4) } : nil
+        applyTime(set, seconds: seconds, distanceKm: distanceKm)
+        set.repsInReserve = set.setType == .working && !set.isTimed ? repsInReserve.map { min(max($0, 0), 4) } : nil
         set.status = .done
         set.skipReason = nil
         set.loggedVia = via
@@ -62,11 +65,13 @@ struct Journal {
     }
 
     /// Change a logged set later, on any past day.
-    func edit(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int?, reason: String = "") {
+    func edit(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int?, seconds: Int? = nil,
+              distanceKm: Double? = nil, reason: String = "") {
         let before = Snapshot.of(set)
         set.actualLoadKg = loadKg
         set.actualReps = reps
-        set.repsInReserve = set.setType == .working ? repsInReserve : nil
+        applyTime(set, seconds: seconds ?? set.actualSeconds, distanceKm: distanceKm ?? set.actualDistanceKm)
+        set.repsInReserve = set.setType == .working && !set.isTimed ? repsInReserve : nil
         set.status = .done
         set.skipReason = nil
         set.loggedVia = .laterEdit
@@ -77,12 +82,20 @@ struct Journal {
                before: d.before, after: d.after, scope: .thisSet, reason: reason)
     }
 
+    private func applyTime(_ set: WorkoutSet, seconds: Int?, distanceKm: Double?) {
+        guard set.isTimed else { return }
+        set.actualSeconds = max(0, seconds ?? set.targetSeconds)
+        set.actualDistanceKm = distanceKm.flatMap { $0 > 0 ? $0 : nil }
+    }
+
     func skip(_ set: WorkoutSet, reason: SkipReason) {
         let before = Snapshot.of(set)
         set.status = .skipped
         set.skipReason = reason
         set.actualLoadKg = nil
         set.actualReps = nil
+        set.actualSeconds = nil
+        set.actualDistanceKm = nil
         set.repsInReserve = nil
         let d = Snapshot.diff(before, Snapshot.of(set))
         record(.skipSet, actor: .user, targets: [set.id], session: set.entry?.session,
@@ -98,7 +111,8 @@ struct Journal {
             index: (same.map(\.index).max() ?? 0) + 1,
             type: type,
             plannedLoadKg: template?.targetLoadKg ?? 0,
-            plannedReps: template?.targetReps ?? 10
+            plannedReps: template?.targetReps ?? (entry.isTimed ? 0 : 10),
+            plannedSeconds: template?.targetSeconds ?? 0
         )
         // Planned values are frozen once a session starts, so a set added mid-session
         // has nothing planned beyond what it copies as its target.
@@ -207,6 +221,9 @@ enum Snapshot {
         ]
         if let v = set.actualLoadKg { d["actualLoadKg"] = num(v) }
         if let v = set.actualReps { d["actualReps"] = String(v) }
+        if set.isTimed { d["targetSeconds"] = String(set.targetSeconds) }
+        if let v = set.actualSeconds { d["actualSeconds"] = String(v) }
+        if let v = set.actualDistanceKm { d["actualDistanceKm"] = num(v) }
         if let v = set.repsInReserve { d["repsInReserve"] = String(v) }
         if let v = set.skipReasonRaw { d["skipReason"] = v }
         if let v = set.loggedViaRaw { d["loggedVia"] = v }
@@ -229,6 +246,8 @@ enum Snapshot {
             switch key {
             case "actualLoadKg": set.actualLoadKg = nil
             case "actualReps": set.actualReps = nil
+            case "actualSeconds": set.actualSeconds = nil
+            case "actualDistanceKm": set.actualDistanceKm = nil
             case "repsInReserve": set.repsInReserve = nil
             case "skipReason": set.skipReasonRaw = nil
             case "loggedVia": set.loggedViaRaw = nil
@@ -242,6 +261,9 @@ enum Snapshot {
             case "targetReps": set.targetReps = Int(value) ?? set.targetReps
             case "actualLoadKg": set.actualLoadKg = Double(value)
             case "actualReps": set.actualReps = Int(value)
+            case "targetSeconds": set.targetSeconds = Int(value) ?? set.targetSeconds
+            case "actualSeconds": set.actualSeconds = Int(value)
+            case "actualDistanceKm": set.actualDistanceKm = Double(value)
             case "repsInReserve": set.repsInReserve = Int(value)
             case "skipReason": set.skipReasonRaw = value
             case "loggedVia": set.loggedViaRaw = value
