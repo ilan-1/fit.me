@@ -159,6 +159,16 @@ struct RecapView: View {
         return "\(set.entry?.exerciseName ?? "") set \(set.label)"
     }
 
+    private func exerciseName(_ key: String?) -> String {
+        let entries = session.orderedEntries
+        let match = entries.lazy.compactMap { e in [e.plannedExercise, e.performedExercise].compactMap { $0 }.first { $0.key == key } }.first
+        return match?.name ?? key ?? "an exercise"
+    }
+
+    private func entryName(_ id: UUID?) -> String {
+        session.orderedEntries.first { $0.id == id }?.exerciseName ?? "an exercise"
+    }
+
     private func value(_ d: [String: String]) -> String? {
         guard let reps = d["actualReps"] else { return nil }
         let load = Double(d["actualLoadKg"] ?? "0") ?? 0
@@ -177,6 +187,12 @@ struct RecapView: View {
         case .deleteSet: return "Deleted a set"
         case .reviseTargets: return "Revised targets on \(c.targetIDs.count) sets"
         case .endSession: return c.after["status"] == SessionStatus.endedEarly.rawValue ? "Ended early" : "Finished the workout"
+        case .swapExercise: return "Swapped \(exerciseName(c.before["exercise"])) for \(exerciseName(c.after["exercise"]))"
+        case .undoSwap: return "Back to \(exerciseName(c.after["exercise"]))"
+        case .extendRest: return "Rest set to \(c.after["restSeconds"] ?? "") seconds"
+        case .shortenSession: return "Shortened the session, \(c.after["skippedSets"] ?? "0") sets skipped"
+        case .stopExercise: return "Stopped \(entryName(c.targetIDs.first)) for pain"
+        case .setReminder: return "Reminder set"
         case .importActivity: return c.reason
         case .undo: return "Undid a change"
         default: return c.action

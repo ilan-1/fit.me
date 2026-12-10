@@ -5,6 +5,7 @@ import SwiftUI
 /// at once and starts the rest timer.
 struct WorkoutView: View {
     @Environment(\.modelContext) private var context
+    @Environment(ChatGPTAccount.self) private var account
     @Query private var profiles: [EquipmentProfile]
 
     let session: Session
@@ -19,6 +20,9 @@ struct WorkoutView: View {
     @State private var restLength: TimeInterval = 90
     @State private var editing: Presented<WorkoutSet>?
     @State private var finishing = false
+    @State private var finishSkip: SkipReason = .notDone
+    @State private var finishNote = ""
+    @State private var coach: CoachConversation?
 
     private var journal: Journal { Journal(context: context) }
     private var entries: [ExerciseEntry] { session.orderedEntries }
@@ -31,7 +35,11 @@ struct WorkoutView: View {
             ScrollView {
                 VStack(spacing: Theme.Spacing.m) {
                     if let entry { exerciseCard(entry) }
-                    coachCard
+                    if let coach {
+                        AskCoachCard(conversation: coach, current: entry,
+                                     restSecondsLeft: { restEnd.map { max(0, Int($0.timeIntervalSinceNow)) } },
+                                     onEffects: handle)
+                    }
                 }
                 .padding(Theme.Spacing.l)
             }
@@ -40,13 +48,16 @@ struct WorkoutView: View {
         .onAppear {
             journal.start(session)
             try? context.save()
+            if coach == nil {
+                coach = CoachConversation(session: session, context: context, model: ChatGPTResponses(account: account))
+            }
             current = entries.firstIndex { !$0.isComplete } ?? 0
             syncInputs()
         }
         .sheet(item: $editing, onDismiss: syncInputs) { SetEditor(set: $0.value) }
         .sheet(isPresented: $finishing) {
             FinishSheet(session: session) { effort in
-                journal.finish(session, effort: effort, skipRemainingAs: .notDone)
+                journal.finish(session, effort: effort, skipRemainingAs: finishSkip, note: finishNote)
                 try? context.save()
                 finishing = false
                 onClose(true)
@@ -68,7 +79,7 @@ struct WorkoutView: View {
                 }
             }
             Spacer()
-            Button("Finish") { finishing = true }
+            Button("Finish") { startFinish() }
                 .font(Theme.Typography.bodyStrong)
                 .padding(.horizontal, Theme.Spacing.m)
                 .frame(minHeight: 36)
@@ -165,7 +176,7 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
             } else {
-                Button("Finish workout") { finishing = true }
+                Button("Finish workout") { startFinish() }
                     .buttonStyle(PrimaryButtonStyle.signal)
             }
         }
@@ -202,16 +213,6 @@ struct WorkoutView: View {
         }
     }
 
-    /// AI coaching comes later. The card holds its place in the layout.
-    private var coachCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Label("Ask coach", systemImage: "bubble.left.and.bubble.right").font(Theme.Typography.bodyStrong)
-            Text("Coming soon: too hard, swap exercise, short on time, something hurts.")
-                .eyebrow()
-        }
-        .card()
-    }
-
     // MARK: Actions
 
     private var nextIncompleteIndex: Int? {
@@ -225,6 +226,31 @@ struct WorkoutView: View {
         restLength = TimeInterval(entry.restSeconds)
         restEnd = .now.addingTimeInterval(restLength)
         syncInputs()
+    }
+
+    private func startFinish(_ skip: SkipReason = .notDone, note: String = "") {
+        finishSkip = skip
+        finishNote = note
+        finishing = true
+    }
+
+    /// Carries out what a tapped coach option asks of the screen.
+    private func handle(_ effects: [CoachEffect]) {
+        for effect in effects {
+            switch effect {
+            case .refresh:
+                // Stay on the exercise unless it is finished; then move to the next one.
+                if entry?.isComplete == true, let next = nextIncompleteIndex { current = next }
+                syncInputs()
+            case .extendRest(let seconds):
+                if let end = restEnd {
+                    restEnd = max(end, .now).addingTimeInterval(TimeInterval(seconds))
+                    restLength += TimeInterval(seconds)
+                }
+            case .finish(let skip, let note):
+                startFinish(skip, note: note)
+            }
+        }
     }
 
     private func syncInputs() {

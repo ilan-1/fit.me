@@ -70,5 +70,6 @@ enum JournalSchema {
         Restriction.self,
         Profile.self,
         ChangeRecord.self,
+        CoachReminder.self,
     ]
 }

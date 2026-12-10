@@ -96,7 +96,7 @@ enum GoalStatus: String, Codable {
     case replaced
 }
 
-/// Action names shared by change records and (later) coach actions.
+/// Action names shared by change records and coach actions.
 enum JournalAction: String, Codable {
     case startSession = "start_session"
     case logSet = "log_set"
@@ -106,6 +106,11 @@ enum JournalAction: String, Codable {
     case deleteSet = "delete_set"
     case reviseTargets = "revise_targets"
     case swapExercise = "swap_exercise"
+    case undoSwap = "undo_swap"
+    case extendRest = "extend_rest"
+    case shortenSession = "shorten_session"
+    case stopExercise = "stop_exercise"
+    case setReminder = "set_reminder"
     case endSession = "end_session"
     case importActivity = "import_activity"
     case undo = "undo"
