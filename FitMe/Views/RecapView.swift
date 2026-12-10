@@ -199,6 +199,7 @@ struct RecapView: View {
         case .shortenSession: return "Shortened the session, \(c.after["skippedSets"] ?? "0") sets skipped"
         case .stopExercise: return "Stopped \(entryName(c.targetIDs.first)) for pain"
         case .setReminder: return "Reminder set"
+        case .moveSession: return "Moved to another day"
         case .importActivity: return c.reason
         case .undo: return "Undid a change"
         default: return c.action

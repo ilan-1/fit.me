@@ -75,6 +75,8 @@ struct MainTabs: View {
                 .tabItem { Label("Today", systemImage: "sun.max") }
             PlanView()
                 .tabItem { Label("Plan", systemImage: "calendar") }
+            CoachTabView()
+                .tabItem { Label("Coach", systemImage: "bubble.left.and.text.bubble.right") }
             ProgressScreen()
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
         }
