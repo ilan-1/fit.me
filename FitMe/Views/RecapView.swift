@@ -21,7 +21,13 @@ struct RecapView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 if session.kind == .gym {
                     summary
-                    ForEach(records, id: \.exerciseKey) { recordCard($0) }
+                    if !records.isEmpty {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                            Text("New bests").overline()
+                            ForEach(records, id: \.exerciseKey) { recordRow($0) }
+                        }
+                        .card()
+                    }
                     sectionLabel("What you did")
                     whatYouDid.card()
                 } else {
@@ -56,7 +62,7 @@ struct RecapView: View {
         let volume = Metrics.volume(session.samples)
         let partial = done < total
         return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Pill(text: session.title, tint: .white.opacity(0.2), foreground: Theme.Palette.onAccent)
+            Pill(text: session.title, tint: Theme.Palette.onHero.opacity(0.16), foreground: Theme.Palette.onHero)
             Text(session.status == .planned ? "Not started"
                  : partial ? "Shorter workout, still counts" : "Workout complete")
                 .font(Theme.Typography.title)
@@ -65,13 +71,13 @@ struct RecapView: View {
                     .opacity(0.9)
             }
             HStack {
-                stat("\(session.durationMin ?? 0) min", "time")
+                stat("\(session.durationMin ?? 0)", "min")
                 stat("\(done)/\(total)", "sets")
                 stat(Int(volume.kg).formatted(), "kg volume")
             }
             .padding(.top, Theme.Spacing.s)
         }
-        .foregroundStyle(Theme.Palette.onAccent)
+        .foregroundStyle(Theme.Palette.onHero)
         .heroCard()
     }
 
@@ -83,18 +89,18 @@ struct RecapView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func recordCard(_ r: Metrics.Record) -> some View {
+    private func recordRow(_ r: Metrics.Record) -> some View {
         let name = session.orderedEntries.first { $0.performedExercise?.key == r.exerciseKey }?.exerciseName ?? r.exerciseKey
         let bodyweight = r.loadKg == 0
         return HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: "star.fill").foregroundStyle(Theme.Palette.hot)
+            Image(systemName: "star.fill").foregroundStyle(Theme.Palette.signal)
             VStack(alignment: .leading, spacing: 2) {
-                Text("New best: \(name)").font(Theme.Typography.bodyStrong)
+                Text(name).font(Theme.Typography.bodyStrong)
                 Text(bodyweight ? "\(r.reps) reps"
-                     : "\(Load.set(r.loadKg, r.reps)) · estimated 1-rep max \(Load.kg(r.value))").eyebrow()
+                     : "\(Load.set(r.loadKg, r.reps)) · e1RM \(Load.kg(r.value))")
+                    .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
             }
         }
-        .card()
     }
 
     private var whatYouDid: some View {
@@ -148,7 +154,7 @@ struct RecapView: View {
     }
 
     private func sectionLabel(_ text: String) -> some View {
-        Text(text).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+        Text(text).overline()
             .padding(.top, Theme.Spacing.s).padding(.leading, Theme.Spacing.xs)
     }
 

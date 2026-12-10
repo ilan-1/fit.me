@@ -195,14 +195,14 @@ struct GoalProposalCard: View {
         let review = JournalCalendar.calendar.date(byAdding: .weekOfYear, value: goal.reviewWeeks, to: .now) ?? .now
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Pill(text: "Goal · review \(review.formatted(.dateTime.day().month()))",
-                 tint: .white.opacity(0.2), foreground: Theme.Palette.onAccent)
+                 tint: Theme.Palette.onHero.opacity(0.16), foreground: Theme.Palette.onHero)
             Text(goal.statement).font(Theme.Typography.title)
             if !goal.reason.isEmpty { Text(goal.reason).font(Theme.Typography.body).opacity(0.9) }
             if let words = goal.userWords, !words.isEmpty {
                 Text("You said: “\(words)”").font(Theme.Typography.caption).opacity(0.75)
             }
         }
-        .foregroundStyle(Theme.Palette.onAccent)
+        .foregroundStyle(Theme.Palette.onHero)
         .heroCard()
     }
 }

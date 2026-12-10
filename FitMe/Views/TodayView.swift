@@ -10,7 +10,7 @@ struct TodayView: View {
 
     @State private var workout: Presented<Session>?
     @State private var recap: Presented<Session>?
-    @State private var settings = false
+    @Environment(AppChrome.self) private var chrome
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var todays: [Session] {
@@ -35,7 +35,7 @@ struct TodayView: View {
                             Text("Today").font(Theme.Typography.largeTitle)
                         }
                         Spacer()
-                        Button { settings = true } label: { Image(systemName: "gearshape").font(.title3) }
+                        Button { chrome.showSettings = true } label: { Image(systemName: "gearshape").font(.title3) }
                             .frame(width: Theme.minTap, height: Theme.minTap)
                             .accessibilityLabel("Settings")
                     }
@@ -76,7 +76,6 @@ struct TodayView: View {
                 if finished { recap = Presented(item.value) }
             }
         }
-        .sheet(isPresented: $settings) { SettingsView() }
         .sheet(item: $recap) { item in
             NavigationStack { RecapView(session: item.value, showsDone: true) }
         }
@@ -87,7 +86,7 @@ struct TodayView: View {
 
     private func hero(_ session: Session) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Pill(text: "Strength · \(session.plannedDurationMin) min", tint: .white.opacity(0.2), foreground: Theme.Palette.onAccent)
+            Pill(text: "Strength · \(session.plannedDurationMin) min", tint: Theme.Palette.onHero.opacity(0.16), foreground: Theme.Palette.onHero)
             Text(session.title).font(Theme.Typography.title)
             if !session.summary.isEmpty {
                 Text(session.summary).font(Theme.Typography.body).opacity(0.9)
@@ -101,7 +100,7 @@ struct TodayView: View {
             .buttonStyle(PrimaryButtonStyle.signal)
             .padding(.top, Theme.Spacing.s)
         }
-        .foregroundStyle(Theme.Palette.onAccent)
+        .foregroundStyle(Theme.Palette.onHero)
         .heroCard()
     }
 
@@ -112,7 +111,7 @@ struct TodayView: View {
                     Text(entry.exerciseName).font(Theme.Typography.bodyStrong)
                     Spacer()
                     if let first = entry.workingSets.first {
-                        Text("\(entry.workingSets.count) × \(Load.set(first.targetLoadKg, first.targetReps))").eyebrow()
+                        Text("\(entry.workingSets.count) × \(Load.set(first.targetLoadKg, first.targetReps))").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
                     }
                 }
             }
@@ -134,8 +133,9 @@ struct TodayView: View {
         let done = thisWeek.filter(\.countsTowardWeek).count
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HStack {
-                Text("\(done) of \(target) sessions this week").font(Theme.Typography.bodyStrong)
+                Text("This week").overline()
                 Spacer()
+                Text("\(done)/\(target) sessions").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.ink)
             }
             WeekStrip(sessions: thisWeek)
         }
@@ -172,7 +172,7 @@ struct WeekStrip: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
                 .background(cal.isDateInToday(day) ? Theme.Palette.accentSoft : .clear,
-                            in: RoundedRectangle(cornerRadius: 10))
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             }
         }
     }

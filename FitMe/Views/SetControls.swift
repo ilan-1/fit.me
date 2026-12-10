@@ -5,6 +5,7 @@ import SwiftUI
 struct StepperBox: View {
     let title: String
     let value: String
+    var unit: String? = nil
     var canDecrement = true
     let decrement: () -> Void
     let increment: () -> Void
@@ -17,10 +18,15 @@ struct StepperBox: View {
                     .frame(width: Theme.minTap, height: Theme.minTap)
                     .disabled(!canDecrement)
                     .accessibilityLabel("Less \(title.lowercased())")
-                Text(value)
-                    .font(Theme.Typography.numeric)
-                    .frame(maxWidth: .infinity)
-                    .contentTransition(.numericText())
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(value)
+                        .font(Theme.Typography.numeric)
+                        .contentTransition(.numericText())
+                    if let unit { Text(unit).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute) }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
                 Button(action: increment) { Image(systemName: "plus") }
                     .frame(width: Theme.minTap, height: Theme.minTap)
                     .accessibilityLabel("More \(title.lowercased())")
@@ -50,7 +56,7 @@ struct LoadRepsInputs: View {
                 .padding(Theme.Spacing.s)
                 .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             } else {
-                StepperBox(title: "Weight", value: Load.kg(load), canDecrement: load > 0,
+                StepperBox(title: "Weight", value: Load.number(load), unit: "kg", canDecrement: load > 0,
                            decrement: { load = max(0, load - step) }, increment: { load += step })
             }
             StepperBox(title: "Reps", value: "\(reps)", canDecrement: reps > 0,
@@ -81,7 +87,7 @@ struct RIRPicker: View {
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .foregroundStyle(selected ? Theme.Palette.onAccent : Theme.Palette.ink)
                 .background(selected ? Theme.Palette.accent : Theme.Palette.background,
-                            in: RoundedRectangle(cornerRadius: 10))
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         }
         .accessibilityLabel(v.map { "\($0) reps in reserve" } ?? "Not recorded")
     }
@@ -95,13 +101,13 @@ struct SetRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             Text(set.label)
-                .font(Theme.Typography.caption)
+                .font(Theme.Typography.dataSmall)
                 .frame(width: 30, height: 30)
                 .foregroundStyle(isNext ? Theme.Palette.onAccent : Theme.Palette.mute)
                 .background(isNext ? Theme.Palette.accent : Theme.Palette.background, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 main
-                Text(plannedLine).eyebrow()
+                Text(plannedLine).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
             }
             Spacer()
             trailing
@@ -114,11 +120,11 @@ struct SetRow: View {
     private var main: some View {
         switch set.status {
         case .done:
-            Text(Load.set(set.actualLoadKg ?? 0, set.actualReps ?? 0)).font(Theme.Typography.bodyStrong)
+            Text(Load.set(set.actualLoadKg ?? 0, set.actualReps ?? 0)).font(Theme.Typography.dataStrong)
         case .skipped:
-            Text(Load.set(set.targetLoadKg, set.targetReps)).strikethrough().foregroundStyle(Theme.Palette.mute)
+            Text(Load.set(set.targetLoadKg, set.targetReps)).font(Theme.Typography.dataStrong).strikethrough().foregroundStyle(Theme.Palette.mute)
         case .toDo:
-            Text(Load.set(set.targetLoadKg, set.targetReps)).font(Theme.Typography.bodyStrong)
+            Text(Load.set(set.targetLoadKg, set.targetReps)).font(Theme.Typography.dataStrong)
         }
     }
 

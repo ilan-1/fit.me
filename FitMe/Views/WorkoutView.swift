@@ -23,6 +23,9 @@ struct WorkoutView: View {
     @State private var finishSkip: SkipReason = .notDone
     @State private var finishNote = ""
     @State private var coach: CoachConversation?
+    @State private var loggedCount = 0
+    @AppStorage(WorkoutPrefs.keepAwakeKey) private var keepAwake = true
+    @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
 
     private var journal: Journal { Journal(context: context) }
     private var entries: [ExerciseEntry] { session.orderedEntries }
@@ -45,7 +48,10 @@ struct WorkoutView: View {
             }
         }
         .background(Theme.Palette.background)
+        .sensoryFeedback(.success, trigger: loggedCount) { _, _ in haptics }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = keepAwake
             journal.start(session)
             try? context.save()
             if coach == nil {
@@ -75,15 +81,16 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(session.title).font(Theme.Typography.bodyStrong)
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text("\(Self.clock(ctx.date.timeIntervalSince(session.startedAt ?? ctx.date))) elapsed").eyebrow()
+                    Text("\(Self.clock(ctx.date.timeIntervalSince(session.startedAt ?? ctx.date))) elapsed").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
                 }
             }
             Spacer()
             Button("Finish") { startFinish() }
                 .font(Theme.Typography.bodyStrong)
+                .foregroundStyle(Theme.Palette.ink)
                 .padding(.horizontal, Theme.Spacing.m)
-                .frame(minHeight: 36)
-                .overlay(Capsule().strokeBorder(Theme.Palette.line))
+                .frame(minHeight: Theme.minTap)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
         }
         .padding(.horizontal, Theme.Spacing.s)
         .padding(.vertical, Theme.Spacing.s)
@@ -106,8 +113,10 @@ struct WorkoutView: View {
                         .padding(.horizontal, Theme.Spacing.m)
                         .frame(minHeight: 34)
                         .foregroundStyle(i == current ? Theme.Palette.onAccent : Theme.Palette.ink)
-                        .background(i == current ? Theme.Palette.accent : Theme.Palette.card, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Theme.Palette.line, lineWidth: i == current ? 0 : 1))
+                        .background(i == current ? Theme.Palette.accent : Theme.Palette.card,
+                                    in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control)
+                            .strokeBorder(Theme.Palette.line, lineWidth: i == current ? 0 : 1))
                     }
                 }
             }
@@ -121,7 +130,7 @@ struct WorkoutView: View {
     private func exerciseCard(_ entry: ExerciseEntry) -> some View {
         let exercise = entry.performedExercise
         let next = entry.nextSet
-        let shown = next ?? entry.workingSets.last
+        let shown = entry.workingSets.first { $0.status == .toDo } ?? entry.workingSets.last
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Exercise \(current + 1) of \(entries.count)\(entry.isSwapped ? " · swapped from \(entry.plannedExercise?.name ?? "")" : "")")
                 .eyebrow()
@@ -169,6 +178,7 @@ struct WorkoutView: View {
                     }
                 }
                 .font(Theme.Typography.body)
+                .foregroundStyle(Theme.Palette.mute)
             } else if let nextIndex = nextIncompleteIndex {
                 Button("Next exercise: \(entries[nextIndex].exerciseName)") {
                     current = nextIndex
@@ -186,7 +196,9 @@ struct WorkoutView: View {
     private func infoBox(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).eyebrow()
-            Text(value).font(Theme.Typography.bodyStrong)
+            Text(value).font(Theme.Typography.dataStrong)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.m)
@@ -198,7 +210,7 @@ struct WorkoutView: View {
             let left = max(0, end.timeIntervalSince(ctx.date))
             HStack(spacing: Theme.Spacing.m) {
                 Text(left > 0 ? Self.clock(left) : "Rest done")
-                    .font(Theme.Typography.bodyStrong.monospacedDigit())
+                    .font(Theme.Typography.dataStrong)
                 ProgressView(value: restLength > 0 ? left / restLength : 0)
                     .tint(Theme.Palette.accent)
                 Button("+15 s") {
@@ -223,6 +235,7 @@ struct WorkoutView: View {
     private func log(_ set: WorkoutSet, in entry: ExerciseEntry) {
         journal.log(set, loadKg: load, reps: reps, repsInReserve: rir)
         try? context.save()
+        loggedCount += 1
         restLength = TimeInterval(entry.restSeconds)
         restEnd = .now.addingTimeInterval(restLength)
         syncInputs()

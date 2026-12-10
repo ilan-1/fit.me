@@ -71,7 +71,7 @@ final class CoachConversation {
                                           restSecondsLeft: restSecondsLeft, recovery: recovery, now: now())
         let request = builder.build(text: typed.isEmpty ? nil : typed, chip: chip, conversation: history)
         do {
-            let raw = try await model.complete(instructions: CoachPrompt.instructions, input: request.json(),
+            let raw = try await model.complete(instructions: CoachPrompt.instructions + CoachTone.current.promptLine, input: request.json(),
                                                schema: CoachPrompt.schema)
             let reply = try CoachReply.parse(raw)
             // The user may have moved on while the coach was answering: validate against the journal as it is now.
