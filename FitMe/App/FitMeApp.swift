@@ -15,8 +15,9 @@ struct FitMeApp: App {
         } catch {
             fatalError("Could not open the journal: \(error)")
         }
-        // Until onboarding is built, start from a sample user.
-        SampleData.seedIfNeeded(container.mainContext)
+        // The catalog the coach plans from. New exercises are added on update; the user's data starts with onboarding.
+        ExerciseCatalog.ensure(in: container.mainContext)
+        try? container.mainContext.save()
     }
 
     var body: some Scene {
@@ -30,7 +31,21 @@ struct FitMeApp: App {
     }
 }
 
+/// Onboarding until it has been accepted once (or the user chose the sample user), then the tabs.
 struct RootView: View {
+    @Query(filter: #Predicate<OnboardingRecord> { $0.completedAt != nil }) private var completed: [OnboardingRecord]
+    @AppStorage(AppFlags.exploringSample) private var exploringSample = false
+
+    var body: some View {
+        if completed.isEmpty && !exploringSample {
+            OnboardingView()
+        } else {
+            MainTabs()
+        }
+    }
+}
+
+struct MainTabs: View {
     var body: some View {
         TabView {
             TodayView()

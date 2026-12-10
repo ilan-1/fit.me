@@ -114,6 +114,8 @@ enum JournalAction: String, Codable {
     case endSession = "end_session"
     case importActivity = "import_activity"
     case undo = "undo"
+    case createPlan = "create_plan"
+    case editProfile = "edit_profile"
 }
 
 /// Formatting helpers for loads. Kilograms only, by decision.

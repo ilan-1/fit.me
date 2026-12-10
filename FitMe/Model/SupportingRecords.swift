@@ -52,6 +52,19 @@ final class Goal {
     var startDate: Date
     var reviewDate: Date
     var statusRaw: String
+    /// "lift", "body" or "consistency" (onboarding spec, "From answers to the goal").
+    var kindRaw: String = GoalKind.lift.rawValue
+    /// Body measure goals: "body_mass" or "body_fat", and the change wanted (negative to lose).
+    var bodyMetric: String?
+    var targetChange: Double?
+    /// Consistency goals: weeks in a row that meet the schedule.
+    var targetWeeks: Int?
+    /// One line on why this target, shown on the goal card.
+    var reason: String = ""
+    /// The goal as the user said it.
+    var userWords: String = ""
+    /// Shapes exercise choice; only the primary target drives progression.
+    var secondary: String = ""
 
     init(
         id: UUID = UUID(),
@@ -77,6 +90,17 @@ final class Goal {
         get { GoalStatus(rawValue: statusRaw) ?? .active }
         set { statusRaw = newValue.rawValue }
     }
+
+    var kind: GoalKind {
+        get { GoalKind(rawValue: kindRaw) ?? .lift }
+        set { kindRaw = newValue.rawValue }
+    }
+}
+
+enum GoalKind: String, Codable {
+    case lift
+    case body
+    case consistency
 }
 
 struct SportHabit: Codable, Hashable {
@@ -157,6 +181,18 @@ final class Profile {
     var aboutYou: String
     var experienceLevel: String
     var createdAt: Date
+    /// A doctor asked the user to take care. Never blocks; first weeks stay easy.
+    var medicalFlag: Bool = false
+    /// Only the user's own words about it.
+    var medicalNote: String = ""
+    /// Likes and dislikes, in the user's words.
+    var preferences: String = ""
+    /// Past best lifts with roughly when ("Bench 80 kg × 5, about a year ago").
+    var pastBests: String = ""
+
+    /// The sample user's profile starts with this, so the app can tell it from a real one.
+    static let samplePrefix = "Sample profile."
+    var isSample: Bool { aboutYou.hasPrefix(Self.samplePrefix) }
 
     init(aboutYou: String, experienceLevel: String, createdAt: Date = .now) {
         self.aboutYou = aboutYou
