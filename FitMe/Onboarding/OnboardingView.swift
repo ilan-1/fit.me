@@ -35,30 +35,128 @@ struct OnboardingView: View {
     }
 
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            Spacer()
-            Text("fit.me").font(.custom(Theme.FontName.display, size: 56, relativeTo: .largeTitle))
-            Text("A coach that gets to know you, plans your week and adjusts while you train.")
-                .font(Theme.Typography.heading)
-            Text("First, a five-minute chat about you, your week and what you want. The coach runs on your ChatGPT plan, so sign in to start. Fit.me never sees your password.")
-                .foregroundStyle(Theme.Palette.mute)
-            Spacer()
-            Button(account.state == .signingIn ? "Signing in…" : "Continue with ChatGPT") {
-                Task { await account.signIn() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    Text("fit.me").font(.custom(Theme.FontName.display, size: 56, relativeTo: .largeTitle))
+                    Text("Your AI strength coach. It gets to know you, plans your week and adjusts while you train.")
+                        .font(Theme.Typography.heading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, Theme.Spacing.xxxl)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("How it starts").overline().padding(.bottom, Theme.Spacing.s)
+                    ForEach(Array(OnboardingStep.allCases.enumerated()), id: \.element) { i, step in
+                        WelcomeStepRow(number: i + 1, step: step)
+                        if i < OnboardingStep.allCases.count - 1 { Divider().overlay(Theme.Palette.line) }
+                    }
+                }
             }
-            .buttonStyle(PrimaryButtonStyle.signal)
-            .disabled(account.state == .signingIn)
-            if let error = account.lastError {
-                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger)
-            }
-            Button("Explore with a sample user") {
-                SampleData.seedIfNeeded(context)
-                exploringSample = true
-            }
-            .buttonStyle(GhostButtonStyle())
+            .padding(.horizontal, Theme.Spacing.xxl)
         }
-        .padding(.horizontal, Theme.Spacing.xxl)
-        .padding(.vertical, Theme.Spacing.xxxl)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: Theme.Spacing.m) {
+                Button {
+                    Task { await account.signIn() }
+                } label: {
+                    HStack(spacing: Theme.Spacing.s) {
+                        if account.state == .signingIn { ProgressView().tint(Theme.Palette.onSignal) }
+                        Text(account.state == .signingIn ? "Signing in…" : "Sign in with ChatGPT")
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle.signal)
+                .disabled(account.state == .signingIn)
+                if let error = account.lastError {
+                    Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger)
+                }
+                Text("The coach runs on your ChatGPT plan. Sign-in opens OpenAI; Fit.me never sees your password.")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Palette.mute)
+                    .multilineTextAlignment(.center)
+                Button("Just looking? Explore with a sample user") {
+                    SampleData.seedIfNeeded(context)
+                    exploringSample = true
+                }
+                .font(Theme.Typography.caption.weight(.semibold))
+                .foregroundStyle(Theme.Palette.ink)
+                .underline()
+                .frame(minHeight: Theme.minTap)
+            }
+            .padding(.horizontal, Theme.Spacing.xxl)
+            .padding(.top, Theme.Spacing.m)
+            .padding(.bottom, Theme.Spacing.s)
+            .background(Theme.Palette.background)
+        }
+    }
+}
+
+/// The four steps of onboarding, shown on the welcome screen and as "Step n of 4" along the way.
+enum OnboardingStep: CaseIterable {
+    case signIn, health, chat, week
+
+    var title: String {
+        switch self {
+        case .signIn: "Sign in with ChatGPT"
+        case .health: "Connect Apple Health"
+        case .chat: "Chat with your coach"
+        case .week: "Get your first week"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .signIn: "The coach thinks with your ChatGPT plan."
+        case .health: "Optional. Sleep, heart rate and other workouts help it judge recovery."
+        case .chat: "About five minutes: your goal, your week, your gym, anything to work around."
+        case .week: "Review the plan, change anything in words, then start."
+        }
+    }
+
+    var number: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
+
+    init(_ stage: OnboardingStage) {
+        switch stage {
+        case .health: self = .health
+        case .chat: self = .chat
+        default: self = .week
+        }
+    }
+}
+
+struct WelcomeStepRow: View {
+    let number: Int
+    let step: OnboardingStep
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
+            Text(String(format: "%02d", number))
+                .font(Theme.Typography.dataSmall)
+                .foregroundStyle(number == 1 ? Theme.Palette.signalText : Theme.Palette.mute)
+                .frame(width: 24, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title).font(Theme.Typography.bodyStrong)
+                Text(step.detail).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, Theme.Spacing.m)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "STEP 2 OF 4 · CONNECT APPLE HEALTH" above each onboarding screen.
+struct OnboardingStepLabel: View {
+    let step: OnboardingStep
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Step \(step.number) of \(OnboardingStep.allCases.count)")
+                .font(Theme.Typography.overline).tracking(1).textCase(.uppercase)
+                .foregroundStyle(Theme.Palette.signalText)
+            Text("·").foregroundStyle(Theme.Palette.mute)
+            Text(step.title).overline()
+        }
     }
 }
 
@@ -111,7 +209,8 @@ struct OnboardingChatView: View {
         let answered = flow.answeredCount
         let total = OnboardingTopic.allCases.count
         return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Getting to know you").font(Theme.Typography.heading)
+            OnboardingStepLabel(step: OnboardingStep(flow.stage))
+            Text(flow.stage == .health ? "Before we talk" : "Getting to know you").font(Theme.Typography.heading)
             HStack(spacing: 4) {
                 ForEach(OnboardingTopic.allCases, id: \.self) { topic in
                     Capsule()
