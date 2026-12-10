@@ -17,6 +17,10 @@ final class Exercise {
     var cue: String
     /// Keys of valid alternatives, filtered by equipment when offered.
     var alternativeKeys: [String]
+    /// Main muscle group (`MuscleGroup`). Empty on rows saved before the library; read `muscleGroup`.
+    var muscleRaw: String = ""
+    /// Made by the user in the library. The coach never plans these.
+    var isCustom: Bool = false
 
     init(
         id: UUID = UUID(),
@@ -27,7 +31,9 @@ final class Exercise {
         isPerSide: Bool = false,
         isBodyweight: Bool = false,
         cue: String = "",
-        alternativeKeys: [String] = []
+        alternativeKeys: [String] = [],
+        muscle: MuscleGroup? = nil,
+        isCustom: Bool = false
     ) {
         self.id = id
         self.key = key
@@ -38,6 +44,13 @@ final class Exercise {
         self.isBodyweight = isBodyweight
         self.cue = cue
         self.alternativeKeys = alternativeKeys
+        self.muscleRaw = muscle?.rawValue ?? ""
+        self.isCustom = isCustom
+    }
+
+    var muscleGroup: MuscleGroup {
+        get { MuscleGroup(rawValue: muscleRaw) ?? MuscleGroup.from(pattern: movementPattern) }
+        set { muscleRaw = newValue.rawValue }
     }
 }
 

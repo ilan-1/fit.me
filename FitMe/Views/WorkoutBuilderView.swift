@@ -1,0 +1,237 @@
+import SwiftData
+import SwiftUI
+
+/// Build a workout by hand: pick exercises from the library and set load and reps.
+/// Plan mode adds it to the plan on a day from today on; log mode saves a workout already done.
+struct WorkoutBuilderView: View {
+    enum Mode { case plan, log }
+
+    let mode: Mode
+    var onSaved: (Session) -> Void = { _ in }
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query private var exercises: [Exercise]
+
+    @State private var title = ""
+    @State private var date = Date.now
+    @State private var minutes = 45
+    @State private var effort = 0
+    @State private var items: [WorkoutDraftItem] = []
+    @State private var picking = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    private var journal: Journal { Journal(context: context) }
+    private var byKey: [String: Exercise] { Dictionary(exercises.map { ($0.key, $0) }) { a, _ in a } }
+    private var setCount: Int { items.reduce(0) { $0 + $1.sets.count } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text(mode == .plan ? "Plan a workout" : "Log a workout").overline()
+                    TextField("Workout", text: $title)
+                        .font(Theme.Typography.title)
+                        .focused($focused)
+                }
+                detailsCard
+                ForEach($items) { $item in itemCard($item) }
+                Button { picking = true } label: { Label("Add exercises", systemImage: "plus") }
+                    .buttonStyle(GhostButtonStyle())
+                if items.isEmpty {
+                    Text(mode == .plan
+                         ? "Pick exercises from the library. Each starts with your last session's sets, or 3 × 10."
+                         : "Add what you did. Each exercise starts with your last session's sets, so you only change what's different.")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(Theme.Palette.mute)
+                }
+                if let error { Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger) }
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, Theme.Spacing.l)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.Palette.background)
+        .safeAreaInset(edge: .bottom) {
+            Button(saveLabel, action: save)
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(setCount == 0)
+                .opacity(setCount == 0 ? 0.4 : 1)
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.vertical, Theme.Spacing.s)
+                .background(Theme.Palette.background)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focused = false }
+            }
+        }
+        .sheet(isPresented: $picking) {
+            NavigationStack {
+                ExerciseLibraryView(mode: .pick { picked in
+                    items += picked.map { journal.draftItem(for: $0, before: date) }
+                })
+            }
+        }
+    }
+
+    private var saveLabel: String {
+        let what = setCount == 1 ? "1 set" : "\(setCount) sets"
+        switch mode {
+        case .plan: return setCount == 0 ? "Add to plan" : "Add to plan · \(what)"
+        case .log: return setCount == 0 ? "Save workout" : "Save workout · \(what)"
+        }
+    }
+
+    private var detailsCard: some View {
+        VStack(spacing: Theme.Spacing.s) {
+            if mode == .plan {
+                DatePicker("Day", selection: $date, in: Date.now..., displayedComponents: .date)
+            } else {
+                DatePicker("Day", selection: $date, in: ...Date.now, displayedComponents: .date)
+            }
+            Divider()
+            Stepper(value: $minutes, in: 5...240, step: 5) {
+                HStack {
+                    Text(mode == .plan ? "Planned length" : "Length")
+                    Spacer()
+                    Text("\(minutes) min").font(Theme.Typography.data)
+                }
+            }
+            if mode == .log {
+                Divider()
+                HStack {
+                    Text("Effort")
+                    Spacer()
+                    Picker("Effort", selection: $effort) {
+                        Text("Not rated").tag(0)
+                        ForEach(1...10, id: \.self) { Text("\($0) / 10").tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                }
+            }
+        }
+        .tint(Theme.Palette.ink)
+        .card()
+    }
+
+    private func itemCard(_ item: Binding<WorkoutDraftItem>) -> some View {
+        let exercise = byKey[item.wrappedValue.exerciseKey]
+        let bodyweight = exercise?.isBodyweight ?? false
+        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(exercise?.name ?? "Exercise").font(Theme.Typography.bodyStrong)
+                    if let exercise { Text(exercise.muscleGroup.label + (exercise.isPerSide ? " · per side" : "")).eyebrow() }
+                }
+                Spacer()
+                Button {
+                    items.removeAll { $0.id == item.wrappedValue.id }
+                } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)) }
+                    .frame(width: Theme.minTap, height: 32)
+                    .foregroundStyle(Theme.Palette.mute)
+                    .accessibilityLabel("Remove \(exercise?.name ?? "exercise")")
+            }
+            HStack {
+                Text("Set").frame(width: 34, alignment: .leading)
+                Text(bodyweight ? "Added kg" : "kg").frame(maxWidth: .infinity, alignment: .leading)
+                Text("Reps").frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: 32, height: 1)
+            }
+            .overline()
+            ForEach(item.sets) { $set in
+                let index = item.wrappedValue.sets.firstIndex { $0.id == set.id } ?? 0
+                HStack {
+                    Text("\(index + 1)").font(Theme.Typography.dataStrong).frame(width: 34, alignment: .leading)
+                    numberField(value: $set.loadKg, decimal: true)
+                    numberField(value: Binding(get: { Double(set.reps) }, set: { set.reps = max(0, Int($0)) }), decimal: false)
+                    Button {
+                        item.wrappedValue.sets.removeAll { $0.id == set.id }
+                    } label: { Image(systemName: "minus.circle") }
+                        .frame(width: 32, height: 32)
+                        .foregroundStyle(Theme.Palette.mute)
+                        .accessibilityLabel("Delete set \(index + 1)")
+                }
+            }
+            Button {
+                let last = item.wrappedValue.sets.last ?? .init(loadKg: 0, reps: 10)
+                item.wrappedValue.sets.append(.init(loadKg: last.loadKg, reps: last.reps))
+            } label: { Label("Add set", systemImage: "plus") }
+                .font(Theme.Typography.bodyStrong)
+                .foregroundStyle(Theme.Palette.ink)
+                .frame(minHeight: Theme.minTap)
+        }
+        .card()
+    }
+
+    private func numberField(value: Binding<Double>, decimal: Bool) -> some View {
+        TextField("0", value: value, format: .number.precision(.fractionLength(0...1)))
+            .keyboardType(decimal ? .decimalPad : .numberPad)
+            .font(Theme.Typography.dataStrong)
+            .focused($focused)
+            .padding(.horizontal, Theme.Spacing.s)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .background(Theme.Palette.sunken, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+    }
+
+    private func save() {
+        focused = false
+        do {
+            let session = switch mode {
+            case .plan: try journal.planWorkout(title: title, on: date, minutes: minutes, items: items)
+            case .log: try journal.logWorkout(title: title, on: date, minutes: minutes,
+                                              effort: effort == 0 ? nil : effort, items: items)
+            }
+            try? context.save()
+            onSaved(session)
+            dismiss()
+        } catch {
+            self.error = "Add at least one exercise with a set."
+        }
+    }
+}
+
+/// The hand-built workout tools: log, plan and the exercise library. Shared by Today and Plan.
+enum WorkoutTool: String, Identifiable {
+    case log, plan, library
+    var id: String { rawValue }
+}
+
+struct WorkoutToolsMenu: View {
+    @Binding var tool: WorkoutTool?
+
+    var body: some View {
+        Menu {
+            Button("Log a workout", systemImage: "square.and.pencil") { tool = .log }
+            Button("Plan a workout", systemImage: "calendar.badge.plus") { tool = .plan }
+            Button("Exercise library", systemImage: "books.vertical") { tool = .library }
+        } label: {
+            Image(systemName: "plus").font(.title3)
+                .frame(width: Theme.minTap, height: Theme.minTap)
+        }
+        .accessibilityLabel("Add a workout")
+    }
+}
+
+extension View {
+    func workoutTools(_ tool: Binding<WorkoutTool?>) -> some View {
+        sheet(item: tool) { which in
+            NavigationStack {
+                switch which {
+                case .log: WorkoutBuilderView(mode: .log)
+                case .plan: WorkoutBuilderView(mode: .plan)
+                case .library:
+                    ExerciseLibraryView()
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Close") { tool.wrappedValue = nil } }
+                        }
+                }
+            }
+        }
+    }
+}

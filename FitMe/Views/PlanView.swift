@@ -5,6 +5,7 @@ import SwiftUI
 struct PlanView: View {
     @Query(sort: \Session.date) private var sessions: [Session]
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
+    @State private var tool: WorkoutTool?
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var weekStart: Date { JournalCalendar.weekStart(for: .now) }
@@ -13,9 +14,16 @@ struct PlanView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(weekRange(weekStart)).eyebrow()
-                        Text("This week").font(Theme.Typography.largeTitle)
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(weekRange(weekStart)).eyebrow()
+                            Text("This week").font(Theme.Typography.largeTitle)
+                        }
+                        Spacer()
+                        Button { tool = .library } label: { Image(systemName: "books.vertical").font(.title3) }
+                            .frame(width: Theme.minTap, height: Theme.minTap)
+                            .accessibilityLabel("Exercise library")
+                        WorkoutToolsMenu(tool: $tool)
                     }
                     if let focus = weeks.first(where: { cal.isDate($0.startDate, inSameDayAs: weekStart) })?.focus {
                         Text(focus).foregroundStyle(Theme.Palette.mute)
@@ -35,6 +43,7 @@ struct PlanView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Session.self) { RecapView(session: $0) }
         }
+        .workoutTools($tool)
     }
 
     private var earlierWeeks: [Date] {
