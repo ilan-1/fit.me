@@ -223,6 +223,7 @@ struct CoachContextBuilder {
     var now: Date = .now
 
     private var context: ModelContext { journal.context }
+    private var blocks: CoachBlocks { CoachBlocks(journal: journal, recovery: recovery, now: now) }
     private static let day: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .iso8601)
@@ -248,7 +249,7 @@ struct CoachContextBuilder {
         let next = current?.nextSet
 
         return CoachContext(
-            goal: goal(),
+            goal: blocks.goal(),
             request: .init(text: text, quickAction: chip?.rawValue, localTime: Self.time.string(from: now)),
             profile: profile.map {
                 .init(aboutYou: $0.aboutYou, experienceLevel: $0.experienceLevel,
@@ -282,7 +283,7 @@ struct CoachContextBuilder {
                 )
             }),
             recentHistory: history(entries),
-            loadAndRecovery: recoveryBlock(),
+            loadAndRecovery: blocks.recovery(),
             weekAhead: weekAhead(),
             exerciseOptions: options(entries, equipment: equipment, restricted: Set(restrictions.map(\.exerciseKey))),
             equipment: equipment.map {
@@ -297,19 +298,6 @@ struct CoachContextBuilder {
     }
 
     // MARK: Blocks
-
-    private func goal() -> CoachContext.Goal? {
-        guard let g = journal.activeGoal() else { return nil }
-        var progress: String?
-        if let key = g.exerciseKey, let load = g.targetLoadKg, let reps = g.targetReps {
-            // Today's session is included: its date is the start of today.
-            let samples = journal.samples(before: now.addingTimeInterval(1))
-            let best = Metrics.goalProgress(samples, exerciseKey: key, targetLoadKg: load, targetReps: reps)
-            progress = "\(best) of \(reps) reps at \(Load.kg(load))"
-        }
-        return .init(statement: g.statement, kind: g.kindRaw, exerciseKey: g.exerciseKey, targetLoadKg: g.targetLoadKg,
-                     targetReps: g.targetReps, reviewDate: Self.day.string(from: g.reviewDate), progress: progress)
-    }
 
     private func history(_ entries: [ExerciseEntry]) -> [CoachContext.History] {
         let bests = Metrics.bests(journal.samples(before: session.date))
@@ -329,38 +317,11 @@ struct CoachContextBuilder {
         }
     }
 
-    private func recoveryBlock() -> CoachContext.Recovery {
-        let cal = JournalCalendar.calendar
-        let today = cal.startOfDay(for: now)
-        let start7 = cal.date(byAdding: .day, value: -7, to: today)!
-        let start28 = cal.date(byAdding: .day, value: -28, to: today)!
-        let recent = journal.sessions(from: start28, to: today.addingTimeInterval(86_400)).filter { !$0.isHidden }
-        let load = Metrics.weeklyLoad(recent.compactMap(\.loadSample), now: now, calendar: cal)
-        return .init(
-            past7Days: recent.filter { $0.date >= start7 && $0.date < today && $0.kind != .rest }.map(daySession),
-            weeklyLoadLast7Days: load.last7Days,
-            weeklyLoadAverage28Days: (load.weeklyAverage28 * 10).rounded() / 10,
-            sleepHoursLastNight: recovery.sleepHours.map { ($0 * 10).rounded() / 10 },
-            restingHeartRate: recovery.restingHR.map { $0.rounded() },
-            restingHeartRateBaseline: recovery.restingHRBaseline.map { $0.rounded() },
-            hrvMs: recovery.hrv.map { $0.rounded() },
-            hrvBaselineMs: recovery.hrvBaseline.map { $0.rounded() },
-            stepsToday: recovery.stepsToday.map { $0.rounded() },
-            flags: recovery.flags.map(\.label)
-        )
-    }
-
     private func weekAhead() -> [CoachContext.DaySession] {
         let cal = JournalCalendar.calendar
         let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))!
         let end = cal.date(byAdding: .day, value: 2, to: tomorrow)!
-        return journal.sessions(from: tomorrow, to: end).filter { !$0.isHidden }.map(daySession)
-    }
-
-    private func daySession(_ s: Session) -> CoachContext.DaySession {
-        .init(date: Self.day.string(from: s.date), kind: s.kindRaw,
-              title: s.activityType ?? s.title, status: s.statusRaw,
-              durationMin: s.durationMin ?? (s.status.isFinished ? nil : s.plannedDurationMin), effort: s.effort)
+        return journal.sessions(from: tomorrow, to: end).filter { !$0.isHidden }.map(blocks.daySession)
     }
 
     private func options(_ entries: [ExerciseEntry], equipment: EquipmentProfile?, restricted: Set<String>) -> [CoachContext.ExerciseOptions] {
@@ -381,4 +342,68 @@ struct CoachContextBuilder {
     private func activeRestrictions() -> [Restriction] {
         ((try? context.fetch(FetchDescriptor<Restriction>())) ?? []).filter(\.isActive)
     }
+}
+
+/// Context blocks shared by in-workout coaching and the Coach tab.
+@MainActor
+struct CoachBlocks {
+    let journal: Journal
+    let snapshot: RecoverySnapshot
+    let now: Date
+
+    init(journal: Journal, recovery: RecoverySnapshot, now: Date) {
+        self.journal = journal
+        self.snapshot = recovery
+        self.now = now
+    }
+
+    static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .iso8601)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd (EEE)"
+        return f
+    }()
+
+    func goal() -> CoachContext.Goal? {
+        guard let g = journal.activeGoal() else { return nil }
+        var progress: String?
+        if let key = g.exerciseKey, let load = g.targetLoadKg, let reps = g.targetReps {
+            // Today's session is included: its date is the start of today.
+            let samples = journal.samples(before: now.addingTimeInterval(1))
+            let best = Metrics.goalProgress(samples, exerciseKey: key, targetLoadKg: load, targetReps: reps)
+            progress = "\(best) of \(reps) reps at \(Load.kg(load))"
+        }
+        return .init(statement: g.statement, kind: g.kindRaw, exerciseKey: g.exerciseKey, targetLoadKg: g.targetLoadKg,
+                     targetReps: g.targetReps, reviewDate: Self.day.string(from: g.reviewDate), progress: progress)
+    }
+
+    func recovery() -> CoachContext.Recovery {
+        let cal = JournalCalendar.calendar
+        let today = cal.startOfDay(for: now)
+        let start7 = cal.date(byAdding: .day, value: -7, to: today)!
+        let start28 = cal.date(byAdding: .day, value: -28, to: today)!
+        let recent = journal.sessions(from: start28, to: today.addingTimeInterval(86_400)).filter { !$0.isHidden }
+        let load = Metrics.weeklyLoad(recent.compactMap(\.loadSample), now: now, calendar: cal)
+        return .init(
+            past7Days: recent.filter { $0.date >= start7 && $0.date < today && $0.kind != .rest }.map(daySession),
+            weeklyLoadLast7Days: load.last7Days,
+            weeklyLoadAverage28Days: (load.weeklyAverage28 * 10).rounded() / 10,
+            sleepHoursLastNight: snapshot.sleepHours.map { ($0 * 10).rounded() / 10 },
+            restingHeartRate: snapshot.restingHR.map { $0.rounded() },
+            restingHeartRateBaseline: snapshot.restingHRBaseline.map { $0.rounded() },
+            hrvMs: snapshot.hrv.map { $0.rounded() },
+            hrvBaselineMs: snapshot.hrvBaseline.map { $0.rounded() },
+            stepsToday: snapshot.stepsToday.map { $0.rounded() },
+            flags: snapshot.flags.map(\.label)
+        )
+    }
+
+    func daySession(_ s: Session) -> CoachContext.DaySession {
+        .init(date: Self.day.string(from: s.date), kind: s.kindRaw,
+              title: s.activityType ?? s.title, status: s.statusRaw,
+              durationMin: s.durationMin ?? (s.status.isFinished ? nil : s.plannedDurationMin), effort: s.effort)
+    }
+
 }
