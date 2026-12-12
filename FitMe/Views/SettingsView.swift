@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage(WorkoutPrefs.keepAwakeKey) private var keepAwake = true
     @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
     @AppStorage(CoachLabTools.flagKey) private var coachLab = false
+    @AppStorage(CoachAgent.enabledKey) private var agentCoach = true
     @State private var confirmRedo = false
     @State private var confirmErase = false
     @State private var exportURL: URL?
@@ -264,6 +265,7 @@ struct SettingsView: View {
     private var developerSection: some View {
         Section {
             Group {
+                Toggle("Agent coach in the Coach tab", isOn: $agentCoach)
                 Toggle("Coach lab (streaming and tools)", isOn: $coachLab)
                 if coachLab {
                     NavigationLink("Open Coach lab") { CoachLabView() }
@@ -273,7 +275,7 @@ struct SettingsView: View {
         } header: {
             header("Developer")
         } footer: {
-            Text("Tries the new agent coach path: replies stream as they are written and the model can call two test tools. The Coach tab is unchanged.").eyebrow()
+            Text("Agent coach: the Coach tab streams replies and looks things up in your journal and Apple Health (models that pass the tool check). Off uses the basic coach. Coach lab tries the streaming path with two test tools.").eyebrow()
         }
     }
     #endif
@@ -313,6 +315,7 @@ struct SettingsView: View {
     private func eraseData() {
         Journal(context: context).clearForOnboarding()
         for record in (try? context.fetch(FetchDescriptor<OnboardingRecord>())) ?? [] { context.delete(record) }
+        CoachThreadStore(context: context).clear()
         try? context.save()
         exploringSample = false
         dismiss()
