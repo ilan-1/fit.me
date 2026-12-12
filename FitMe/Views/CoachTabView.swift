@@ -31,7 +31,7 @@ struct CoachTabView: View {
         }
         .task(id: account.isSignedIn) {
             guard account.isSignedIn, chat == nil else { return }
-            chat = CoachChat(context: context, model: ChatGPTResponses(account: account))
+            chat = CoachChat(context: context, model: ChatGPTResponses(account: account, mode: "chat"))
         }
         .confirmationDialog("Clear the conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear conversation", role: .destructive) { chat?.clear() }

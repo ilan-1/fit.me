@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(CoachTone.storageKey) private var tone = CoachTone.direct.rawValue
     @AppStorage(WorkoutPrefs.keepAwakeKey) private var keepAwake = true
     @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
+    @AppStorage(CoachLabTools.flagKey) private var coachLab = false
     @State private var confirmRedo = false
     @State private var confirmErase = false
     @State private var exportURL: URL?
@@ -28,6 +29,9 @@ struct SettingsView: View {
                 youSection
                 healthSection
                 dataSection
+                #if DEBUG
+                developerSection
+                #endif
                 aboutSection
             }
             .scrollContentBackground(.hidden)
@@ -141,7 +145,7 @@ struct SettingsView: View {
                 set: { account.selectedModel = $0 }
             )) {
                 ForEach(account.models) { model in
-                    Text(model.displayName).tag(model.slug)
+                    Text(Self.modelLabel(model)).tag(model.slug)
                 }
             }
         }
@@ -244,6 +248,35 @@ struct SettingsView: View {
             Text("Your journal lives on this iPhone. The export has one row per set.").eyebrow()
         }
     }
+
+    /// The model's name, marked once the tool-support probe has checked it.
+    private static func modelLabel(_ model: ChatGPTModel) -> String {
+        switch ToolSupportProbe.cached(for: model.slug) {
+        case .supported: "\(model.displayName) · tools"
+        case .unsupported: "\(model.displayName) · basic coach"
+        case .unknown: model.displayName
+        }
+    }
+
+    // MARK: Developer
+
+    #if DEBUG
+    private var developerSection: some View {
+        Section {
+            Group {
+                Toggle("Coach lab (streaming and tools)", isOn: $coachLab)
+                if coachLab {
+                    NavigationLink("Open Coach lab") { CoachLabView() }
+                }
+            }
+            .listRowBackground(Theme.Palette.card)
+        } header: {
+            header("Developer")
+        } footer: {
+            Text("Tries the new agent coach path: replies stream as they are written and the model can call two test tools. The Coach tab is unchanged.").eyebrow()
+        }
+    }
+    #endif
 
     // MARK: About
 
