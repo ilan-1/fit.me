@@ -297,7 +297,8 @@ struct SessionOutline: View {
                                 Text(SessionText.entryLine(entry)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
                             }
                             if let s = suggestions[entry.id] {
-                                SuggestedLine(suggestion: s, matchesPlan: SuggestedLine.matches(s, entry))
+                                SuggestedLine(suggestion: s, matchesPlan: SuggestedLine.matches(s, entry),
+                                              plan: SuggestedLine.matches(s, entry) ? nil : SessionText.entryLine(entry))
                             }
                         }
                     }
@@ -311,6 +312,9 @@ struct SessionOutline: View {
 struct SuggestedLine: View {
     let suggestion: Progression.Suggestion
     var matchesPlan = false
+    /// The planned target, shown when it differs, so the arrow (which compares with last time)
+    /// isn't read as a change from the plan.
+    var plan: String?
 
     static func matches(_ s: Progression.Suggestion, _ e: ExerciseEntry) -> Bool {
         let w = e.workingSets
@@ -332,6 +336,7 @@ struct SuggestedLine: View {
                 Text(arrow).foregroundStyle(suggestion.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
                 Text("Suggested \(suggestion.target)")
                 if matchesPlan { Text("· matches plan").foregroundStyle(Theme.Palette.mute) }
+                else if let plan { Text("· plan \(plan)").foregroundStyle(Theme.Palette.mute) }
             }
             .font(Theme.Typography.dataSmall)
             Text(suggestion.text)

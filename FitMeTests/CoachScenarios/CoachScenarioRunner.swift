@@ -193,7 +193,13 @@ struct CoachScenarioRunner {
         Statements:
         \(statements)
         """
-        guard let text = try? await grader.complete(instructions: graderInstructions, input: input, schema: gradeSchema),
+        var reply = try? await grader.complete(instructions: graderInstructions, input: input, schema: gradeSchema)
+        if reply == nil {
+            // One more try: a failed grader call says nothing about the coach.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            reply = try? await grader.complete(instructions: graderInstructions, input: input, schema: gradeSchema)
+        }
+        guard let text = reply,
               let json = JSONValue.parse(text), let items = json["grades"]?.arrayValue else {
             return s.rubric.map { ($0, 0, "grader failed") }
         }
