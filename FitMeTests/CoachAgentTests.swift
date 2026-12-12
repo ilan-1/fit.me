@@ -162,6 +162,16 @@ final class CoachAgentTests: XCTestCase {
         XCTAssertEqual(CoachThreadStore(context: context).items().filter { $0.kind == .user }.count, 1)
     }
 
+    func testOnlyMomentaryErrorsAreRetried() {
+        XCTAssertTrue(ChatGPTResponses.isTransient(.network))
+        XCTAssertTrue(ChatGPTResponses.isTransient(.incomplete))
+        XCTAssertTrue(ChatGPTResponses.isTransient(.server(code: nil, message: "ChatGPT returned an error (200). Try again.")))
+        XCTAssertTrue(ChatGPTResponses.isTransient(.server(code: "server_error", message: "x")))
+        XCTAssertFalse(ChatGPTResponses.isTransient(.expired))
+        XCTAssertFalse(ChatGPTResponses.isTransient(.usageLimit))
+        XCTAssertFalse(ChatGPTResponses.isTransient(.server(code: "invalid_request_error", message: "bad")))
+    }
+
     // MARK: Read tools
 
     func testExerciseHistoryAndE1RMTrend() async throws {

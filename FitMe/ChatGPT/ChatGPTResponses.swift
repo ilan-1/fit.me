@@ -179,7 +179,8 @@ struct ChatGPTResponses: CoachModel {
     }
 
     private func stream(instructions: String, items: [JSONValue], tools: [ToolSpec], toolChoice: ToolChoice,
-                        retryAuth: Bool, continuation: AsyncThrowingStream<AgentEvent, Error>.Continuation) async throws {
+                        retryAuth: Bool, retryTransient: Bool = true,
+                        continuation: AsyncThrowingStream<AgentEvent, Error>.Continuation) async throws {
         let token = try await account.accessToken()
         let withReasoning = !Self.encryptedReasoningUnsupported
         let body = Self.agentBody(model: modelSlug, instructions: instructions, items: items, tools: tools,
@@ -242,14 +243,34 @@ struct ChatGPTResponses: CoachModel {
                 }
                 continuation.yield(event)
             }
-        } catch let error as ChatGPTError {
-            throw error
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw ChatGPTError.network
+            let mapped = (error as? ChatGPTError) ?? .network
+            // A stream that failed before anything reached the screen is tried once more: the
+            // server's own "failed" events and dropped connections are usually momentary.
+            if retryTransient, firstOutput == nil, Self.isTransient(mapped) {
+                #if DEBUG
+                print("FITME-NETWORK stream retry after \(mapped)")
+                #endif
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                return try await stream(instructions: instructions, items: items, tools: tools, toolChoice: toolChoice,
+                                        retryAuth: retryAuth, retryTransient: false, continuation: continuation)
+            }
+            throw mapped
         }
         throw ChatGPTError.incomplete
+    }
+
+    /// Errors worth one more try: connection drops, cut-off streams and generic server failures
+    /// (not sign-in, usage limits, refusals or unsupported features).
+    nonisolated static func isTransient(_ error: ChatGPTError) -> Bool {
+        switch error {
+        case .network, .incomplete: return true
+        case .server(let code, _):
+            return code == nil || ["server_error", "internal_error", "server_is_overloaded", "rate_limit_exceeded"].contains(code!)
+        default: return false
+        }
     }
 
     // MARK: Helpers
