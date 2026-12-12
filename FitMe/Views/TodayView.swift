@@ -336,9 +336,11 @@ struct SuggestedLine: View {
                 Text(arrow).foregroundStyle(suggestion.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
                 Text("Suggested \(suggestion.target)")
                 if matchesPlan { Text("· matches plan").foregroundStyle(Theme.Palette.mute) }
-                else if let plan { Text("· plan \(plan)").foregroundStyle(Theme.Palette.mute) }
             }
             .font(Theme.Typography.dataSmall)
+            if let plan, !matchesPlan {
+                Text("Plan \(plan)").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+            }
             Text(suggestion.text)
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Palette.mute)
