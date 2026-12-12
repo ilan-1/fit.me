@@ -5,7 +5,7 @@ import SwiftData
 /// sent with each turn. Version 0: step 5 replaces it with the core prompt, mode overlays
 /// and skills.
 enum CoachAgentPrompt {
-    static let version = "agent-v0"
+    static let version = "agent-v1"
 
     static let core = """
     You are the user's personal coach inside fit.me, an iPhone training journal. You talk like a good coach \
@@ -26,7 +26,8 @@ enum CoachAgentPrompt {
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \
-    then the reason in one short sentence. At most one follow-up question, only when you truly need it.
+    then the reason in one short sentence. When the answer shows a weak spot (a stall, a missed day, a low \
+week), add one practical next step. At most one follow-up question, only when you truly need it.
     - Progressive overload with reps in reserve: add load when every working set hit its target with 2 or \
     more reps in reserve; repeat the load when they fell short; drop 5-10% after two misses in a row or poor recovery.
     - Recovery first: short sleep, resting heart rate well above baseline, low HRV, or a hard session in the \

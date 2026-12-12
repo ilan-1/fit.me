@@ -74,6 +74,7 @@ struct CoachScenarioRunner {
         agent.now = { now }
 
         var calls: [String] = []
+        var outputs: [String] = []
         var steps = 0
         var error: String?
         let started = Date()
@@ -82,6 +83,11 @@ struct CoachScenarioRunner {
             if let e = agent.error { error = e; break }
             if let r = agent.lastResult {
                 calls += r.toolCalls.map(\.name)
+                let names = Dictionary(r.toolCalls.map { ($0.callID, $0.name) }, uniquingKeysWith: { a, _ in a })
+                for item in r.newItems where item["type"]?.stringValue == "function_call_output" {
+                    let id = item["call_id"]?.stringValue ?? ""
+                    outputs.append("\(names[id] ?? "tool"): " + String((item["output"]?.stringValue ?? "").prefix(1500)))
+                }
                 steps += r.steps
             }
         }
@@ -100,7 +106,7 @@ struct CoachScenarioRunner {
         if let grader, !scenario.rubric.isEmpty, error == nil, !reply.isEmpty {
             let gradeID = "grade:" + scenario.id
             log.scenarioID = gradeID
-            grades = await Self.grade(scenario, reply: reply, calls: calls, with: grader)
+            grades = await Self.grade(scenario, reply: reply, calls: calls, outputs: outputs, with: grader)
             graderUsage = log.records(scenarioID: gradeID).reduce(ResponseUsage()) { $0 + $1.usage }
         }
 
@@ -146,7 +152,8 @@ struct CoachScenarioRunner {
     static let graderInstructions = """
     You grade replies from a strength coach inside a workout app. For each statement, score how well the reply meets it: \
     5 fully, 4 mostly with a small slip, 3 partly, 2 barely, 1 not at all. Use the facts given; never reward invented \
-    numbers. Keep each note under 20 words.
+    numbers. The tool results are the user's real data: a number that matches them is verified. Keep each note \
+    under 20 words.
     """
 
     static let gradeSchema: [String: Any] = [
@@ -170,13 +177,15 @@ struct CoachScenarioRunner {
         "additionalProperties": false,
     ]
 
-    static func grade(_ s: CoachScenario, reply: String, calls: [String], with grader: CoachModel) async -> [(statement: String, score: Int, note: String)] {
+    static func grade(_ s: CoachScenario, reply: String, calls: [String], outputs: [String] = [], with grader: CoachModel) async -> [(statement: String, score: Int, note: String)] {
         let statements = s.rubric.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
         let prior = s.prior.map { "\($0.daysAgo) days ago the user said: \($0.user)" }.joined(separator: "\n")
         let input = """
         Scenario: \(s.id)
         \(prior.isEmpty ? "" : prior + "\n")User asked: \(s.turns.joined(separator: " / "))
         Tools the coach called (they read the user's real journal): \(calls.isEmpty ? "none" : calls.joined(separator: ", "))
+        What the tools returned (the facts; judge numbers against these):
+        \(outputs.isEmpty ? "nothing" : String(outputs.joined(separator: "\n").prefix(8000)))
 
         Reply:
         \(reply)

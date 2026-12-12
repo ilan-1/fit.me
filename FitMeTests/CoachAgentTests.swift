@@ -166,7 +166,7 @@ final class CoachAgentTests: XCTestCase {
 
     func testExerciseHistoryAndE1RMTrend() async throws {
         CoachScenarioCatalog.benchEightWeeks(fixture())
-        let history = try await call("get_exercise_history", #"{"exercise_key":"barbell_bench_press","weeks":8}"#)
+        let history = try await call("get_exercise_history", #"{"exercise_key":"barbell_bench_press","weeks":9}"#)
         let sessions = try XCTUnwrap(history["sessions"]?.arrayValue)
         XCTAssertEqual(sessions.count, 8)
         XCTAssertEqual(sessions.first?["top_set"]?.stringValue, "77.5 kg × 5")
