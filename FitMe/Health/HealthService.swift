@@ -24,6 +24,22 @@ struct RecoverySnapshot: Equatable {
 }
 
 /// A workout from Apple Health, flattened for import into the journal.
+/// One day of recovery data from Apple Health.
+struct DayRecovery: Equatable {
+    var date: Date
+    var sleepHours: Double?
+    var restingHR: Double?
+    var hrv: Double?
+    var steps: Double?
+}
+
+/// What the coach's tools read from Apple Health; a fixture stands in for it in tests.
+@MainActor
+protocol CoachHealthSource {
+    var recovery: RecoverySnapshot { get }
+    func dailyRecovery(days: Int, now: Date) async -> [DayRecovery]
+}
+
 struct ImportedWorkout: Equatable {
     var healthKitID: String
     var activityName: String
@@ -40,7 +56,7 @@ struct ImportedWorkout: Equatable {
 /// the types the coach uses. Any type the user refuses is treated as unknown.
 @MainActor
 @Observable
-final class HealthService {
+final class HealthService: CoachHealthSource {
     enum State: Equatable {
         case unavailable
         case notAsked
@@ -106,6 +122,43 @@ final class HealthService {
         snap.bodyFatPercent = (try? await latest(.bodyFatPercentage, unit: .percent())).map { $0 * 100 }
         snap.vo2Max = try? await latest(.vo2Max, unit: HKUnit(from: "ml/kg*min"))
         recovery = snap
+    }
+
+    // MARK: Daily history
+
+    /// One row per day, oldest first, for the coach's recovery tool.
+    func dailyRecovery(days: Int, now: Date = .now) async -> [DayRecovery] {
+        guard state == .asked else { return [] }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        let rhr = (try? await dailySeries(.restingHeartRate, unit: bpm, days: days, now: now, sum: false)) ?? [:]
+        let hrv = (try? await dailySeries(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), days: days, now: now, sum: false)) ?? [:]
+        let steps = (try? await dailySeries(.stepCount, unit: .count(), days: days, now: now, sum: true)) ?? [:]
+        var out: [DayRecovery] = []
+        for back in (0..<days).reversed() {
+            guard let day = cal.date(byAdding: .day, value: -back, to: today) else { continue }
+            let end = back == 0 ? now : cal.date(byAdding: .hour, value: 12, to: day)!
+            let sleep = try? await sleepHours(endingAround: end)
+            out.append(DayRecovery(date: day, sleepHours: sleep, restingHR: rhr[day], hrv: hrv[day], steps: steps[day]))
+        }
+        return out
+    }
+
+    /// Daily averages (or sums) by local day.
+    private func dailySeries(_ id: HKQuantityTypeIdentifier, unit: HKUnit, days: Int, now: Date, sum: Bool) async throws -> [Date: Double] {
+        let cal = Calendar.current
+        let start = cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: now))!
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: now)
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(id), predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\.startDate)]
+        )
+        var byDay: [Date: [Double]] = [:]
+        for s in try await descriptor.result(for: store) {
+            byDay[cal.startOfDay(for: s.startDate), default: []].append(s.quantity.doubleValue(for: unit))
+        }
+        return byDay.mapValues { sum ? $0.reduce(0, +) : $0.reduce(0, +) / Double($0.count) }
     }
 
     // MARK: Workouts

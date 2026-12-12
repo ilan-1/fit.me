@@ -8,7 +8,8 @@ struct CoachTabView: View {
     @Environment(ChatGPTAccount.self) private var account
     @Environment(HealthService.self) private var health
     @Environment(AppChrome.self) private var chrome
-    @State private var chat: CoachChat?
+    @State private var chat: (any CoachTabModel)?
+    @AppStorage(CoachAgent.enabledKey) private var agentEnabled = true
     @State private var text = ""
     @State private var confirmClear = false
     @FocusState private var typing: Bool
@@ -29,14 +30,30 @@ struct CoachTabView: View {
             .background(Theme.Palette.background)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task(id: account.isSignedIn) {
-            guard account.isSignedIn, chat == nil else { return }
-            chat = CoachChat(context: context, model: ChatGPTResponses(account: account, mode: "chat"))
+        .task(id: "\(account.isSignedIn)|\(account.activeModel)|\(agentEnabled)") {
+            await chooseCoach()
         }
         .confirmationDialog("Clear the conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear conversation", role: .destructive) { chat?.clear() }
         } message: {
             Text("The coach forgets this chat. Your plan, history and About you stay.")
+        }
+    }
+
+    /// The agent coach for models that passed the tool probe (checked once per model), the
+    /// basic coach otherwise.
+    private func chooseCoach() async {
+        guard account.isSignedIn else { chat = nil; return }
+        let slug = account.activeModel
+        if agentEnabled, ToolSupportProbe.cached(for: slug) == .unknown {
+            await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, mode: "probe", model: slug), slug: slug)
+        }
+        if CoachAgent.isAvailable(for: slug) {
+            if !(chat is CoachAgent) {
+                chat = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "chat"), health: health)
+            }
+        } else if !(chat is CoachChat) {
+            chat = CoachChat(context: context, model: ChatGPTResponses(account: account, mode: "chat"))
         }
     }
 
@@ -78,7 +95,7 @@ struct CoachTabView: View {
         .padding(Theme.Spacing.l)
     }
 
-    private func conversation(_ chat: CoachChat) -> some View {
+    private func conversation(_ chat: any CoachTabModel) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -86,10 +103,10 @@ struct CoachTabView: View {
                     ForEach(chat.messages) { message in
                         CoachChatBubble(message: message, chat: chat)
                     }
-                    if chat.isWaiting {
+                    if chat.isWaiting && (chat.activity != nil || chat.messages.last?.role == .user) {
                         HStack(spacing: Theme.Spacing.s) {
                             ProgressView()
-                            Text("Coach is thinking…").eyebrow()
+                            Text((chat.activity ?? "Coach is thinking") + "…").eyebrow()
                         }
                     }
                     if let error = chat.error {
@@ -110,13 +127,14 @@ struct CoachTabView: View {
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.messages.count) { scrollDown(proxy) }
             .onChange(of: chat.isWaiting) { scrollDown(proxy) }
+            .onChange(of: chat.messages.last?.text) { scrollDown(proxy) }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 
-    private func starters(_ chat: CoachChat) -> some View {
+    private func starters(_ chat: any CoachTabModel) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Ask about your training, recovery or plan. I can move a session, set a reminder or update what I know about you, and nothing changes until you tap.")
+            Text(chat.intro)
                 .foregroundStyle(Theme.Palette.mute)
             Text("Try").overline().padding(.top, Theme.Spacing.s)
             ForEach(CoachChatPrompt.starters, id: \.self) { starter in
@@ -136,7 +154,7 @@ struct CoachTabView: View {
         }
     }
 
-    private func chips(_ replies: [String], chat: CoachChat) -> some View {
+    private func chips(_ replies: [String], chat: any CoachTabModel) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Spacing.s) {
                 ForEach(replies, id: \.self) { reply in
@@ -152,7 +170,7 @@ struct CoachTabView: View {
         }
     }
 
-    private func inputBar(_ chat: CoachChat) -> some View {
+    private func inputBar(_ chat: any CoachTabModel) -> some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
             TextField("Message your coach", text: $text, axis: .vertical)
                 .lineLimit(1...5)
@@ -178,7 +196,7 @@ struct CoachTabView: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
     }
 
-    private func send(_ message: String, chat: CoachChat) {
+    private func send(_ message: String, chat: any CoachTabModel) {
         let m = message
         text = ""
         Task { await chat.send(m, recovery: health.recovery) }
@@ -192,7 +210,7 @@ struct CoachTabView: View {
 /// One message: the user's on the right in ink, the coach's on the left with its suggestions.
 struct CoachChatBubble: View {
     let message: CoachChatMessage
-    let chat: CoachChat
+    let chat: any CoachTabModel
 
     var body: some View {
         switch message.role {
@@ -223,7 +241,7 @@ struct CoachChatBubble: View {
                     } else {
                         Button(s.label) { chat.apply(messageID: message.id, index: i) }
                             .buttonStyle(i == 0 ? AnyButtonStyle(PrimaryButtonStyle.signal) : AnyButtonStyle(GhostButtonStyle()))
-                            .disabled(chat.validate(s) == nil)
+                            .disabled(!chat.canApply(s))
                     }
                 }
             }

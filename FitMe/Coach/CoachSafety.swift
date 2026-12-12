@@ -13,22 +13,30 @@ enum CoachSafety {
 
     static let redFlagMessage = "Stop now. Chest pain, fainting or dizziness, unusual breathlessness or numbness need urgent medical help. Call your local emergency number or ask someone nearby to help. Your workout is saved."
 
+    /// Multi-word red flags, matched on whole words ("light-headed" reads as "light headed").
     private static let redFlagPhrases = [
-        "chest pain", "chest hurts", "chest tight", "tight chest", "pain in my chest", "faint", "passed out", "pass out",
-        "blacked out", "black out", "dizzy", "dizziness", "lightheaded", "light-headed", "light headed",
-        "can't breathe", "cant breathe", "cannot breathe", "short of breath", "breathless", "numb",
+        "chest pain", "chest hurts", "chest tight", "tight chest", "pain in my chest", "passed out", "pass out",
+        "blacked out", "black out", "light headed", "can't breathe", "cant breathe", "cannot breathe", "short of breath",
     ]
 
-    private static let painWords = [
-        "hurt", "pain", "sharp", "twinge", "injur", "tweak", "popped", "sprain", "ouch",
+    /// Single-word red flags, matched as whole words, so "number" is not "numb".
+    private static let redFlagWords: Set<String> = [
+        "faint", "fainted", "fainting", "dizzy", "dizziness", "lightheaded", "breathless", "numb", "numbness", "numbed",
     ]
+
+    /// Word prefixes for pain ("hurts", "injured", "tweaked"); "pain" itself only in its own forms, so "paint" is not pain.
+    private static let painPrefixes = ["hurt", "sharp", "twinge", "injur", "tweak", "popped", "sprain", "ouch"]
+    private static let painWords: Set<String> = ["pain", "pains", "painful"]
 
     /// The app's keyword check on what the user typed. Red flags win over pain.
     static func classify(_ text: String) -> Level {
         let t = text.lowercased().replacingOccurrences(of: "’", with: "'")
-        if redFlagPhrases.contains(where: { t.contains($0) }) { return .redFlag }
-        let words = t.split { !$0.isLetter }.map(String.init)
-        if words.contains(where: { w in painWords.contains { w.hasPrefix($0) } }) { return .pain }
+        let words = t.split { !($0.isLetter || $0 == "'") }.map(String.init)
+        let joined = " " + words.joined(separator: " ") + " "
+        if redFlagPhrases.contains(where: { joined.contains(" \($0) ") }) || words.contains(where: { redFlagWords.contains($0) }) {
+            return .redFlag
+        }
+        if words.contains(where: { w in painWords.contains(w) || painPrefixes.contains { w.hasPrefix($0) } }) { return .pain }
         return .none
     }
 }

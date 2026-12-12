@@ -157,6 +157,27 @@ struct ChatGPTResponses: CoachModel {
         return .object(body)
     }
 
+    /// Opens the stream. A connection that drops before any byte arrives (nothing was streamed
+    /// yet) is tried once more after a short pause; no connection at all fails at once.
+    private static func connect(_ session: URLSession, _ request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        for attempt in 1...2 {
+            do {
+                return try await session.bytes(for: request)
+            } catch let error as URLError where attempt == 1 && error.code != .notConnectedToInternet && error.code != .cancelled {
+                #if DEBUG
+                print("FITME-NETWORK retry after \(error.code.rawValue): \(error.localizedDescription)")
+                #endif
+                try await Task.sleep(nanoseconds: 800_000_000)
+            } catch {
+                #if DEBUG
+                print("FITME-NETWORK failed: \(error)")
+                #endif
+                throw ChatGPTError.network
+            }
+        }
+        throw ChatGPTError.network
+    }
+
     private func stream(instructions: String, items: [JSONValue], tools: [ToolSpec], toolChoice: ToolChoice,
                         retryAuth: Bool, continuation: AsyncThrowingStream<AgentEvent, Error>.Continuation) async throws {
         let token = try await account.accessToken()
@@ -172,9 +193,7 @@ struct ChatGPTResponses: CoachModel {
         request.httpBody = try JSONSerialization.data(withJSONObject: body.any)
 
         let started = Date()
-        let bytes: URLSession.AsyncBytes
-        let response: URLResponse
-        do { (bytes, response) = try await account.urlSession.bytes(for: request) } catch { throw ChatGPTError.network }
+        let (bytes, response) = try await Self.connect(account.urlSession, request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             let error = await Self.readError(bytes, status: status)
