@@ -46,7 +46,7 @@ final class ScriptedModel: CoachModel {
 
     static func calls(_ calls: [ToolCall], reasoning: String? = "enc", usage: ResponseUsage = ResponseUsage(inputTokens: 100, outputTokens: 5)) -> [AgentEvent] {
         var items: [JSONValue] = []
-        if let reasoning { items.append(["type": "reasoning", "id": "rs_\(calls.first?.callID ?? "")", "summary": [], "encrypted_content": .string(reasoning)]) }
+        if let reasoning { items.append(["type": "reasoning", "id": .string("rs_\(calls.first?.callID ?? "")"), "summary": [], "encrypted_content": .string(reasoning)]) }
         items += calls.map { ["type": "function_call", "call_id": .string($0.callID), "name": .string($0.name), "arguments": .string($0.arguments)] }
         return calls.map { .toolCallStarted(name: $0.name) }
             + [.completed(ResponseTurn(text: "", items: items, toolCalls: calls, usage: usage))]
