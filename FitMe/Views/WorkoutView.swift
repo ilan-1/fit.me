@@ -59,7 +59,7 @@ struct WorkoutView: View {
             journal.start(session)
             try? context.save()
             if coach == nil {
-                coach = CoachConversation(session: session, context: context, model: ChatGPTResponses(account: account))
+                coach = CoachConversation(session: session, context: context, model: ChatGPTResponses(account: account, mode: "workout"))
             }
             current = entries.firstIndex { !$0.isComplete } ?? 0
             syncInputs()

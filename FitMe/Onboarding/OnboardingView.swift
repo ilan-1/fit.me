@@ -28,7 +28,7 @@ struct OnboardingView: View {
         .background(Theme.Palette.background)
         .task(id: account.isSignedIn) {
             guard account.isSignedIn, flow == nil else { return }
-            let f = OnboardingFlow(context: context, model: ChatGPTResponses(account: account))
+            let f = OnboardingFlow(context: context, model: ChatGPTResponses(account: account, mode: "onboarding"))
             flow = f
             if f.stage != .health { f.health = await HealthSummary.load(from: health) }
         }
