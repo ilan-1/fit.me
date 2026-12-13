@@ -297,10 +297,15 @@ struct CoachPlanTools {
             change.direction = .up
         case .removeSets:
             guard let labels, !chosen.isEmpty else { throw ToolInputError(message: "remove_sets needs set_labels of sets still to do.") }
-            guard entry.workingSets.count - chosen.count >= 1 else { throw ToolInputError(message: "Keep at least one working set.") }
+            // Mid-workout an exercise not started yet can be dropped whole (its sets are skipped).
+            let canDropWhole = session.status == .inProgress && !entry.orderedSets.contains { $0.status == .done }
+            guard entry.workingSets.count - chosen.count >= 1 || canDropWhole else {
+                throw ToolInputError(message: "Keep at least one working set (an exercise can be dropped whole only in a workout, before it's started).")
+            }
             _ = labels
             change.setIDs = chosen.map(\.id)
-            change.to = "\(entry.workingSets.count - chosen.count) × \(Load.set(currentLoad, currentReps))"
+            let left = entry.workingSets.count - chosen.count
+            change.to = left == 0 ? "skipped today" : "\(left) × \(Load.set(currentLoad, currentReps))"
             change.direction = .down
         case .swapExercise:
             guard let newKey = c["new_exercise_key"]?.stringValue, let newEx = journal.exercise(key: newKey) else {

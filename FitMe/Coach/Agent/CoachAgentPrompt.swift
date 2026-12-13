@@ -127,9 +127,11 @@ enum CoachAgentPrompt {
             load step lighter at the same reps. Target hit with 3 or more in reserve: one step up. Hit at rir 1-2: keep it, \
             no proposal.
             - Equipment taken or a swap: swap_exercise to one of that exercise's swap options with a sensible start load \
-            (lighter if unsure). Short on time: remove_sets on later exercises, keeping the main lift and what's started; \
+            (lighter if unsure). Short on time: remove_sets on later exercises (an exercise not started can lose all its \
+            sets), keeping the main lift and what's started; \
             if little is left, workout_control end_session.
-            - workout_control extend_rest when they want more rest (applies at once); end_session when they want to stop.
+            - workout_control extend_rest when they want more rest (applies at once), then name the next set in a few \
+            words; end_session when they want to stop.
             - Pain is answered by the app; never progress load on an exercise the user reported pain on.
             """
         case .review:

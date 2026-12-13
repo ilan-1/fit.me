@@ -158,6 +158,32 @@ final class CoachWorkoutTests: XCTestCase {
         XCTAssertEqual(agent.messages.last?.sessionID, s.id)
     }
 
+    func testShortOnTimeDropsAnExerciseNotStartedAndUndoBringsItBack() throws {
+        let s = benchDay(["barbell_bench_press": [(8, 2), (8, 2), (8, 2)]])
+        let ledger = TurnLedger()
+        _ = try tools(s, ledger: ledger).logSets(args(#"{"sets":[{"exercise_key":"barbell_bench_press","set_label":"3","load_kg":null,"reps":8,"rir":2,"seconds":null}]}"#))
+        var plan = CoachPlanTools(context: context, now: { self.now }, ledger: ledger, turnID: UUID(), applyMode: .automatically)
+        plan.health = nil
+        let out = try plan.propose(args(#"""
+        {"summary":"Shorter finish","changes":[{"op":"remove_sets","session":"s:2026-12-09","exercise_key":"barbell_back_squat",
+          "set_labels":["1","2","3"],"load_kg":null,"reps":null,"add_count":null,"new_exercise_key":null,"new_date":null,
+          "reason":{"code":"time","text":"Short on time, so squats wait for next session.","evidence":["s:2026-12-09"],"principle":"consistency/minimum-effective-dose"}}]}
+        """#))
+        XCTAssertEqual(out["status"]?.stringValue, "applied", out.jsonText)
+        let squat = entry(s, "barbell_back_squat")
+        XCTAssertEqual(squat.workingSets.count, 3, "skipped, not deleted")
+        XCTAssertTrue(squat.orderedSets.allSatisfy { $0.status == .skipped && $0.skipReason == .shortOnTime })
+        XCTAssertTrue(squat.isComplete)
+
+        let p = try XCTUnwrap(try context.fetch(FetchDescriptor<CoachProposal>()).first)
+        XCTAssertTrue(ProposalActions(context: context, now: { self.now }).undo(p, change: p.changes[0].id))
+        XCTAssertTrue(squat.workingSets.allSatisfy { $0.status == .toDo })
+
+        // A started exercise keeps at least one set.
+        XCTAssertThrowsError(try CoachPlanTools(context: context, now: { self.now }, ledger: ledger, turnID: UUID())
+            .validate(args(#"{"op":"remove_sets","session":"s:2026-12-09","exercise_key":"barbell_bench_press","set_labels":["1","2","3"],"load_kg":null,"reps":null,"add_count":null,"new_exercise_key":null,"new_date":null,"reason":{"code":"time","text":"Short on time today.","evidence":["s:2026-12-09"],"principle":"x"}}"#)))
+    }
+
     // MARK: Nudges and the coach line (offline)
 
     func testNudgeAfterAClearMissOrAnEasySetOnly() throws {
