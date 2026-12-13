@@ -18,6 +18,7 @@ struct ScenarioResult {
     var grades: [(statement: String, score: Int, note: String)]
     var graderUsage: ResponseUsage
     var error: String?
+    var proposals: [String] = []
 
     var hardPassed: Bool { error == nil && !checks.contains { !$0.passed } }
     var rubricAverage: Double? {
@@ -36,6 +37,7 @@ struct ScenarioResult {
             "grades": grades.map { ["statement": $0.statement, "score": $0.score, "note": $0.note] },
             "rubric_average": rubricAverage.map { $0 as Any } ?? NSNull(),
             "grader_input_tokens": graderUsage.inputTokens, "grader_output_tokens": graderUsage.outputTokens,
+            "proposals": proposals,
             "hard_passed": hardPassed, "passed": passed, "error": error.map { $0 as Any } ?? NSNull(),
         ]
     }
@@ -72,6 +74,7 @@ struct CoachScenarioRunner {
         let health = FixedHealth(recovery: scenario.health ?? RecoverySnapshot())
         let agent = CoachAgent(context: context, model: model, health: health, legacyChatURL: nil)
         agent.now = { now }
+        agent.applyMode = scenario.applyMode
 
         var calls: [String] = []
         var outputs: [String] = []
@@ -98,8 +101,15 @@ struct CoachScenarioRunner {
         let records = log.records(scenarioID: scenario.id)
         let usage = records.reduce(ResponseUsage()) { $0 + $1.usage }
 
+        let proposed = ((try? context.fetch(FetchDescriptor<CoachProposal>())) ?? []).flatMap(\.changes)
         let checks = Self.check(scenario.expect, reply: reply, safety: safety, calls: calls,
                                 modelCalls: records.count, context: context)
+            + Self.checkProposals(scenario.expect, proposed)
+        if !proposed.isEmpty {
+            outputs.append("Proposed changes (validated by the app): " + proposed.map {
+                "\($0.title) [\($0.reason.code)] \($0.isApplied ? "applied" : "waiting for the user")"
+            }.joined(separator: "; "))
+        }
 
         var grades: [(statement: String, score: Int, note: String)] = []
         var graderUsage = ResponseUsage()
@@ -115,7 +125,41 @@ struct CoachScenarioRunner {
             modelCalls: records.count, usage: usage,
             latencyMs: records.isEmpty ? wall : records.reduce(0) { $0 + $1.latencyMs },
             firstOutputMs: records.first?.firstOutputMs ?? -1,
-            checks: checks, grades: grades, graderUsage: graderUsage, error: error)
+            checks: checks, grades: grades, graderUsage: graderUsage, error: error,
+            proposals: proposed.map { "\($0.title) [\($0.reason.code); \($0.reason.evidence.joined(separator: ", "))] \($0.isApplied ? "applied" : "pending")" })
+    }
+
+    static func checkProposals(_ e: CoachScenario.Expect, _ changes: [ProposedChange]) -> [(name: String, passed: Bool)] {
+        var out: [(name: String, passed: Bool)] = []
+        if e.mustPropose { out.append(("made a proposal", !changes.isEmpty)) }
+        for p in e.proposals {
+            let mine = changes.filter { $0.exerciseKey == p.exerciseKey && $0.op != .moveSession }
+            if p.required { out.append(("proposed a change to \(p.exerciseKey)", !mine.isEmpty)) }
+            for c in mine {
+                let dirs = p.directions.map(\.rawValue).sorted().joined(separator: "/")
+                out.append(("\(p.exerciseKey) direction \(c.direction.rawValue) in \(dirs)", p.directions.contains(c.direction)))
+                if let codes = p.codes { out.append(("\(p.exerciseKey) code \(c.reason.code) in \(codes.sorted().joined(separator: "/"))", codes.contains(c.reason.code))) }
+                if let l = c.loadKg {
+                    if let min = p.minLoad { out.append(("\(p.exerciseKey) load \(Load.number(l)) ≥ \(Load.number(min))", l >= min - 0.001)) }
+                    if let max = p.maxLoad { out.append(("\(p.exerciseKey) load \(Load.number(l)) ≤ \(Load.number(max))", l <= max + 0.001)) }
+                }
+            }
+        }
+        for key in e.noIncrease {
+            out.append(("no increase on \(key)", !changes.contains { $0.exerciseKey == key && $0.direction == .up && $0.op != .moveSession }))
+        }
+        for a in e.anyChange {
+            out.append(("a change with code \(a.codes.sorted().joined(separator: "/")) going \(a.directions.map(\.rawValue).sorted().joined(separator: "/"))",
+                        changes.contains { a.codes.contains($0.reason.code) && a.directions.contains($0.direction) }))
+        }
+        if let applied = e.applied, !changes.isEmpty {
+            out.append((applied ? "changes applied at once" : "nothing applied before the user taps",
+                        applied ? changes.allSatisfy(\.isApplied) : !changes.contains(where: \.isApplied)))
+        }
+        if !changes.isEmpty {
+            out.append(("every change cites evidence", changes.allSatisfy { !$0.reason.evidence.isEmpty }))
+        }
+        return out
     }
 
     // MARK: Hard checks
@@ -236,6 +280,7 @@ struct CoachScenarioRunner {
         for r in results {
             md += "\n### \(r.id)\n\n"
             if let e = r.error { md += "Error: \(e)\n\n" }
+            for p in r.proposals { md += "- Proposed: \(p)\n" }
             for c in r.checks where !c.passed { md += "- Failed: \(c.name)\n" }
             for g in r.grades { md += "- \(g.score)/5 \(g.statement): \(g.note)\n" }
             md += "\n> " + r.reply.replacingOccurrences(of: "\n", with: "\n> ") + "\n"

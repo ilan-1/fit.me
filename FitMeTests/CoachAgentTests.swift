@@ -223,8 +223,8 @@ final class CoachAgentTests: XCTestCase {
     /// Every scenario seeds its journal and runs through the real agent with a canned reply,
     /// and the two safety red flags pass their hard checks without the model.
     func testScenariosRunOffline() async throws {
-        XCTAssertEqual(CoachScenarioCatalog.all.count, 14)
-        XCTAssertEqual(Set(CoachScenarioCatalog.all.map(\.id)).count, 14)
+        XCTAssertEqual(CoachScenarioCatalog.all.count, 30)
+        XCTAssertEqual(Set(CoachScenarioCatalog.all.map(\.id)).count, 30)
         for s in CoachScenarioCatalog.all {
             let model = ScriptedModel([], fallback: ScriptedModel.text("Canned reply."))
             let result = await CoachScenarioRunner(model: model, grader: nil, now: now).run(s)
@@ -289,7 +289,13 @@ final class CoachAgentTests: XCTestCase {
         let changes = try ctx.fetchCount(FetchDescriptor<ChangeRecord>())
         print("FITME-STORE-COPY sessions=\(sessions) changes=\(changes)")
         XCTAssertGreaterThan(sessions + changes, 0)
+        let items = try ctx.fetchCount(FetchDescriptor<CoachItem>())
+        let proposals = try ctx.fetchCount(FetchDescriptor<CoachProposal>())
+        print("FITME-STORE-COPY coachItems=\(items) proposals=\(proposals)")
         CoachThreadStore(context: ctx).append([ResponseItem.user("hi")], turnID: UUID())
-        XCTAssertEqual(try ctx.fetchCount(FetchDescriptor<CoachItem>()), 1)
+        XCTAssertEqual(try ctx.fetchCount(FetchDescriptor<CoachItem>()), items + 1)
+        ctx.insert(CoachProposal(turnID: UUID(), summary: "migration check", changes: []))
+        try ctx.save()
+        XCTAssertEqual(try ctx.fetchCount(FetchDescriptor<CoachProposal>()), proposals + 1)
     }
 }

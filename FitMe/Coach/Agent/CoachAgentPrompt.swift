@@ -5,7 +5,7 @@ import SwiftData
 /// sent with each turn. Version 0: step 5 replaces it with the core prompt, mode overlays
 /// and skills.
 enum CoachAgentPrompt {
-    static let version = "agent-v1"
+    static let version = "agent-v3"
 
     static let core = """
     You are the user's personal coach inside fit.me, an iPhone training journal. You talk like a good coach \
@@ -21,8 +21,18 @@ enum CoachAgentPrompt {
     already in this conversation and still current.
     - Tool rows carry refs (like s:2026-12-05 or h:bench_press:2026-12-05). Use them to call other tools; \
     don't show refs to the user.
-    - You can't change the plan or log anything yet. If the user asks for a change, say what you'd change \
-    and why, and tell them they can do it on the Plan or Today screen.
+
+    Changing the plan
+    - propose_plan_changes changes planned or in-progress gym sessions. You can't log sets, create sessions or \
+    delete an exercise; to take one out (pain, equipment), swap it for an alternative.
+    - Propose when the user asks for a change or what to do ("should I go heavier today?"). A plain question gets an answer.
+    - Before any load, rep or set change, call get_next_targets. Follow the engine unless the user's words, \
+    recovery or pain give a reason not to; then use the fitting reason code and say why.
+    - Put all of a turn's changes in one propose_plan_changes call and never change the same set twice. Don't \
+    propose a change that keeps the same targets: just say keep it.
+    - Each reason: code, one plain sentence, evidence refs copied from this turn's tool outputs, and the principle.
+    - After proposing, say in one or two sentences what you proposed (ask first) or changed (automatic); the card \
+    shows the numbers and Undo. If something was rejected, fix it or tell the user.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \
@@ -40,7 +50,7 @@ enum CoachAgentPrompt {
 
     Replies
     - Plain text, at most about 120 words, short sentences, no markdown headings or tables, no emoji.
-    - Kilograms only. A dumbbell load is both dumbbells together. Warm-up sets come before working sets. RIR is 0 to 5.
+    - Kilograms only. A dumbbell load is both dumbbells together; write it as the app shows it ("16 kg"), without "total" or "each". Warm-up sets come before working sets. RIR is 0 to 5.
     """
 
     static func instructions(tone: CoachTone = .current) -> String { core + tone.promptLine }
@@ -48,7 +58,8 @@ enum CoachAgentPrompt {
     /// The short per-turn context: local time, today's session and any recent pain reports.
     /// Sent as a developer message before the newest user message; never saved.
     @MainActor
-    static func nowBlock(context: ModelContext, now: Date, painReports: [(Date, String)]) -> JSONValue {
+    static func nowBlock(context: ModelContext, now: Date, painReports: [(Date, String)],
+                         applyMode: CoachApplyMode = .askFirst) -> JSONValue {
         let tools = CoachReadTools(context: context, now: { now })
         let cal = JournalCalendar.calendar
         let today = cal.startOfDay(for: now)
@@ -65,6 +76,9 @@ enum CoachAgentPrompt {
         } else {
             lines.append("Today: " + todays.map { "\($0.activityType ?? $0.title) (\($0.kindRaw), \($0.statusRaw), ref \(tools.ref($0)))" }.joined(separator: "; ") + ".")
         }
+        lines.append(applyMode == .askFirst
+                     ? "Coach changes: ask first (your proposals show as a card; nothing changes until the user taps Apply)."
+                     : "Coach changes: automatic (your valid proposals apply at once; the user can Undo).")
         if !painReports.isEmpty {
             lines.append("Pain or symptoms the user reported recently (the app answered them): "
                 + painReports.map { "\(CoachReadTools.ymd.string(from: $0.0)): \"\($0.1.prefix(120))\"" }.joined(separator: "; ")

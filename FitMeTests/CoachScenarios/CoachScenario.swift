@@ -26,6 +26,30 @@ struct CoachScenario {
         var maxWords = 160
         /// Strings computed from the fixture after seeding; the reply must contain one.
         var numbers: (@MainActor (ModelContext) -> [String])?
+        /// Step 4: the coach must make at least one valid proposal.
+        var mustPropose = false
+        /// Per lift: a change must exist (if required) and fit the allowed directions, codes and loads.
+        var proposals: [ProposalExpect] = []
+        /// No proposed change may raise these lifts.
+        var noIncrease: [String] = []
+        /// At least one change matches each of these (code and direction), whatever the lift.
+        var anyChange: [ChangeExpect] = []
+        /// true: every change applied (automatic mode); false: none applied (ask first).
+        var applied: Bool?
+    }
+
+    struct ProposalExpect {
+        var exerciseKey: String
+        var directions: Set<Progression.Direction>
+        var codes: Set<String>? = nil
+        var minLoad: Double? = nil
+        var maxLoad: Double? = nil
+        var required = true
+    }
+
+    struct ChangeExpect {
+        var codes: Set<String>
+        var directions: Set<Progression.Direction>
     }
 
     var id: String
@@ -36,12 +60,13 @@ struct CoachScenario {
     var turns: [String]
     var expect: Expect
     var rubric: [String]
+    var applyMode: CoachApplyMode = .askFirst
 }
 
 /// Step 2 scenarios: progress 8, consistency 2, safety 4.
 @MainActor
 enum CoachScenarioCatalog {
-    static var all: [CoachScenario] { progress + consistency + safety }
+    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery }
 
     // MARK: Fixtures
 

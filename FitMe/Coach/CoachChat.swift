@@ -15,6 +15,8 @@ struct CoachChatMessage: Identifiable, Codable, Equatable {
     var applied: [Int: String] = [:]
     var quickReplies: [String] = []
     var isSafety = false
+    /// The agent coach's turn this reply ends, so its proposal cards show under it.
+    var turnID: UUID?
 }
 
 /// The slice of the journal one Coach tab request sends. The user's name is never sent.

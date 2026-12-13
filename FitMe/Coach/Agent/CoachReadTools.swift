@@ -16,6 +16,8 @@ struct CoachReadTools {
     let context: ModelContext
     var health: CoachHealthSource?
     var now: () -> Date = { .now }
+    /// Collects every tool output of the turn, so proposals can check their evidence refs.
+    var ledger: TurnLedger?
 
     private var journal: Journal { Journal(context: context, now: now) }
     private var cal: Calendar { JournalCalendar.calendar }
@@ -70,8 +72,11 @@ struct CoachReadTools {
 
     private func tool(_ name: String, _ description: String, _ parameters: JSONValue,
                       _ run: @escaping @MainActor (ToolCall) async throws -> JSONValue) -> AgentTool {
-        AgentTool(spec: ToolSpec(name: name, description: description, parameters: parameters)) { call in
-            try await run(call).jsonText
+        let ledger = ledger
+        return AgentTool(spec: ToolSpec(name: name, description: description, parameters: parameters)) { call in
+            let out = try await run(call).jsonText
+            ledger?.add(out)
+            return out
         }
     }
 
@@ -151,7 +156,7 @@ struct CoachReadTools {
         return base + "#\(i + 1)"
     }
 
-    private func session(ref: String) -> Session? {
+    func session(ref: String) -> Session? {
         let body = ref.hasPrefix("s:") ? String(ref.dropFirst(2)) : ref
         let parts = body.split(separator: "#")
         guard let first = parts.first, let d = Self.ymd.date(from: String(first)) else { return nil }

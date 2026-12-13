@@ -17,6 +17,18 @@ protocol CoachTabModel: AnyObject, Observable {
     func clear()
     @discardableResult func apply(messageID: UUID, index: Int) -> String?
     func canApply(_ s: CoachChatSuggestion) -> Bool
+    /// Proposal cards under a reply (agent coach only).
+    func proposals(for message: CoachChatMessage) -> [CoachProposal]
+    func applyProposal(_ p: CoachProposal, change: UUID?)
+    func dismissProposal(_ p: CoachProposal)
+    func undoChange(_ p: CoachProposal, change: UUID)
+}
+
+extension CoachTabModel {
+    func proposals(for message: CoachChatMessage) -> [CoachProposal] { [] }
+    func applyProposal(_ p: CoachProposal, change: UUID?) {}
+    func dismissProposal(_ p: CoachProposal) {}
+    func undoChange(_ p: CoachProposal, change: UUID) {}
 }
 
 extension CoachChat: CoachTabModel {
@@ -46,6 +58,10 @@ final class CoachAgent: CoachTabModel {
     private let health: CoachHealthSource?
     var now: () -> Date = { .now }
     var maxSteps = 8
+    /// Ask first or apply at once; nil reads the Settings switch each turn.
+    var applyMode: CoachApplyMode?
+    /// Bumped when a proposal changes, so cards redraw.
+    private(set) var proposalRevision = 0
 
     private var store: CoachThreadStore { CoachThreadStore(context: context) }
     private var lastTurn: UUID?
@@ -72,7 +88,8 @@ final class CoachAgent: CoachTabModel {
             } else if let last = out.last, last.role == .coach, !last.isSafety, !item.isSafety, previousTurn == item.turnID {
                 out[out.count - 1].text += "\n\n" + text
             } else {
-                out.append(CoachChatMessage(id: item.id, role: .coach, text: text, at: item.at, isSafety: item.isSafety))
+                out.append(CoachChatMessage(id: item.id, role: .coach, text: text, at: item.at, isSafety: item.isSafety,
+                                            turnID: item.turnID))
             }
         }
         messages = out
@@ -106,9 +123,15 @@ final class CoachAgent: CoachTabModel {
         isWaiting = true
         activity = nil
         defer { isWaiting = false; activity = nil }
-        let input = history + [CoachAgentPrompt.nowBlock(context: context, now: now(), painReports: painReports()), ResponseItem.user(text)]
-        let tools = CoachReadTools(context: context, health: health, now: now)
-        var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(), tools: tools.tools)
+        let mode = applyMode ?? .current
+        let nowBlock = CoachAgentPrompt.nowBlock(context: context, now: now(), painReports: painReports(), applyMode: mode)
+        let input = history + [nowBlock, ResponseItem.user(text)]
+        let ledger = TurnLedger()
+        ledger.add(nowBlock.jsonText)
+        var read = CoachReadTools(context: context, health: health, now: now)
+        read.ledger = ledger
+        let plan = CoachPlanTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
+        var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(), tools: read.tools + plan.tools)
         loop.maxSteps = maxSteps
 
         let streamID = UUID()
@@ -156,6 +179,31 @@ final class CoachAgent: CoachTabModel {
     func apply(messageID: UUID, index: Int) -> String? { nil }
     func canApply(_ s: CoachChatSuggestion) -> Bool { false }
 
+    // MARK: Proposals
+
+    private var actions: ProposalActions { ProposalActions(context: context, now: now) }
+
+    func proposals(for message: CoachChatMessage) -> [CoachProposal] {
+        _ = proposalRevision
+        guard message.role == .coach, let turn = message.turnID else { return [] }
+        return actions.proposals(turn: turn)
+    }
+
+    func applyProposal(_ p: CoachProposal, change: UUID?) {
+        actions.apply(p, ids: change.map { [$0] })
+        proposalRevision += 1
+    }
+
+    func dismissProposal(_ p: CoachProposal) {
+        actions.dismiss(p)
+        proposalRevision += 1
+    }
+
+    func undoChange(_ p: CoachProposal, change: UUID) {
+        actions.undo(p, change: change)
+        proposalRevision += 1
+    }
+
     /// The user's own pain or symptom messages from the last 14 days.
     func painReports() -> [(Date, String)] {
         let since = now().addingTimeInterval(-14 * 86_400)
@@ -178,6 +226,8 @@ final class CoachAgent: CoachTabModel {
         case "get_changes": "Checking recent changes"
         case "get_consistency": "Looking at your consistency"
         case "load_skill": "Reading up"
+        case "get_next_targets": "Working out your next targets"
+        case "propose_plan_changes": "Preparing changes"
         default: "Looking it up"
         }
     }

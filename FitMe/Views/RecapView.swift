@@ -152,11 +152,14 @@ struct RecapView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(describe(change)).font(Theme.Typography.body)
                         Text(meta(change)).eyebrow()
+                        if let why = change.why {
+                            WhyDetails(reason: why).padding(.top, 2)
+                        }
                     }
                     Spacer()
                     if canUndo(change) {
                         Button("Undo") {
-                            journal.undo(change)
+                            if change.reasonCode != nil { journal.undoCoachChange(change) } else { journal.undo(change) }
                             try? context.save()
                             reload()
                         }
@@ -210,7 +213,13 @@ struct RecapView: View {
         case .skipSet: return "Skipped \(target)"
         case .addSet: return "Added \(target)"
         case .deleteSet: return "Deleted a set"
-        case .reviseTargets: return "Revised targets on \(c.targetIDs.count) sets"
+        case .reviseTargets:
+            if c.reasonCode != nil, let name = c.targetIDs.lazy.compactMap({ id in self.session.allSets.first { $0.id == id }?.entry?.exerciseName }).first {
+                return "\(name): \(CoachChangeText.short(c))"
+            }
+            return "Revised targets on \(c.targetIDs.count) sets"
+        case .coachAddSets: return "\(entryName(c.targetIDs.last)): \(CoachChangeText.short(c))"
+        case .coachRemoveSets: return "\(entryName(c.targetIDs.last)): \(CoachChangeText.short(c))"
         case .endSession: return c.after["status"] == SessionStatus.endedEarly.rawValue ? "Ended early" : "Finished the workout"
         case .swapExercise: return "Swapped \(exerciseName(c.before["exercise"])) for \(exerciseName(c.after["exercise"]))"
         case .undoSwap: return "Back to \(exerciseName(c.after["exercise"]))"
@@ -230,14 +239,19 @@ struct RecapView: View {
     private func meta(_ c: ChangeRecord) -> String {
         var parts: [String] = []
         if !c.scope.label.isEmpty { parts.append(c.scope.label) }
-        if !c.reason.isEmpty && c.journalAction != .importActivity { parts.append(c.reason) }
+        if !c.reason.isEmpty && c.journalAction != .importActivity && c.reasonCode == nil { parts.append(c.reason) }
         parts.append(c.at.formatted(date: .omitted, time: .shortened))
         if c.actor == .coach { parts.append("by coach") }
         return parts.joined(separator: " · ")
     }
 
     private func canUndo(_ c: ChangeRecord) -> Bool {
-        guard let a = c.journalAction, [.editSet, .skipSet, .reviseTargets].contains(a) else { return false }
+        guard let a = c.journalAction else { return false }
+        if c.reasonCode != nil {
+            return [.reviseTargets, .coachAddSets, .coachRemoveSets, .swapExercise, .moveSession].contains(a)
+                && !changes.contains { $0.reverts == c.id }
+        }
+        guard [.editSet, .skipSet, .reviseTargets].contains(a) else { return false }
         return !changes.contains { $0.reverts == c.id }
     }
 }

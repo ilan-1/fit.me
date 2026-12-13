@@ -234,6 +234,9 @@ struct CoachChatBubble: View {
                     .font(message.isSafety ? Theme.Typography.bodyStrong : Theme.Typography.body)
                     .foregroundStyle(Theme.Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                ForEach(chat.proposals(for: message), id: \.id) { p in
+                    ProposalCard(proposal: p, chat: chat)
+                }
                 ForEach(Array(message.suggestions.enumerated()), id: \.offset) { i, s in
                     if let done = message.applied[i] {
                         Label(done, systemImage: "checkmark").font(Theme.Typography.caption)

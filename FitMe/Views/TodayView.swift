@@ -117,7 +117,8 @@ struct TodayView: View {
     }
 
     private func exercises(_ session: Session) -> some View {
-        SessionOutline(session: session, suggestions: suggestions(for: session)).card()
+        SessionOutline(session: session, suggestions: suggestions(for: session),
+                       coachChanges: SessionOutline.coachChanges(session, context: context)).card()
     }
 
     /// The progression engine's next targets for today's lifts, before the workout is done.
@@ -280,6 +281,20 @@ struct SessionOutline: View {
     let session: Session
     /// Suggested next targets by entry id (Today shows them; other screens pass none).
     var suggestions: [UUID: Progression.Suggestion] = [:]
+    /// The latest standing coach change per entry, with its Why.
+    var coachChanges: [UUID: ChangeRecord] = [:]
+
+    @MainActor
+    static func coachChanges(_ session: Session, context: ModelContext) -> [UUID: ChangeRecord] {
+        var out: [UUID: ChangeRecord] = [:]
+        for c in Journal(context: context).coachChanges(for: session) {
+            let ids = Set(c.targetIDs)
+            for e in session.orderedEntries where ids.contains(e.id) || e.orderedSets.contains(where: { ids.contains($0.id) }) {
+                out[e.id] = c
+            }
+        }
+        return out
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -295,6 +310,9 @@ struct SessionOutline: View {
                                     .font(block == .main ? Theme.Typography.bodyStrong : Theme.Typography.body)
                                 Spacer()
                                 Text(SessionText.entryLine(entry)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                            }
+                            if let c = coachChanges[entry.id] {
+                                CoachChangeLine(change: c)
                             }
                             if let s = suggestions[entry.id] {
                                 SuggestedLine(suggestion: s, matchesPlan: SuggestedLine.matches(s, entry),

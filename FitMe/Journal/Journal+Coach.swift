@@ -6,8 +6,9 @@ import SwiftData
 @MainActor
 extension Journal {
     /// Swap today's exercise. "Today and future" also changes upcoming planned sessions.
+    @discardableResult
     func swap(_ entry: ExerciseEntry, to exercise: Exercise, loadKg: Double?, reps: Int?, scope: SwapScope,
-              reason: String, coachRequestID: UUID?) {
+              reason: String, coachRequestID: UUID?, why: CoachReason? = nil, proposalID: UUID? = nil) -> ChangeRecord {
         let old = entry.performedExercise
         let open = entry.workingSets.filter { $0.status == .toDo }
         var before: [String: String] = ["exercise": old?.key ?? "", "swapScope": entry.swapScopeRaw]
@@ -45,9 +46,9 @@ extension Journal {
             targets += future.map(\.id)
             after["futureEntries"] = String(future.count)
         }
-        record(.swapExercise, actor: .coach, targets: targets, session: entry.session,
-               before: before, after: after, scope: scope == .todayAndFuture ? .todayAndFuture : .today,
-               reason: reason, coachRequestID: coachRequestID)
+        return insertRecord(.swapExercise, actor: .coach, targets: targets, session: entry.session,
+                            before: before, after: after, scope: scope == .todayAndFuture ? .todayAndFuture : .today,
+                            reason: reason, coachRequestID: coachRequestID, why: why, proposalID: proposalID)
     }
 
     /// Back to the planned exercise for today, with the plan's targets on sets still to do.
