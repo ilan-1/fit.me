@@ -298,6 +298,9 @@ struct CoachReadTools {
 
     // MARK: get_exercise_history
 
+    /// Newest sessions get_exercise_history lists set by set (calibrated in step 5).
+    static let fullHistoryRows = 8
+
     func exerciseHistory(_ args: JSONValue) throws -> JSONValue {
         let ex = try exercise(args["exercise_key"])
         let weeks = min(52, max(1, args["weeks"]?.intValue ?? 8))
@@ -317,6 +320,17 @@ struct CoachReadTools {
                 w.status == .done && (w.actualReps ?? 0) >= w.targetReps && (w.actualLoadKg ?? w.targetLoadKg) >= w.targetLoadKg - 0.01
             }
             let rirs = working.compactMap(\.repsInReserve)
+            if rows.count >= Self.fullHistoryRows {
+                // Older sessions: one compact row, so a year of history stays a few thousand tokens.
+                rows.append([
+                    "ref": .string("h:\(ex.key):\(Self.ymd.string(from: s.date))"),
+                    "date": day(s.date),
+                    "top_set": top.map { JSONValue.string(Load.set($0.loadKg, $0.reps)) } ?? .null,
+                    "e1rm_kg": num(top.flatMap { Metrics.epley(loadKg: $0.loadKg, reps: $0.reps) }),
+                    "target_hit": .bool(hit),
+                ])
+                continue
+            }
             rows.append([
                 "ref": .string("h:\(ex.key):\(Self.ymd.string(from: s.date))"),
                 "date": day(s.date),
@@ -330,6 +344,9 @@ struct CoachReadTools {
         }
         return ["exercise": .string(ex.name), "exercise_key": .string(ex.key), "weeks": int(weeks),
                 "per_side": .bool(ex.isPerSide), "sessions": .array(rows),
+                "condensed": rows.count > Self.fullHistoryRows
+                    ? .string("Only the newest \(Self.fullHistoryRows) sessions list every set; older rows show the top set. Use get_session for one in full.")
+                    : .null,
                 "note": rows.isEmpty ? .string("No finished sessions of this exercise in that time.") : .null]
     }
 

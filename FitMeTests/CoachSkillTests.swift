@@ -139,6 +139,12 @@ final class CoachSkillTests: XCTestCase {
                 XCTAssertLessThan(n, 12_000, "\(name) at \(weeks) weeks: \(n) chars")
             }
         }
+        let yearTool = try XCTUnwrap(tools.tools.first { $0.spec.name == "get_exercise_history" })
+        let year = try XCTUnwrap(JSONValue.parse(try await yearTool.run(ToolCall(callID: "c", name: "get_exercise_history",
+            arguments: #"{"exercise_key":"barbell_bench_press","weeks":52}"#)))["sessions"]?.arrayValue)
+        XCTAssertNotNil(year.first?["sets"], "newest sessions list their sets")
+        XCTAssertNil(year.last?["sets"], "older sessions are condensed")
+        XCTAssertNotNil(year.last?["top_set"])
         let calendar = try await size("get_calendar", #"{"from":"\#(from62)","to":"\#(to)"}"#)
         let profile = try await size("get_profile", "{}")
         let changes = try await size("get_changes", #"{"from":"\#(from62)","to":"\#(to)","limit":50}"#)
