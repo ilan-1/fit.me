@@ -39,9 +39,7 @@ struct CoachWorkoutTools {
     var tools: [AgentTool] {
         [
             AgentTool(spec: ToolSpec(name: "log_sets", description: Self.logDescription, parameters: Self.logSchema)) { call in
-                let out = try logSets(call.args)
-                ledger.add(out.jsonText)
-                return out.jsonText
+                try logSets(call.args).jsonText
             },
             AgentTool(spec: ToolSpec(name: "workout_control", description: Self.controlDescription, parameters: Self.controlSchema)) { call in
                 try control(call.args).jsonText
@@ -101,7 +99,10 @@ struct CoachWorkoutTools {
         out["note"] = .string(saved.isEmpty
                               ? "Nothing was saved. Fix the rejected sets or ask the user."
                               : "Saved; the user sees each with Undo. Mention the save in a few words.")
-        return .object(out)
+        let result = JSONValue.object(out)
+        // The workout ref and saved sets are evidence for this turn's proposal.
+        ledger.add(result.jsonText)
+        return result
     }
 
     private func logOne(_ item: JSONValue, in session: Session) throws -> JSONValue {
