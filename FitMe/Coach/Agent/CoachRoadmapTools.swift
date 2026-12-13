@@ -210,7 +210,7 @@ struct CoachRoadmapTools {
 
         guard !valid.isEmpty else {
             return ["status": "nothing_valid", "rejected": .array(rejected),
-                    "note": "Nothing was valid. Fix the rejected items or explain to the user."]
+                    "note": "Nothing was saved. Call propose_roadmap again now with the rejected items fixed (use the limits given), unless the user must decide something first."]
         }
         let summary = args["summary"]?.stringValue ?? "Goal roadmap"
         let proposal = CoachProposal(createdAt: now(), turnID: turnID, summary: summary, changes: valid,
@@ -224,7 +224,7 @@ struct CoachRoadmapTools {
             "status": .string(applyMode == .automatically ? "applied" : "shown_to_user_waiting_for_apply"),
             "accepted": .array(proposal.changes.map { .string($0.title) }),
             "rejected": .array(rejected),
-            "note": .string(applyMode == .automatically
+            "note": .string(!rejected.isEmpty ? "Some items were rejected. Call propose_roadmap again with only those, fixed within the limits given." : applyMode == .automatically
                             ? "Applied. Say briefly what changed; they can Undo on the card."
                             : "Shown as a card. Say briefly what you propose; they tap Apply."),
         ]

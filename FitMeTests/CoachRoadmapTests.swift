@@ -136,6 +136,7 @@ final class CoachRoadmapTests: XCTestCase {
             let result = try t.propose(args(points, ref: ref))
             let rejected = (result["rejected"]?.arrayValue ?? []).compactMap { $0["why"]?.stringValue }.joined()
             XCTAssertTrue(rejected.contains(why), "\(points): \(rejected)")
+            if why == "faster than believable" { XCTAssertTrue(rejected.contains("Use at most 93 kg for week 4"), rejected) }
         }
         // Past the goal: a goal only a little above today's best.
         let schema = Schema(JournalSchema.models)

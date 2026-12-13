@@ -177,7 +177,8 @@ struct GoalRoadmap {
         let perWeek = change / max(1, weeksLeft)
         let allowed = (m.key == "e1rm_kg" || m.key == "body_mass_kg") ? limit * current : limit
         if perWeek > allowed + 0.001 {
-            return "Week \(week): \(Self.format(change, m)) in \(Int(weeksLeft)) weeks is faster than believable (at most about \(Self.format(allowed * weeksLeft, m)))."
+            let most = snap(current + m.direction * allowed * weeksLeft - m.direction * m.step / 2, m)
+            return "Week \(week): \(Self.format(change, m)) in \(Int(weeksLeft)) weeks is faster than believable. Use at most \(Self.format(most, m)) for week \(week)."
         }
         if let final, (target - final) * m.direction > m.step {
             return "Week \(week) (\(Self.format(target, m))) goes past the goal itself (\(Self.format(final, m)))."
