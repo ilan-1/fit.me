@@ -389,6 +389,10 @@ struct CoachWeekTools {
                 }
                 let sessionReason = try plan.validateReason(item["reason"])
                 var part = try Self.sessionPart(item, date: date)
+                // At most 3 warm-up sets: keep the heaviest three rather than reject the session.
+                for i in part.exercises.indices where part.exercises[i].warmUp.count > 3 {
+                    part.exercises[i].warmUp = Array(part.exercises[i].warmUp.sorted { $0.loadKg < $1.loadKg }.suffix(3))
+                }
                 if part.preWorkout.isEmpty { part.preWorkout = defaults.pre }
                 if part.postWorkout.isEmpty { part.postWorkout = defaults.post }
                 var errors = validator.validateSession(&part, sessionLengthMin: schedule?.sessionLengthMin ?? 60, available: available,
@@ -461,9 +465,18 @@ struct CoachWeekTools {
             return ["status": "nothing_valid", "rejected": .array(rejected),
                     "note": "Nothing was saved. Call propose_week again now with the rejected sessions fixed."]
         }
-        let proposal = CoachProposal(createdAt: now(), turnID: turnID, summary: args["summary"]?.stringValue ?? "Next week",
+        // A retry in the same turn joins the week's card instead of making a second one.
+        let earlier = ProposalActions(context: context, now: now).proposals(turn: turnID)
+            .last { p in p.changes.contains { $0.op == .planSession } && p.status != .dismissed }
+        let proposal: CoachProposal
+        if let earlier, applyMode == .askFirst, earlier.changes.contains(where: \.isPending) {
+            earlier.changes = (earlier.changes + valid).sorted { ($0.weekSession?.session.date ?? "") < ($1.weekSession?.session.date ?? "") }
+            proposal = earlier
+        } else {
+            proposal = CoachProposal(createdAt: now(), turnID: turnID, summary: args["summary"]?.stringValue ?? "Next week",
                                      changes: valid, autoApplied: applyMode == .automatically)
-        context.insert(proposal)
+            context.insert(proposal)
+        }
         if applyMode == .automatically { ProposalActions(context: context, now: now).apply(proposal, ids: nil) }
         try? context.save()
         onProposal(proposal)
@@ -471,6 +484,7 @@ struct CoachWeekTools {
             "proposal_id": .string(String(proposal.id.uuidString.prefix(8)).lowercased()),
             "status": .string(applyMode == .automatically ? "applied" : "shown_to_user_waiting_for_apply"),
             "accepted": .array(valid.map { .string($0.title) }),
+            "card_sessions": .number(Double(proposal.changes.filter { $0.op == .planSession }.count)),
             "rejected": .array(rejected),
             "note": .string(!rejected.isEmpty ? "Some sessions were rejected. Call propose_week again with only those, fixed."
                             : applyMode == .automatically ? "Applied. Say briefly what the week looks like; they can Undo on the card."

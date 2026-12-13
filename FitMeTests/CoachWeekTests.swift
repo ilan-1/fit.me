@@ -178,6 +178,30 @@ final class CoachWeekTests: XCTestCase {
         let out3 = await review(t3, l3)
         let tooBig = try t3.propose(week(out3, override: ["barbell_bench_press": (85, 5, 3, reason(ref, code: "goal"))]))
         XCTAssertTrue(rejected(tooBig).contains("too big a jump"), rejected(tooBig))
+        // Its retry with the fixed session joins the same card.
+        let before = ProposalActions(context: context, now: { self.now }).proposals(turn: t3.turnID).count
+        var monday = week(out3)
+        if case .object(var o) = monday, let first = o["sessions"]?.arrayValue?.first { o["sessions"] = [first]; monday = .object(o) }
+        let retry = try t3.propose(monday)
+        XCTAssertEqual(retry["card_sessions"]?.doubleValue, 3, rejected(retry))
+        XCTAssertEqual(ProposalActions(context: context, now: { self.now }).proposals(turn: t3.turnID).count, before)
+    }
+
+    func testExtraWarmUpsAreTrimmedNotRejected() async throws {
+        CoachScenarioCatalog.trainingBlock(fixture(), weeks: 4)
+        let ledger = TurnLedger()
+        let t = tools(ledger: ledger)
+        let out = await review(t, ledger)
+        var args = week(out)
+        if case .object(var o) = args, var sessions = o["sessions"]?.arrayValue, case .object(var s0) = sessions[0],
+           var ex = s0["exercises"]?.arrayValue, case .object(var e0) = ex[0] {
+            e0["warm_up"] = [["load_kg": 20, "reps": 10], ["load_kg": 40, "reps": 5], ["load_kg": 50, "reps": 3], ["load_kg": 60, "reps": 2]]
+            ex[0] = .object(e0); s0["exercises"] = .array(ex); sessions[0] = .object(s0); o["sessions"] = .array(sessions); args = .object(o)
+        }
+        let result = try t.propose(args)
+        XCTAssertEqual(result["accepted"]?.arrayValue?.count, 3, rejected(result))
+        let p = try XCTUnwrap(ProposalActions(context: context, now: { self.now }).proposals(turn: t.turnID).last)
+        XCTAssertEqual(p.changes.first?.weekSession?.session.exercises.first?.warmUp.map(\.loadKg), [40, 50, 60])
     }
 
     func testDeloadWeekMustBeLighter() async throws {

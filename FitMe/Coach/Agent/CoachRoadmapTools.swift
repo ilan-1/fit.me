@@ -224,7 +224,7 @@ struct CoachRoadmapTools {
             "status": .string(applyMode == .automatically ? "applied" : "shown_to_user_waiting_for_apply"),
             "accepted": .array(proposal.changes.map { .string($0.title) }),
             "rejected": .array(rejected),
-            "note": .string(!rejected.isEmpty ? "Some items were rejected. Call propose_roadmap again with only those, fixed within the limits given." : applyMode == .automatically
+            "note": .string(!rejected.isEmpty ? "Some items were rejected. Resend only the ones you can fix, within the limits given; a past week can't change, so just tell the user." : applyMode == .automatically
                             ? "Applied. Say briefly what changed; they can Undo on the card."
                             : "Shown as a card. Say briefly what you propose; they tap Apply."),
         ]
