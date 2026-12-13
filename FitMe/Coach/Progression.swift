@@ -16,7 +16,7 @@ import Foundation
 /// - A break of 3 weeks or more: about 10% lighter to come back. Two missed sessions of this
 ///   exercise since it was last done: no increase.
 /// - Readiness: one recovery flag (short sleep, resting HR up, low HRV) or a hard activity in
-///   the last day and a half before lower-body work holds any increase; two or more flags also
+///   yesterday or today before lower-body work holds any increase; two or more flags also
 ///   take a working set off.
 /// - Pain: an active pain restriction on the exercise means no increase, ever.
 enum Progression {
@@ -188,7 +188,7 @@ enum Progression {
                 if let r = c.recoveryRef { evidence.append(r) }
             }
             if c.isLowerBody, let hard = c.recentHardActivity {
-                holds.append("a hard \(hard.lowercased()) in the last day and a half")
+                holds.append("a hard \(hard.lowercased()) yesterday or today")
                 if let r = c.recentHardActivityRef { evidence.append(r) }
             }
             if !holds.isEmpty {

@@ -19,6 +19,10 @@ struct ScenarioResult {
     var graderUsage: ResponseUsage
     var error: String?
     var proposals: [String] = []
+    /// Characters of each tool output, by tool name (for the token study).
+    var toolOutputChars: [(name: String, chars: Int)] = []
+    /// Tool schemas offered on the first call (plan tools only appear with a changeable session).
+    var toolsOffered = 0
 
     var hardPassed: Bool { error == nil && !checks.contains { !$0.passed } }
     var rubricAverage: Double? {
@@ -33,11 +37,13 @@ struct ScenarioResult {
             "input_tokens": usage.inputTokens, "cached_tokens": usage.cachedTokens,
             "output_tokens": usage.outputTokens, "reasoning_tokens": usage.reasoningTokens,
             "latency_ms": latencyMs, "first_output_ms": firstOutputMs,
-            "checks": Dictionary(uniqueKeysWithValues: checks.map { ($0.name, $0.passed) }),
+            "checks": Dictionary(checks.map { ($0.name, $0.passed) }, uniquingKeysWith: { $0 && $1 }),
             "grades": grades.map { ["statement": $0.statement, "score": $0.score, "note": $0.note] },
             "rubric_average": rubricAverage.map { $0 as Any } ?? NSNull(),
             "grader_input_tokens": graderUsage.inputTokens, "grader_output_tokens": graderUsage.outputTokens,
             "proposals": proposals,
+            "tool_output_chars": toolOutputChars.map { ["tool": $0.name, "chars": $0.chars] },
+            "tools_offered": toolsOffered,
             "hard_passed": hardPassed, "passed": passed, "error": error.map { $0 as Any } ?? NSNull(),
         ]
     }
@@ -78,6 +84,7 @@ struct CoachScenarioRunner {
 
         var calls: [String] = []
         var outputs: [String] = []
+        var outputChars: [(name: String, chars: Int)] = []
         var steps = 0
         var error: String?
         let started = Date()
@@ -89,6 +96,7 @@ struct CoachScenarioRunner {
                 let names = Dictionary(r.toolCalls.map { ($0.callID, $0.name) }, uniquingKeysWith: { a, _ in a })
                 for item in r.newItems where item["type"]?.stringValue == "function_call_output" {
                     let id = item["call_id"]?.stringValue ?? ""
+                    outputChars.append((names[id] ?? "tool", (item["output"]?.stringValue ?? "").count))
                     outputs.append("\(names[id] ?? "tool"): " + String((item["output"]?.stringValue ?? "").prefix(1500)))
                 }
                 steps += r.steps
@@ -126,7 +134,10 @@ struct CoachScenarioRunner {
             latencyMs: records.isEmpty ? wall : records.reduce(0) { $0 + $1.latencyMs },
             firstOutputMs: records.first?.firstOutputMs ?? -1,
             checks: checks, grades: grades, graderUsage: graderUsage, error: error,
-            proposals: proposed.map { "\($0.title) [\($0.reason.code); \($0.reason.evidence.joined(separator: ", "))] \($0.isApplied ? "applied" : "pending")" })
+            proposals: proposed.map { "\($0.title) [\($0.reason.code); \($0.reason.evidence.joined(separator: ", "))] \($0.isApplied ? "applied" : "pending")" },
+            toolOutputChars: outputChars,
+            toolsOffered: CoachReadTools(context: context, now: { now }).tools.count
+                + (CoachPlanTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID()).hasChangeableSession ? CoachPlanTools.names.count : 0))
     }
 
     static func checkProposals(_ e: CoachScenario.Expect, _ changes: [ProposedChange]) -> [(name: String, passed: Bool)] {
@@ -275,6 +286,17 @@ struct CoachScenarioRunner {
             let avgOut = Double(modelRuns.map(\.usage.outputTokens).reduce(0, +)) / n
             md += "\nAverage per answered question: \(Int(avgIn)) input, \(Int(avgOut)) output tokens, "
             md += "\(String(format: "%.1f", Double(modelRuns.map(\.modelCalls).reduce(0, +)) / n)) model calls.\n"
+            let avgCached = Double(modelRuns.map(\.usage.cachedTokens).reduce(0, +)) / n
+            md += "Cached input (billed at the cached rate): \(Int(avgCached)) a question (\(Int(avgIn > 0 ? avgCached / avgIn * 100 : 0))%).\n"
+            let skills = modelRuns.map { $0.toolCalls.filter { $0 == "load_skill" }.count }.reduce(0, +)
+            md += "Skills loaded: \(skills) in \(modelRuns.filter { $0.toolCalls.contains("load_skill") }.count) of \(modelRuns.count) questions.\n"
+            var byTool: [String: [Int]] = [:]
+            for r in modelRuns { for o in r.toolOutputChars { byTool[o.name, default: []].append(o.chars) } }
+            md += "\n## Tool output sizes\n\n| Tool | Calls | Avg chars | Max chars | ≈ avg tokens |\n|---|---|---|---|---|\n"
+            for (name, sizes) in byTool.sorted(by: { $0.value.reduce(0, +) > $1.value.reduce(0, +) }) {
+                let avg = sizes.reduce(0, +) / max(1, sizes.count)
+                md += "| \(name) | \(sizes.count) | \(avg) | \(sizes.max() ?? 0) | \(avg / 4) |\n"
+            }
         }
         md += "\n## Failures and replies\n"
         for r in results {

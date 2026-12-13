@@ -95,10 +95,12 @@ struct CoachThreadStore {
     let context: ModelContext
 
     /// Turns sent whole; older ones are left out until the summary arrives (step 7).
-    static let replayTurns = 30
+    nonisolated static let replayTurns = 30
     /// Tool outputs older than this many turns are shortened to save tokens.
-    static let fullToolOutputTurns = 3
-    static let omittedOutput = #"{"omitted":"older tool output, call the tool again if you need it"}"#
+    nonisolated static let fullToolOutputTurns = 3
+    nonisolated static let omittedOutput = #"{"omitted":"older tool output, call the tool again if you need it"}"#
+    /// Skills are long and never change: earlier turns' copies are always left out.
+    nonisolated static let omittedSkill = #"{"omitted":"skill text from an earlier turn, load it again if you need it"}"#
 
     /// The thread, created on first use.
     func thread() -> CoachThread {
@@ -152,12 +154,19 @@ struct CoachThreadStore {
         let kept = Array(turnOrder.suffix(maxTurns))
         let full = Set(kept.suffix(fullOutputs))
         let keptSet = Set(kept)
+        let skillCalls = Set(items.filter { $0.kind == .functionCall && $0.payload["name"]?.stringValue == "load_skill" }
+            .compactMap { $0.payload["call_id"]?.stringValue })
         return items.compactMap { item -> JSONValue? in
             guard keptSet.contains(item.turnID), item.kind != .reasoning, item.kind != .summary else { return nil }
-            if item.kind == .functionOutput, !full.contains(item.turnID),
-               case .object(var o) = item.payload {
-                o["output"] = .string(omittedOutput)
-                return .object(o)
+            if item.kind == .functionOutput, case .object(var o) = item.payload {
+                if skillCalls.contains(o["call_id"]?.stringValue ?? "") {
+                    o["output"] = .string(omittedSkill)
+                    return .object(o)
+                }
+                if !full.contains(item.turnID) {
+                    o["output"] = .string(omittedOutput)
+                    return .object(o)
+                }
             }
             return item.payload
         }

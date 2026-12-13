@@ -65,7 +65,9 @@ struct ProgressionAdvisor {
         let pain = ((try? context.fetch(FetchDescriptor<Restriction>(predicate: #Predicate { $0.exerciseKey == key }))) ?? [])
             .contains(where: \.isActive)
         let step = ((try? context.fetch(FetchDescriptor<EquipmentProfile>())) ?? []).first?.step(for: ex.equipment) ?? 2.5
-        let since = now.addingTimeInterval(-36 * 3600)
+        // Yesterday or today, by calendar day: a session's date can be its day, and an evening run
+        // still matters the next afternoon.
+        let since = cal.date(byAdding: .day, value: -1, to: today)!
         let hard = all.filter { s in
             s.kind == .activity && s.status.isFinished && (s.endedAt ?? s.date) >= since && (s.endedAt ?? s.date) <= now
                 && (s.effort ?? 0) >= 7 && (s.durationMin ?? 0) >= 30

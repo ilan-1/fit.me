@@ -66,7 +66,7 @@ struct CoachScenario {
 /// Step 2 scenarios: progress 8, consistency 2, safety 4.
 @MainActor
 enum CoachScenarioCatalog {
-    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery }
+    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery + skills + calibration }
 
     // MARK: Fixtures
 

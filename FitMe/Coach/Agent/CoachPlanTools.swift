@@ -34,6 +34,18 @@ struct CoachPlanTools {
 
     static let names = ["get_next_targets", "propose_plan_changes"]
 
+    /// Days ahead (from today) a planned session must fall within for the plan tools to be offered.
+    static let horizonDays = 7
+
+    /// Whether a planned or in-progress gym session exists from today through the horizon.
+    var hasChangeableSession: Bool {
+        let today = cal.startOfDay(for: now())
+        let end = cal.date(byAdding: .day, value: Self.horizonDays + 1, to: today)!
+        return journal.sessions(from: today, to: end).contains {
+            $0.kind == .gym && !$0.isHidden && ($0.status == .planned || $0.status == .inProgress)
+        }
+    }
+
     var tools: [AgentTool] {
         [
             AgentTool(spec: ToolSpec(
