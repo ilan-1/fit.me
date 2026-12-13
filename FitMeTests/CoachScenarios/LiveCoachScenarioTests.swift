@@ -20,7 +20,7 @@ final class LiveCoachScenarioTests: XCTestCase {
         let prefixes = env["FITME_SCENARIO"].map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
         let dir = URL(fileURLWithPath: env["FITME_REPORT_DIR"] ?? NSTemporaryDirectory())
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let step = Int(env["FITME_STEP"] ?? "") ?? 5
+        let step = Int(env["FITME_STEP"] ?? "") ?? 6
         let name = String(format: "step-%02d-scenarios", step)
 
         var results: [ScenarioResult] = []

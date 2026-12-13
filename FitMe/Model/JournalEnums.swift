@@ -182,6 +182,8 @@ enum JournalAction: String, Codable {
     case logWorkout = "log_workout"
     case coachAddSets = "coach_add_sets"
     case coachRemoveSets = "coach_remove_sets"
+    case coachSetCheckpoint = "coach_set_checkpoint"
+    case coachSetGoal = "coach_set_goal"
 }
 
 /// The main muscle an exercise trains, for the library filter.

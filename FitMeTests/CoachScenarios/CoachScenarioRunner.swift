@@ -163,6 +163,17 @@ struct CoachScenarioRunner {
             out.append(("a change with code \(a.codes.sorted().joined(separator: "/")) going \(a.directions.map(\.rawValue).sorted().joined(separator: "/"))",
                         changes.contains { a.codes.contains($0.reason.code) && a.directions.contains($0.direction) }))
         }
+        let checkpoints = changes.filter { $0.op == .setCheckpoint }.sorted { ($0.week ?? 0) < ($1.week ?? 0) }
+        if e.roadmapCheckpoints > 0 {
+            out.append(("proposed \(e.roadmapCheckpoints)+ roadmap checkpoints", checkpoints.count >= e.roadmapCheckpoints))
+        }
+        if let dir = e.roadmapDirection, !checkpoints.isEmpty {
+            let targets = checkpoints.compactMap(\.target)
+            let ordered = zip(targets, targets.dropFirst()).allSatisfy { ($1 - $0) * dir >= -0.001 }
+            let fromNow = checkpoints.allSatisfy { (($0.target ?? 0) - ($0.fromValue ?? 0)) * dir >= -0.001 }
+            out.append(("roadmap goes \(dir > 0 ? "up" : "down") week by week", ordered && fromNow))
+        }
+        if e.proposesGoal { out.append(("proposed a new goal", changes.contains { $0.op == .setGoal })) }
         if let applied = e.applied, !changes.isEmpty {
             out.append((applied ? "changes applied at once" : "nothing applied before the user taps",
                         applied ? changes.allSatisfy(\.isApplied) : !changes.contains(where: \.isApplied)))

@@ -3,6 +3,9 @@ import Foundation
 /// A tool the app runs on the phone when the model calls it.
 struct AgentTool {
     var spec: ToolSpec
+    /// Offered to the model only after a tool of this name was called in the same turn
+    /// (a write tool that needs its read first), so other turns don't pay for its schema.
+    var unlockedBy: String? = nil
     /// Returns the output text the model reads (usually JSON). Thrown errors go back to the
     /// model as `{"error": "..."}` so it can recover.
     var run: @MainActor (ToolCall) async throws -> String
@@ -62,11 +65,12 @@ struct ToolLoop {
         var newItems: [JSONValue] = []
         var calls: [ToolCall] = []
         var usage = ResponseUsage()
-        let specs = tools.map(\.spec)
         var step = 0
         while step < max(1, maxSteps) {
             step += 1
             try Task.checkCancellation()
+            let called = Set(calls.map(\.name))
+            let specs = tools.filter { $0.unlockedBy == nil || called.contains($0.unlockedBy!) }.map(\.spec)
             let last = step == max(1, maxSteps)
             let choice: ToolChoice = (last || specs.isEmpty) ? .none : .auto
             var turn: ResponseTurn?

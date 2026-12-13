@@ -133,7 +133,8 @@ final class CoachAgent: CoachTabModel {
         read.ledger = ledger
         let plan = CoachPlanTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
         // Plan tools only when there is something they can change, so other turns don't pay for their schemas.
-        let tools = read.tools + (plan.hasChangeableSession ? plan.tools : [])
+        let roadmap = CoachRoadmapTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
+        let tools = read.tools + roadmap.tools + (plan.hasChangeableSession ? plan.tools : [])
         var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(), tools: tools)
         loop.maxSteps = maxSteps
 
@@ -231,6 +232,8 @@ final class CoachAgent: CoachTabModel {
         case "load_skill": "Reading up"
         case "get_next_targets": "Working out your next targets"
         case "propose_plan_changes": "Preparing changes"
+        case "get_goal_roadmap": "Checking your goal roadmap"
+        case "propose_roadmap": "Drafting your roadmap"
         default: "Looking it up"
         }
     }

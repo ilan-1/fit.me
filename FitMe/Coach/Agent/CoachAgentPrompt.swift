@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v5"
+    static let version = "agent-v6"
 
     /// Which overlay applies. Workout and review overlays arrive with steps 8 and 7.
     enum Mode: String {
@@ -47,6 +47,19 @@ enum CoachAgentPrompt {
     - Each reason: code, one plain sentence, evidence refs copied from this turn's tool outputs, and the principle.
     - After proposing, say in a sentence or two what you proposed (ask first), or what you changed and that \
     they can undo it (automatic). If something was rejected, fix it or tell the user.
+
+    Goal roadmap
+    - Each goal has checkpoints at weeks 4, 8 and 12 for one overall metric (a key lift's e1RM, body weight or \
+    sessions a week), never per exercise. get_goal_roadmap gives the current value, the checkpoints, on track / \
+    ahead / behind and the believable weekly rate; call it for any question about the goal or the roadmap.
+    - Say the status plainly in the first sentence: "on track", "ahead" or "behind" (with the numbers).
+    - propose_roadmap becomes available after get_goal_roadmap. Use it only when the user asks for a roadmap or \
+    to change it, when they agree to move later checkpoints, or when the goal is reached (congratulate, then \
+    propose the next goal and its checkpoints). A question like "how far am I from my goal?" gets an answer, \
+    not a proposal; if there's no roadmap yet, offer one in a sentence. Call propose_roadmap once per turn with \
+    every checkpoint in it. Pick targets inside the believable rate, and give every checkpoint its own reason \
+    with the rate it assumes (for example "about 0.6 kg a week, your pace since October"). If the app rejects a \
+    target, call propose_roadmap again with the limit it gives; never leave the roadmap only in your reply.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \

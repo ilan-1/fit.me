@@ -324,6 +324,7 @@ struct SettingsView: View {
         for record in (try? context.fetch(FetchDescriptor<OnboardingRecord>())) ?? [] { context.delete(record) }
         CoachThreadStore(context: context).clear()
         for p in (try? context.fetch(FetchDescriptor<CoachProposal>())) ?? [] { context.delete(p) }
+        for c in (try? context.fetch(FetchDescriptor<GoalCheckpoint>())) ?? [] { context.delete(c) }
         try? context.save()
         exploringSample = false
         dismiss()

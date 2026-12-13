@@ -65,6 +65,11 @@ struct ProposedChange: Codable, Equatable, Identifiable {
         case removeSets = "remove_sets"
         case swapExercise = "swap_exercise"
         case moveSession = "move_session"
+        /// Roadmap ops (step 6): `sessionID` holds the goal's id for these.
+        case setCheckpoint = "set_checkpoint"
+        case setGoal = "set_goal"
+
+        static var planOps: [Op] { [.setTargets, .addSets, .removeSets, .swapExercise, .moveSession] }
     }
 
     var id = UUID()
@@ -80,6 +85,15 @@ struct ProposedChange: Codable, Equatable, Identifiable {
     var addCount: Int?
     var newExerciseKey: String?
     var newDate: Date?
+    /// set_checkpoint: which week, which metric, the target and the roadmap's start.
+    var week: Int?
+    var metric: String?
+    var target: Double?
+    var fromValue: Double?
+    var roadmapStart: Date?
+    /// set_goal: the new goal, and whether the current one was reached (else it is replaced).
+    var newGoal: NewGoalSpec?
+    var reachedCurrent: Bool?
     /// What it was and what it becomes, for the card ("3 × 60 kg × 5" → "3 × 62.5 kg × 5").
     var from: String
     var to: String
@@ -97,6 +111,21 @@ struct ProposedChange: Codable, Equatable, Identifiable {
 
     /// "Barbell bench press: 3 × 60 kg × 5 → 3 × 62.5 kg × 5". Moves name the session.
     var title: String { "\(exerciseName ?? "Session"): \(from) → \(to)" }
+}
+
+/// A goal the coach proposes, as the card stores it until the user applies it.
+struct NewGoalSpec: Codable, Equatable {
+    var id: UUID
+    var statement: String
+    var kind: String
+    var exerciseKey: String?
+    var targetLoadKg: Double?
+    var targetReps: Int?
+    var bodyMetric: String?
+    var targetChange: Double?
+    var targetWeeks: Int?
+    var reviewWeeks: Int
+    var replacesGoalID: UUID?
 }
 
 enum ProposalStatus: String, Codable {

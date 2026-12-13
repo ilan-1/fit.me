@@ -9,6 +9,7 @@ extension Journal {
     /// on (the session started, the sets were done) and the change no longer fits.
     @discardableResult
     func applyCoachChange(_ c: ProposedChange, proposalID: UUID) -> ChangeRecord? {
+        if c.op == .setCheckpoint || c.op == .setGoal { return applyGoalChange(c, proposalID: proposalID) }
         guard let session = fetchSession(c.sessionID) else { return nil }
         let entry = c.entryID.flatMap { id in session.orderedEntries.first { $0.id == id } }
         switch c.op {
@@ -70,6 +71,8 @@ extension Journal {
             return swap(entry, to: ex, loadKg: c.loadKg, reps: c.reps, scope: .today, reason: c.reason.text,
                         coachRequestID: nil, why: c.reason, proposalID: proposalID)
 
+        case .setCheckpoint, .setGoal:
+            return nil
         case .moveSession:
             guard let day = c.newDate, session.status == .planned else { return nil }
             let cal = JournalCalendar.calendar
@@ -127,6 +130,8 @@ extension Journal {
             guard let session, session.status == .planned,
                   let was = change.before["date"].flatMap({ ISO8601DateFormatter().date(from: $0) }) else { return false }
             session.date = was
+        case .coachSetCheckpoint, .coachSetGoal:
+            guard undoGoalChange(change) else { return false }
         default:
             return false
         }
