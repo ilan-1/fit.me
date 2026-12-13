@@ -20,7 +20,7 @@ final class TurnLedger {
 struct CoachPlanTools {
     let context: ModelContext
     var health: CoachHealthSource?
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
     let ledger: TurnLedger
     let turnID: UUID
     var applyMode: CoachApplyMode = .current
@@ -193,7 +193,7 @@ struct CoachPlanTools {
     func touchedIDs(_ c: ProposedChange) -> Set<UUID> {
         switch c.op {
         case .moveSession: return [c.sessionID]
-        case .addSets, .setCheckpoint, .setGoal: return []
+        case .addSets, .setCheckpoint, .setGoal, .planSession: return []
         case .swapExercise, .setTargets, .removeSets:
             if c.op != .swapExercise, !c.setIDs.isEmpty { return Set(c.setIDs) }
             guard let s = journal.fetchSession(c.sessionID),
@@ -312,7 +312,7 @@ struct CoachPlanTools {
             change.newExerciseKey = newKey
             change.to = "\(newEx.name), \(entry.workingSets.count) × \(Load.set(load ?? currentLoad, reps ?? currentReps))"
             change.direction = .same
-        case .moveSession, .setCheckpoint, .setGoal:
+        case .moveSession, .setCheckpoint, .setGoal, .planSession:
             break
         }
         return (change, snapNote)
@@ -340,7 +340,7 @@ struct CoachPlanTools {
 @MainActor
 struct ProposalActions {
     let context: ModelContext
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
     private var journal: Journal { Journal(context: context, now: now) }
 
     /// Applies the given changes (nil = every pending one).

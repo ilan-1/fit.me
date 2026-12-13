@@ -12,7 +12,7 @@ enum CoachLabTools {
     Use the tools when the question needs the time or the user's training count; never guess those.
     """
 
-    static func tools(context: ModelContext, now: @escaping () -> Date = { .now }) -> [AgentTool] {
+    static func tools(context: ModelContext, now: @escaping () -> Date = { AppClock.now }) -> [AgentTool] {
         [
             AgentTool(
                 spec: ToolSpec(

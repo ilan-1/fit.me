@@ -89,7 +89,7 @@ final class CoachChat {
     private let context: ModelContext
     private let model: CoachModel
     private let storeURL: URL?
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
 
     init(context: ModelContext, model: CoachModel, storeURL: URL? = CoachChat.defaultStoreURL) {
         self.context = context

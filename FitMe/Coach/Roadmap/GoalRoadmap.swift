@@ -6,7 +6,7 @@ import SwiftData
 @MainActor
 struct GoalRoadmap {
     let context: ModelContext
-    var now: Date = .now
+    var now: Date = AppClock.now
     var health: RecoverySnapshot?
 
     private var cal: Calendar { JournalCalendar.calendar }

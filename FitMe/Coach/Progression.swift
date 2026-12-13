@@ -74,7 +74,7 @@ enum Progression {
         var isLowerBody = false
         /// The upcoming entry's own targets, when there is one.
         var planned: Planned?
-        var now: Date = .now
+        var now: Date = AppClock.now
         var recoveryFlags: [Metrics.RecoveryFlag] = []
         /// Evidence ref for the recovery data (r:<date>).
         var recoveryRef: String?

@@ -7,9 +7,10 @@ struct PlanView: View {
     @Query(sort: \Session.date) private var sessions: [Session]
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
     @State private var tool: WorkoutTool?
+    @Environment(AppChrome.self) private var chrome
 
     private var cal: Calendar { JournalCalendar.calendar }
-    private var weekStart: Date { JournalCalendar.weekStart(for: .now) }
+    private var weekStart: Date { JournalCalendar.weekStart(for: AppClock.now) }
 
     var body: some View {
         NavigationStack {
@@ -26,11 +27,16 @@ struct PlanView: View {
                             .accessibilityLabel("Exercise library")
                         WorkoutToolsMenu(tool: $tool)
                     }
-                    if let focus = weeks.first(where: { cal.isDate($0.startDate, inSameDayAs: weekStart) })?.focus {
-                        Text(focus).foregroundStyle(Theme.Palette.mute)
-                    }
+                    weekHeader(weekStart)
                     RoadmapStrip()
                     weekCard(weekStart, highlightToday: true)
+                    if showsReviewButton { reviewButton }
+                    if hasSessions(in: nextWeekStart) {
+                        Text("Next week · " + weekRange(nextWeekStart)).overline()
+                            .padding(.top, Theme.Spacing.s)
+                        weekHeader(nextWeekStart)
+                        weekCard(nextWeekStart, highlightToday: false)
+                    }
 
                     ForEach(earlierWeeks, id: \.self) { start in
                         Text(weekRange(start)).overline()
@@ -48,6 +54,59 @@ struct PlanView: View {
         .workoutTools($tool)
     }
 
+    private var nextWeekStart: Date { cal.date(byAdding: .day, value: 7, to: weekStart)! }
+
+    private func hasSessions(in start: Date) -> Bool {
+        let end = cal.date(byAdding: .day, value: 7, to: start)!
+        return sessions.contains { $0.date >= start && $0.date < end && !$0.isHidden }
+    }
+
+    /// The weekly review button: once next week has no gym plan and this week is nearly over
+    /// (Thursday on) or has nothing left to do.
+    private var showsReviewButton: Bool {
+        let today = cal.startOfDay(for: AppClock.now)
+        let end = cal.date(byAdding: .day, value: 7, to: nextWeekStart)!
+        let nextPlanned = sessions.contains { $0.kind == .gym && !$0.isHidden && $0.date >= nextWeekStart && $0.date < end }
+        let leftThisWeek = sessions.contains { $0.kind == .gym && !$0.isHidden && $0.status == .planned && $0.date >= today && $0.date < nextWeekStart }
+        let weekday = cal.component(.weekday, from: today)
+        let isoDay = weekday == 1 ? 7 : weekday - 1
+        return !nextPlanned && (isoDay >= 4 || !leftThisWeek)
+    }
+
+    private var reviewButton: some View {
+        Button {
+            chrome.coachRequest = CoachRequest(text: "Review my week and plan next week.", mode: .review)
+            chrome.tab = .coach
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Weekly review").eyebrow()
+                    Text("Review this week and plan the next").font(Theme.Typography.bodyStrong).foregroundStyle(Theme.Palette.ink)
+                }
+                Spacer()
+                Image(systemName: "arrow.right").foregroundStyle(Theme.Palette.signalText)
+            }
+            .padding(Theme.Spacing.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The week's focus line, with a Deload or Test pill when the coach set one.
+    @ViewBuilder
+    private func weekHeader(_ start: Date) -> some View {
+        if let week = weeks.first(where: { cal.isDate($0.startDate, inSameDayAs: start) }) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                if week.phase != .accumulate {
+                    Pill(text: week.phase.label, tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
+                }
+                if !week.focus.isEmpty { Text(week.focus).foregroundStyle(Theme.Palette.mute) }
+            }
+        }
+    }
+
     private var earlierWeeks: [Date] {
         let starts = Set(sessions.map { JournalCalendar.weekStart(for: $0.date) })
         return starts.filter { $0 < weekStart }.sorted(by: >)
@@ -58,12 +117,12 @@ struct PlanView: View {
             ForEach(JournalCalendar.days(ofWeekStarting: start), id: \.self) { day in
                 let daySessions = sessions.filter { cal.isDate($0.date, inSameDayAs: day) && !$0.isHidden }
                 if daySessions.isEmpty {
-                    dayRow(day, title: "Rest", subtitle: nil, sessions: [], highlight: highlightToday && cal.isDateInToday(day))
+                    dayRow(day, title: "Rest", subtitle: nil, sessions: [], highlight: highlightToday && cal.isDate(day, inSameDayAs: AppClock.now))
                 } else {
                     ForEach(daySessions, id: \.id) { s in
                         NavigationLink(value: s) {
                             dayRow(day, title: s.title, subtitle: subtitle(s), sessions: [s],
-                                   highlight: highlightToday && cal.isDateInToday(day))
+                                   highlight: highlightToday && cal.isDate(day, inSameDayAs: AppClock.now))
                         }
                         .buttonStyle(.plain)
                     }

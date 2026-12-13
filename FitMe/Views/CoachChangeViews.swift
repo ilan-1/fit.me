@@ -80,6 +80,7 @@ struct ProposalCard: View {
                         Text(c.title).font(Theme.Typography.dataSmall).fixedSize(horizontal: false, vertical: true)
                     }
                     WhyDetails(reason: c.reason, engine: c.engine)
+                    if let week = c.weekSession { WeekSessionLifts(spec: week) }
                     HStack {
                         if c.isApplied {
                             Label("Applied", systemImage: "checkmark").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.success)
@@ -215,6 +216,7 @@ enum CoachChangeText {
         case .coachRemoveSets: return "−\(c.after["sets"] ?? "1") set\(c.after["sets"] == "1" ? "" : "s")"
         case .swapExercise: return "swapped exercise"
         case .moveSession: return "moved to another day"
+        case .coachPlanSession: return "planned this session" + (c.after["phase"] == "deload" ? " (deload week)" : "")
         default: return c.action
         }
     }
@@ -231,7 +233,7 @@ struct RoadmapStrip: View {
 
     var body: some View {
         if let goal = goals.first {
-            let roadmap = GoalRoadmap(context: context, now: .now, health: healthService.recovery)
+            let roadmap = GoalRoadmap(context: context, now: AppClock.now, health: healthService.recovery)
             let m = roadmap.metric(for: goal)
             let cps = all.filter { $0.goalID == goal.id }
             let current = roadmap.current(for: goal)?.value
@@ -286,5 +288,36 @@ struct RoadmapStrip: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A planned session's lifts on the week card: target, what it was last time, and why.
+struct WeekSessionLifts: View {
+    @Environment(\.modelContext) private var context
+    let spec: WeekSessionSpec
+
+    var body: some View {
+        let names = Dictionary(((try? context.fetch(FetchDescriptor<Exercise>())) ?? []).map { ($0.key, $0.name) }) { a, _ in a }
+        VStack(alignment: .leading, spacing: 4) {
+            if spec.phase == WeekPhase.deload.rawValue {
+                Pill(text: "Deload week", tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
+            }
+            ForEach(spec.session.exercises, id: \.key) { e in
+                VStack(alignment: .leading, spacing: 1) {
+                    let top = e.working.max { $0.loadKg < $1.loadKg }
+                    HStack(spacing: 4) {
+                        Text(names[e.key] ?? e.key).font(Theme.Typography.caption)
+                        if let top { Text("\(e.working.count) × \(Load.set(top.loadKg, top.reps))").font(Theme.Typography.dataSmall) }
+                        if let was = spec.lastLoads[e.key] {
+                            Text("· was \(Load.kg(was))").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                        }
+                    }
+                    if let why = spec.exerciseReasons[e.key] {
+                        Text(why.text).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
     }
 }

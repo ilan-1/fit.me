@@ -8,7 +8,7 @@ import SwiftData
 struct CoachRoadmapTools {
     let context: ModelContext
     var health: CoachHealthSource?
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
     let ledger: TurnLedger
     let turnID: UUID
     var applyMode: CoachApplyMode = .current

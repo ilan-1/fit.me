@@ -10,6 +10,7 @@ extension Journal {
     @discardableResult
     func applyCoachChange(_ c: ProposedChange, proposalID: UUID) -> ChangeRecord? {
         if c.op == .setCheckpoint || c.op == .setGoal { return applyGoalChange(c, proposalID: proposalID) }
+        if c.op == .planSession { return applyWeekSession(c, proposalID: proposalID) }
         guard let session = fetchSession(c.sessionID) else { return nil }
         let entry = c.entryID.flatMap { id in session.orderedEntries.first { $0.id == id } }
         switch c.op {
@@ -71,7 +72,7 @@ extension Journal {
             return swap(entry, to: ex, loadKg: c.loadKg, reps: c.reps, scope: .today, reason: c.reason.text,
                         coachRequestID: nil, why: c.reason, proposalID: proposalID)
 
-        case .setCheckpoint, .setGoal:
+        case .setCheckpoint, .setGoal, .planSession:
             return nil
         case .moveSession:
             guard let day = c.newDate, session.status == .planned else { return nil }
@@ -132,10 +133,12 @@ extension Journal {
             session.date = was
         case .coachSetCheckpoint, .coachSetGoal:
             guard undoGoalChange(change) else { return false }
+        case .coachPlanSession:
+            guard undoWeekSession(change) else { return false }
         default:
             return false
         }
-        record(.undo, actor: .user, targets: change.targetIDs, session: session, before: change.after, after: change.before,
+        record(.undo, actor: .user, targets: change.targetIDs, session: action == .coachPlanSession ? nil : session, before: change.after, after: change.before,
                scope: change.scope, reason: "Undo", reverts: change.id)
         return true
     }

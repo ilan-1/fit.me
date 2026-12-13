@@ -56,7 +56,7 @@ final class CoachAgent: CoachTabModel {
     private let context: ModelContext
     private let model: CoachModel
     private let health: CoachHealthSource?
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
     var maxSteps = 8
     /// Ask first or apply at once; nil reads the Settings switch each turn.
     var applyMode: CoachApplyMode?
@@ -65,6 +65,7 @@ final class CoachAgent: CoachTabModel {
 
     private var store: CoachThreadStore { CoachThreadStore(context: context) }
     private var lastTurn: UUID?
+    private var lastMode: CoachAgentPrompt.Mode = .chat
 
     init(context: ModelContext, model: CoachModel, health: CoachHealthSource?, legacyChatURL: URL? = CoachChat.defaultStoreURL) {
         self.context = context
@@ -98,14 +99,23 @@ final class CoachAgent: CoachTabModel {
     // MARK: Asking
 
     func send(_ raw: String, recovery: RecoverySnapshot) async {
+        await send(raw, recovery: recovery, mode: .chat)
+    }
+
+    /// One turn. `.review` is the weekly review (the Plan tab's button): same thread, its own overlay.
+    func send(_ raw: String, recovery: RecoverySnapshot, mode promptMode: CoachAgentPrompt.Mode) async {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isWaiting else { return }
         error = nil
         lastResult = nil
         let turn = UUID()
         lastTurn = turn
+        lastMode = promptMode
+        // Older turns fold into the running summary first (one small call, every 10 turns or so).
+        let memory = CoachMemory(context: context, now: now)
+        await memory.foldIfNeeded(model: model)
         let history = store.replay()
-        store.append([ResponseItem.user(text)], turnID: turn, at: now())
+        store.append([ResponseItem.user(text)], turnID: turn, mode: promptMode.rawValue, at: now())
         reload()
 
         // Pain and red flags never wait on the network: the app owns that reply.
@@ -125,17 +135,20 @@ final class CoachAgent: CoachTabModel {
         defer { isWaiting = false; activity = nil }
         let mode = applyMode ?? .current
         let nowBlock = CoachAgentPrompt.nowBlock(context: context, now: now(), painReports: painReports(), applyMode: mode,
-                                                recovery: recovery.isEmpty ? nil : recovery)
-        let input = history + [nowBlock, ResponseItem.user(text)]
+                                                recovery: recovery.isEmpty ? nil : recovery, mode: promptMode)
+        let memoryBlock = memory.block()
+        let input = (memoryBlock.map { [$0] } ?? []) + history + [nowBlock, ResponseItem.user(text)]
         let ledger = TurnLedger()
         ledger.add(nowBlock.jsonText)
+        if let memoryBlock { ledger.add(memoryBlock.jsonText) }
         var read = CoachReadTools(context: context, health: health, now: now)
         read.ledger = ledger
         let plan = CoachPlanTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
         // Plan tools only when there is something they can change, so other turns don't pay for their schemas.
         let roadmap = CoachRoadmapTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
-        let tools = read.tools + roadmap.tools + (plan.hasChangeableSession ? plan.tools : [])
-        var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(), tools: tools)
+        let week = CoachWeekTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
+        let tools = read.tools + memory.tools + roadmap.tools + week.tools + (plan.hasChangeableSession ? plan.tools : [])
+        var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(mode: promptMode), tools: tools)
         loop.maxSteps = maxSteps
 
         let streamID = UUID()
@@ -155,7 +168,7 @@ final class CoachAgent: CoachTabModel {
                     break
                 case .finished(let result):
                     lastResult = result
-                    store.append(result.newItems, turnID: turn, at: now())
+                    store.append(result.newItems, turnID: turn, mode: promptMode.rawValue, at: now())
                 }
             }
         } catch is CancellationError {
@@ -171,7 +184,7 @@ final class CoachAgent: CoachTabModel {
         let text = last.text
         store.remove(turnID: turn)
         reload()
-        await send(text, recovery: recovery)
+        await send(text, recovery: recovery, mode: lastMode)
     }
 
     func clear() {
@@ -234,6 +247,10 @@ final class CoachAgent: CoachTabModel {
         case "propose_plan_changes": "Preparing changes"
         case "get_goal_roadmap": "Checking your goal roadmap"
         case "propose_roadmap": "Drafting your roadmap"
+        case "get_week_review": "Reviewing your week"
+        case "propose_week": "Planning your week"
+        case "remember": "Noting that down"
+        case "forget": "Forgetting that"
         default: "Looking it up"
         }
     }

@@ -68,6 +68,8 @@ struct ProposedChange: Codable, Equatable, Identifiable {
         /// Roadmap ops (step 6): `sessionID` holds the goal's id for these.
         case setCheckpoint = "set_checkpoint"
         case setGoal = "set_goal"
+        /// Week planning (step 7): one new planned session; `sessionID` holds the new session's id.
+        case planSession = "plan_session"
 
         static var planOps: [Op] { [.setTargets, .addSets, .removeSets, .swapExercise, .moveSession] }
     }
@@ -94,6 +96,8 @@ struct ProposedChange: Codable, Equatable, Identifiable {
     /// set_goal: the new goal, and whether the current one was reached (else it is replaced).
     var newGoal: NewGoalSpec?
     var reachedCurrent: Bool?
+    /// plan_session: the session, its week's phase and focus, and a reason per exercise.
+    var weekSession: WeekSessionSpec?
     /// What it was and what it becomes, for the card ("3 × 60 kg × 5" → "3 × 62.5 kg × 5").
     var from: String
     var to: String
@@ -111,6 +115,27 @@ struct ProposedChange: Codable, Equatable, Identifiable {
 
     /// "Barbell bench press: 3 × 60 kg × 5 → 3 × 62.5 kg × 5". Moves name the session.
     var title: String { "\(exerciseName ?? "Session"): \(from) → \(to)" }
+}
+
+/// One session of a week the coach plans, as the card stores it until the user applies it.
+struct WeekSessionSpec: Codable, Equatable {
+    var weekStart: Date
+    var phase: String
+    var focus: String
+    var session: PlanProposal.SessionPart
+    /// Why each lift's target is what it is, by exercise key (the engine's reason when it was followed).
+    var exerciseReasons: [String: CoachReason] = [:]
+    /// The last done top working load per lift, for the card ("was 80 kg").
+    var lastLoads: [String: Double] = [:]
+
+    /// "Bench press 3 × 80 kg × 5" for each lift, then the stretch and cardio counts.
+    func lines(names: [String: String]) -> [String] {
+        session.exercises.map { e in
+            let name = names[e.key] ?? e.key
+            guard let top = e.working.max(by: { $0.loadKg < $1.loadKg }) else { return name }
+            return "\(name) \(e.working.count) × \(Load.set(top.loadKg, top.reps))"
+        }
+    }
 }
 
 /// A goal the coach proposes, as the card stores it until the user applies it.

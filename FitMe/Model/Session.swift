@@ -105,6 +105,10 @@ final class TrainingWeek {
     var startDate: Date
     /// How this week progresses toward the goal.
     var focus: String
+    /// Block phase set when the coach plans the week: "accumulate", "deload" or "test" (step 7).
+    var phaseRaw: String?
+    /// When the coach last planned this week.
+    var plannedAt: Date?
 
     @Relationship(deleteRule: .cascade, inverse: \Session.week)
     var sessions: [Session]
@@ -114,5 +118,25 @@ final class TrainingWeek {
         self.startDate = startDate
         self.focus = focus
         self.sessions = []
+    }
+
+    var phase: WeekPhase { phaseRaw.flatMap(WeekPhase.init(rawValue:)) ?? .accumulate }
+}
+
+/// Where a week sits in a training block.
+enum WeekPhase: String, Codable, CaseIterable {
+    /// A normal training week: progress loads or reps.
+    case accumulate
+    /// An easier week: about half the sets, same or a little less load.
+    case deload
+    /// Testing a top set on a key lift.
+    case test
+
+    var label: String {
+        switch self {
+        case .accumulate: "Build"
+        case .deload: "Deload"
+        case .test: "Test"
+        }
     }
 }

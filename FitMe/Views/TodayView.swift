@@ -15,7 +15,7 @@ struct TodayView: View {
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var todays: [Session] {
-        sessions.filter { cal.isDateInToday($0.date) && !$0.isHidden }
+        sessions.filter { cal.isDate($0.date, inSameDayAs: AppClock.now) && !$0.isHidden }
     }
     /// The session to train: an unfinished one first, else the last one done.
     private var gymToday: Session? {
@@ -26,7 +26,7 @@ struct TodayView: View {
     private var activitiesToday: [Session] { todays.filter { $0.kind == .activity } }
 
     private var thisWeek: [Session] {
-        let start = JournalCalendar.weekStart(for: .now)
+        let start = JournalCalendar.weekStart(for: AppClock.now)
         let end = cal.date(byAdding: .day, value: 7, to: start)!
         return sessions.filter { $0.date >= start && $0.date < end && !$0.isHidden }
     }
@@ -37,7 +37,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide)).eyebrow()
+                            Text(AppClock.now, format: .dateTime.weekday(.wide).day().month(.wide)).eyebrow()
                             Text("Today").font(Theme.Typography.largeTitle)
                         }
                         Spacer()
@@ -48,7 +48,7 @@ struct TodayView: View {
                     }
                     .padding(.bottom, Theme.Spacing.xs)
 
-                    ForEach(reminders.filter { $0.day <= cal.startOfDay(for: .now) }, id: \.id) { reminder in
+                    ForEach(reminders.filter { $0.day <= cal.startOfDay(for: AppClock.now) }, id: \.id) { reminder in
                         HStack(alignment: .firstTextBaseline) {
                             Label(reminder.text, systemImage: "bell")
                             Spacer()
@@ -166,7 +166,7 @@ struct TodayView: View {
     private func syncHealth() async {
         await health.refresh()
         guard health.state == .asked else { return }
-        let since = cal.date(byAdding: .day, value: -28, to: .now)!
+        let since = cal.date(byAdding: .day, value: -28, to: AppClock.now)!
         if let workouts = try? await health.workouts(since: since) {
             Journal(context: context).importWorkouts(workouts)
             try? context.save()
@@ -179,7 +179,7 @@ struct WeekStrip: View {
     let sessions: [Session]
 
     var body: some View {
-        let days = JournalCalendar.days(ofWeekStarting: JournalCalendar.weekStart(for: .now))
+        let days = JournalCalendar.days(ofWeekStarting: JournalCalendar.weekStart(for: AppClock.now))
         let cal = JournalCalendar.calendar
         HStack(spacing: 0) {
             ForEach(days, id: \.self) { day in
@@ -190,7 +190,7 @@ struct WeekStrip: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
-                .background(cal.isDateInToday(day) ? Theme.Palette.accentSoft : .clear,
+                .background(cal.isDate(day, inSameDayAs: AppClock.now) ? Theme.Palette.accentSoft : .clear,
                             in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             }
         }

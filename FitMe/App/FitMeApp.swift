@@ -52,6 +52,17 @@ struct ThemedRoot: View {
 @Observable
 final class AppChrome {
     var showSettings = false
+    var tab: MainTab = .today
+    /// A message for the coach to send when the Coach tab opens (the weekly review button).
+    var coachRequest: CoachRequest?
+}
+
+enum MainTab: Hashable { case today, plan, coach, progress }
+
+struct CoachRequest: Equatable {
+    var id = UUID()
+    var text: String
+    var mode: CoachAgentPrompt.Mode
 }
 
 /// Onboarding until it has been accepted once (or the user chose the sample user), then the tabs.
@@ -69,16 +80,23 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    @Environment(AppChrome.self) private var chrome
+
     var body: some View {
-        TabView {
+        @Bindable var chrome = chrome
+        TabView(selection: $chrome.tab) {
             TodayView()
                 .tabItem { Label("Today", systemImage: "sun.max") }
+                .tag(MainTab.today)
             PlanView()
                 .tabItem { Label("Plan", systemImage: "calendar") }
+                .tag(MainTab.plan)
             CoachTabView()
                 .tabItem { Label("Coach", systemImage: "bubble.left.and.text.bubble.right") }
+                .tag(MainTab.coach)
             ProgressScreen()
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(MainTab.progress)
         }
     }
 }

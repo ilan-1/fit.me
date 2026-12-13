@@ -6,7 +6,7 @@ import SwiftData
 @MainActor
 struct ProgressionAdvisor {
     let context: ModelContext
-    var now: Date = .now
+    var now: Date = AppClock.now
     var recovery: RecoverySnapshot?
     /// How many past exposures the rules look at.
     var depth = 8
