@@ -131,7 +131,9 @@ final class CoachAgent: CoachTabModel {
         var read = CoachReadTools(context: context, health: health, now: now)
         read.ledger = ledger
         let plan = CoachPlanTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
-        var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(), tools: read.tools + plan.tools)
+        // Plan tools only when there is something they can change, so other turns don't pay for their schemas.
+        let tools = read.tools + (plan.hasChangeableSession ? plan.tools : [])
+        var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(), tools: tools)
         loop.maxSteps = maxSteps
 
         let streamID = UUID()

@@ -56,8 +56,8 @@ struct CoachReadTools {
                  object(["weeks": ["type": "integer", "minimum": 1, "maximum": 104]], required: ["weeks"])) { consistency($0.args) },
         ]
         if !CoachSkills.all.isEmpty {
-            list.append(tool("load_skill", "Loads one coaching skill (evidence-based rules) by name. Available: " + CoachSkills.all.keys.sorted().joined(separator: ", "),
-                             object(["name": ["type": "string"]], required: ["name"])) { try loadSkill($0.args) })
+            list.append(tool("load_skill", "Loads one coaching skill (evidence-based rules, reason templates, principle names). The list is in your instructions.",
+                             object(["name": ["type": "string", "enum": .array(CoachSkills.all.keys.sorted().map { .string($0) })]], required: ["name"])) { try loadSkill($0.args) })
         }
         return list
     }
@@ -211,6 +211,7 @@ struct CoachReadTools {
             "restrictions": .array(restrictions.map { r -> JSONValue in
                 ["exercise_key": .string(r.exerciseKey), "exercise": str(names[r.exerciseKey]), "reason": .string(r.reason), "since": day(r.startDate)]
             }),
+            "body_mass_kg": num(health?.recovery.bodyMassKg, 10),
             "today": day(today),
         ]
     }
@@ -591,8 +592,8 @@ struct CoachReadTools {
     }
 }
 
-/// Coaching skills the model can load on demand. Filled in step 5; `load_skill` is offered
-/// only once there is at least one.
+/// Coaching skills the model can load on demand (`CoachSkillLibrary`); `load_skill` is offered
+/// only when there is at least one.
 enum CoachSkills {
-    static let all: [String: String] = [:]
+    static let all: [String: String] = Dictionary(uniqueKeysWithValues: CoachSkillLibrary.skills.map { ($0.name, $0.text) })
 }

@@ -26,7 +26,7 @@ final class LiveCoachScenarioTests: XCTestCase {
 
         let dir = URL(fileURLWithPath: env["FITME_REPORT_DIR"] ?? NSTemporaryDirectory())
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let step = Int(env["FITME_STEP"] ?? "") ?? 4
+        let step = Int(env["FITME_STEP"] ?? "") ?? 5
         let name = String(format: "step-%02d-scenarios", step)
         let payload: [String: Any] = ["step": step, "model": account.activeModel, "prompt_version": CoachAgentPrompt.version,
                                       "scenarios": results.map(\.json)]
