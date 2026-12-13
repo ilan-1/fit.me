@@ -140,8 +140,9 @@ final class CoachSkillTests: XCTestCase {
             }
         }
         let yearTool = try XCTUnwrap(tools.tools.first { $0.spec.name == "get_exercise_history" })
-        let year = try XCTUnwrap(JSONValue.parse(try await yearTool.run(ToolCall(callID: "c", name: "get_exercise_history",
-            arguments: #"{"exercise_key":"barbell_bench_press","weeks":52}"#)))?["sessions"]?.arrayValue)
+        let yearText = try await yearTool.run(ToolCall(callID: "c", name: "get_exercise_history",
+                                                       arguments: #"{"exercise_key":"barbell_bench_press","weeks":52}"#))
+        let year = try XCTUnwrap(JSONValue.parse(yearText)?["sessions"]?.arrayValue)
         XCTAssertNotNil(year.first?["sets"], "newest sessions list their sets")
         XCTAssertNil(year.last?["sets"], "older sessions are condensed")
         XCTAssertNotNil(year.last?["top_set"])
