@@ -101,8 +101,8 @@ final class CoachProposalTests: XCTestCase {
         _ = seedBench()
         let t = tools()
         let ev = try evidence(t)
-        let (c, snap) = try t.validate(change(load: 61, evidence: [ev]))
-        XCTAssertEqual(c.loadKg, 60)
+        let (c, snap) = try t.validate(change(load: 63, evidence: [ev]))
+        XCTAssertEqual(c.loadKg, 62.5)
         XCTAssertNotNil(snap)
     }
 
