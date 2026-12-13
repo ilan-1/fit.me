@@ -219,3 +219,72 @@ enum CoachChangeText {
         }
     }
 }
+
+/// The goal's roadmap on Plan: now, week 4, 8 and 12, with on track / ahead / behind. Tap for
+/// each checkpoint's reason.
+struct RoadmapStrip: View {
+    @Environment(\.modelContext) private var context
+    @Query(filter: #Predicate<Goal> { $0.statusRaw == "active" }) private var goals: [Goal]
+    @Query(filter: #Predicate<GoalCheckpoint> { $0.statusRaw == "active" }, sort: \GoalCheckpoint.week) private var all: [GoalCheckpoint]
+    @Environment(HealthService.self) private var healthService
+    @State private var showWhy = false
+
+    var body: some View {
+        if let goal = goals.first {
+            let roadmap = GoalRoadmap(context: context, now: .now, health: healthService.recovery)
+            let m = roadmap.metric(for: goal)
+            let cps = all.filter { $0.goalID == goal.id }
+            let current = roadmap.current(for: goal)?.value
+            Button { if !cps.isEmpty { showWhy = true } } label: {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    HStack {
+                        Text("Goal").eyebrow()
+                        Spacer()
+                        if let s = roadmap.status(of: goal) {
+                            Pill(text: s.status.label,
+                                 tint: s.status == .behind ? Theme.Palette.signalSoft : Theme.Palette.card,
+                                 foreground: s.status == .behind ? Theme.Palette.signalText : Theme.Palette.ink)
+                        }
+                    }
+                    Text(goal.statement).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink)
+                        .multilineTextAlignment(.leading)
+                    if cps.isEmpty {
+                        Text("No roadmap yet. Ask the coach: \"Make a roadmap for my goal.\"")
+                            .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    } else {
+                        HStack(alignment: .top, spacing: 0) {
+                            column("Now", current.map { GoalRoadmap.format($0, m) } ?? "–", met: nil)
+                            ForEach(cps) { c in
+                                column("Week \(c.week)", GoalRoadmap.format(c.target, m), met: roadmap.outcome(c, goal: goal))
+                            }
+                        }
+                        Text(m.label + " · tap for why").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .card()
+            .sheet(isPresented: $showWhy) {
+                NavigationStack {
+                    List(cps) { c in
+                        Section("Week \(c.week): \(GoalRoadmap.format(c.target, m))") { WhyDetails(reason: c.why) }
+                    }
+                    .navigationTitle("Roadmap")
+                    .toolbar { Button("Done") { showWhy = false } }
+                }
+            }
+        }
+    }
+
+    private func column(_ title: String, _ value: String, met: GoalRoadmap.Status?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            Text(value).font(Theme.Typography.dataSmall).foregroundStyle(met == .missed ? Theme.Palette.signalText : Theme.Palette.ink)
+            if let met, met == .met || met == .missed {
+                Text(met.label).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

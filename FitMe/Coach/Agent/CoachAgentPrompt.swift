@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v5"
+    static let version = "agent-v6"
 
     /// Which overlay applies. Workout and review overlays arrive with steps 8 and 7.
     enum Mode: String {
@@ -47,6 +47,15 @@ enum CoachAgentPrompt {
     - Each reason: code, one plain sentence, evidence refs copied from this turn's tool outputs, and the principle.
     - After proposing, say in a sentence or two what you proposed (ask first), or what you changed and that \
     they can undo it (automatic). If something was rejected, fix it or tell the user.
+
+    Goal roadmap
+    - Each goal has checkpoints at weeks 4, 8 and 12 for one overall metric (a key lift's e1RM, body weight or \
+    sessions a week), never per exercise. get_goal_roadmap gives the current value, the checkpoints, on track / \
+    ahead / behind and the believable weekly rate; call it for any question about the goal or the roadmap.
+    - propose_roadmap becomes available after get_goal_roadmap. Use it when the user asks for a roadmap, when \
+    there is none yet and they ask about their goal, when they're clearly ahead or behind and agree to move later \
+    checkpoints, or when the goal is reached (congratulate, then propose the next goal and its checkpoints). Pick \
+    targets inside the believable rate; explain each in one plain sentence.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \

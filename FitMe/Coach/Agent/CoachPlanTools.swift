@@ -118,7 +118,7 @@ struct CoachPlanTools {
             "type": "object", "additionalProperties": false,
             "required": ["op", "session", "exercise_key", "set_labels", "load_kg", "reps", "add_count", "new_exercise_key", "new_date", "reason"],
             "properties": [
-                "op": ["type": "string", "enum": .array(ProposedChange.Op.allCases.map { .string($0.rawValue) })],
+                "op": ["type": "string", "enum": .array(ProposedChange.Op.planOps.map { .string($0.rawValue) })],
                 "session": ["type": "string"],
                 "exercise_key": nullableString,
                 "set_labels": ["type": ["array", "null"], "items": ["type": "string"]],
@@ -193,7 +193,7 @@ struct CoachPlanTools {
     func touchedIDs(_ c: ProposedChange) -> Set<UUID> {
         switch c.op {
         case .moveSession: return [c.sessionID]
-        case .addSets: return []
+        case .addSets, .setCheckpoint, .setGoal: return []
         case .swapExercise, .setTargets, .removeSets:
             if c.op != .swapExercise, !c.setIDs.isEmpty { return Set(c.setIDs) }
             guard let s = journal.fetchSession(c.sessionID),
@@ -207,7 +207,7 @@ struct CoachPlanTools {
 
     /// Checks one change against the journal and the rules, resolving refs to ids.
     func validate(_ c: JSONValue) throws -> (ProposedChange, String?) {
-        guard let opRaw = c["op"]?.stringValue, let op = ProposedChange.Op(rawValue: opRaw) else {
+        guard let opRaw = c["op"]?.stringValue, let op = ProposedChange.Op(rawValue: opRaw), ProposedChange.Op.planOps.contains(op) else {
             throw ToolInputError(message: "Unknown op.")
         }
         let reason = try validateReason(c["reason"])
@@ -312,7 +312,7 @@ struct CoachPlanTools {
             change.newExerciseKey = newKey
             change.to = "\(newEx.name), \(entry.workingSets.count) × \(Load.set(load ?? currentLoad, reps ?? currentReps))"
             change.direction = .same
-        case .moveSession:
+        case .moveSession, .setCheckpoint, .setGoal:
             break
         }
         return (change, snapNote)

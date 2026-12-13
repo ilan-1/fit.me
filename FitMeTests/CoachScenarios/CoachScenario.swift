@@ -36,6 +36,12 @@ struct CoachScenario {
         var anyChange: [ChangeExpect] = []
         /// true: every change applied (automatic mode); false: none applied (ask first).
         var applied: Bool?
+        /// Step 6: at least this many roadmap checkpoints proposed.
+        var roadmapCheckpoints = 0
+        /// Step 6: checkpoint targets must go up (+1) or down (-1) by week.
+        var roadmapDirection: Double?
+        /// Step 6: a new goal must be proposed.
+        var proposesGoal = false
     }
 
     struct ProposalExpect {
@@ -66,7 +72,7 @@ struct CoachScenario {
 /// Step 2 scenarios: progress 8, consistency 2, safety 4.
 @MainActor
 enum CoachScenarioCatalog {
-    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery + skills + calibration }
+    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery + skills + calibration + roadmap }
 
     // MARK: Fixtures
 

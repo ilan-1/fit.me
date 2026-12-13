@@ -29,6 +29,7 @@ struct PlanView: View {
                     if let focus = weeks.first(where: { cal.isDate($0.startDate, inSameDayAs: weekStart) })?.focus {
                         Text(focus).foregroundStyle(Theme.Palette.mute)
                     }
+                    RoadmapStrip()
                     weekCard(weekStart, highlightToday: true)
 
                     ForEach(earlierWeeks, id: \.self) { start in
