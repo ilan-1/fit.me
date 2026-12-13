@@ -289,7 +289,13 @@ final class CoachAgentTests: XCTestCase {
         let changes = try ctx.fetchCount(FetchDescriptor<ChangeRecord>())
         print("FITME-STORE-COPY sessions=\(sessions) changes=\(changes)")
         XCTAssertGreaterThan(sessions + changes, 0)
+        let items = try ctx.fetchCount(FetchDescriptor<CoachItem>())
+        let proposals = try ctx.fetchCount(FetchDescriptor<CoachProposal>())
+        print("FITME-STORE-COPY coachItems=\(items) proposals=\(proposals)")
         CoachThreadStore(context: ctx).append([ResponseItem.user("hi")], turnID: UUID())
-        XCTAssertEqual(try ctx.fetchCount(FetchDescriptor<CoachItem>()), 1)
+        XCTAssertEqual(try ctx.fetchCount(FetchDescriptor<CoachItem>()), items + 1)
+        ctx.insert(CoachProposal(turnID: UUID(), summary: "migration check", changes: []))
+        try ctx.save()
+        XCTAssertEqual(try ctx.fetchCount(FetchDescriptor<CoachProposal>()), proposals + 1)
     }
 }
