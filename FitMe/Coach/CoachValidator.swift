@@ -36,7 +36,7 @@ struct CoachValidator {
     let equipment: EquipmentProfile?
     let restrictedKeys: Set<String>
     let catalog: [String: Exercise]
-    var now: Date = .now
+    var now: Date = AppClock.now
 
     func validate(_ reply: CoachReply, current: ExerciseEntry?, keywordSafety: CoachSafety.Level = .none) -> CoachPlan {
         let safety: CoachSafety.Level

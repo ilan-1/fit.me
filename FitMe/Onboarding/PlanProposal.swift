@@ -308,84 +308,94 @@ struct PlanValidator {
             errors.append("sessions has \(p.sessions.count) gym sessions but gym_days_per_week is \(p.schedule.gymDaysPerWeek).")
         }
         var seenDates = Set<String>()
-        let cap = Self.exerciseCap(minutes: p.schedule.sessionLengthMin)
         for si in p.sessions.indices {
             var s = p.sessions[si]
-            let label = "Session on \(s.date)"
             if !allowedDates.contains(s.date) {
-                errors.append("\(label): date must be one of \(allowedDates.joined(separator: ", ")).")
+                errors.append("Session on \(s.date): date must be one of \(allowedDates.joined(separator: ", ")).")
             }
-            if !seenDates.insert(s.date).inserted { errors.append("\(label): two sessions on the same day.") }
-            if s.title.trimmingCharacters(in: .whitespaces).isEmpty { errors.append("\(label): title is empty.") }
-            if s.exercises.isEmpty && s.cardio.isEmpty { errors.append("\(label): no exercises and no cardio.") }
-            if s.exercises.count > cap + 1 {
-                errors.append("\(label): \(s.exercises.count) exercises is too many for \(p.schedule.sessionLengthMin) minutes (about \(cap)).")
-            }
-            for ei in s.exercises.indices {
-                var e = s.exercises[ei]
-                guard let item = catalog[e.key] else {
-                    errors.append("\(label): exercise key \(e.key) is not in the catalog.")
-                    continue
-                }
-                if item.kind != .strength {
-                    errors.append("\(label): \(e.key) is \(item.kind.rawValue), not strength; put it in \(Self.blockKey(for: item.kind)).")
-                }
-                if !Set(item.equipment).isSubset(of: available) {
-                    errors.append("\(label): \(e.key) needs \(item.equipment.joined(separator: ", ")), which the gym doesn't have.")
-                }
-                if restricted.contains(e.key) { errors.append("\(label): \(e.key) is restricted.") }
-                if e.working.isEmpty || e.working.count > 6 { errors.append("\(label): \(e.key) needs 1 to 6 working sets.") }
-                if e.warmUp.count > 3 { errors.append("\(label): \(e.key) has more than 3 warm-up sets.") }
-                for set in e.warmUp + e.working where !(1...30).contains(set.reps) {
-                    errors.append("\(label): \(e.key) has a set of \(set.reps) reps; use 1 to 30.")
-                }
-                e.restSeconds = min(max(e.restSeconds, 30), 300)
-                e.warmUp = e.warmUp.map { snapSet($0, item: item, steps: p.equipment.steps) }
-                e.working = e.working.map { snapSet($0, item: item, steps: p.equipment.steps) }
-                if let top = e.working.map(\.loadKg).max(), e.warmUp.contains(where: { $0.loadKg > top }) {
-                    errors.append("\(label): \(e.key) has a warm-up set heavier than its working sets.")
-                }
-                s.exercises[ei] = e
-            }
-            // The first loaded lift of the session is warmed up with at least one lighter set.
-            if let first = s.exercises.first(where: { catalog[$0.key].map { !$0.isBodyweight && $0.kind == .strength } ?? false }),
-               first.warmUp.isEmpty {
-                errors.append("\(label): \(first.key) is the first loaded lift and needs 1 to 2 warm-up sets.")
-            }
-
-            // Pre-workout stretches and mobility, cardio, post-workout stretches.
-            if s.preWorkout.count < 2 || s.preWorkout.count > 6 {
-                errors.append("\(label): pre_workout needs 2 to 6 stretches or mobility drills.")
-            }
-            if s.postWorkout.count < 2 || s.postWorkout.count > 6 {
-                errors.append("\(label): post_workout needs 2 to 6 stretches.")
-            }
-            if s.cardio.count > 3 { errors.append("\(label): cardio has more than 3 pieces.") }
-            s.preWorkout = s.preWorkout.map {
-                validateActivity($0, in: "pre_workout", allowed: [.mobility, .stretch, .cardio], label: label,
-                                 available: available, restricted: restricted, errors: &errors)
-            }
-            s.cardio = s.cardio.map {
-                validateActivity($0, in: "cardio", allowed: [.cardio], label: label,
-                                 available: available, restricted: restricted, errors: &errors)
-            }
-            s.postWorkout = s.postWorkout.map {
-                validateActivity($0, in: "post_workout", allowed: [.stretch, .mobility], label: label,
-                                 available: available, restricted: restricted, errors: &errors)
-            }
-            if Self.cardioMinutes(s) > p.schedule.sessionLengthMin {
-                errors.append("\(label): \(Self.cardioMinutes(s)) minutes of cardio is longer than the session.")
-            }
-
-            let estimate = Self.estimatedMinutes(s, catalog: catalog)
-            if estimate > Int(Double(p.schedule.sessionLengthMin) * 1.25) + 5 {
-                errors.append("\(label): estimated \(estimate) minutes is longer than the agreed \(p.schedule.sessionLengthMin).")
-            }
-            s.durationMin = p.schedule.sessionLengthMin
+            if !seenDates.insert(s.date).inserted { errors.append("Session on \(s.date): two sessions on the same day.") }
+            errors += validateSession(&s, sessionLengthMin: p.schedule.sessionLengthMin, available: available,
+                                      restricted: restricted, steps: p.equipment.steps)
             p.sessions[si] = s
         }
         p.sessions.sort { $0.date < $1.date }
         return Result(proposal: p, errors: errors)
+    }
+
+    /// Checks one gym session (exercises, warm-ups, stretches, cardio, length) and tidies its numbers.
+    /// Used for the onboarding week and for every week the coach plans after it.
+    func validateSession(_ s: inout PlanProposal.SessionPart, sessionLengthMin: Int, available: Set<String>,
+                         restricted: Set<String>, steps: [PlanProposal.StepPart]) -> [String] {
+        var errors: [String] = []
+        let cap = Self.exerciseCap(minutes: sessionLengthMin)
+        let label = "Session on \(s.date)"
+        if s.title.trimmingCharacters(in: .whitespaces).isEmpty { errors.append("\(label): title is empty.") }
+        if s.exercises.isEmpty && s.cardio.isEmpty { errors.append("\(label): no exercises and no cardio.") }
+        if s.exercises.count > cap + 1 {
+            errors.append("\(label): \(s.exercises.count) exercises is too many for \(sessionLengthMin) minutes (about \(cap)).")
+        }
+        for ei in s.exercises.indices {
+            var e = s.exercises[ei]
+            guard let item = catalog[e.key] else {
+                errors.append("\(label): exercise key \(e.key) is not in the catalog.")
+                continue
+            }
+            if item.kind != .strength {
+                errors.append("\(label): \(e.key) is \(item.kind.rawValue), not strength; put it in \(Self.blockKey(for: item.kind)).")
+            }
+            if !Set(item.equipment).isSubset(of: available) {
+                errors.append("\(label): \(e.key) needs \(item.equipment.joined(separator: ", ")), which the gym doesn't have.")
+            }
+            if restricted.contains(e.key) { errors.append("\(label): \(e.key) is restricted.") }
+            if e.working.isEmpty || e.working.count > 6 { errors.append("\(label): \(e.key) needs 1 to 6 working sets.") }
+            if e.warmUp.count > 3 { errors.append("\(label): \(e.key) has more than 3 warm-up sets.") }
+            for set in e.warmUp + e.working where !(1...30).contains(set.reps) {
+                errors.append("\(label): \(e.key) has a set of \(set.reps) reps; use 1 to 30.")
+            }
+            e.restSeconds = min(max(e.restSeconds, 30), 300)
+            e.warmUp = e.warmUp.map { snapSet($0, item: item, steps: steps) }
+            e.working = e.working.map { snapSet($0, item: item, steps: steps) }
+            if let top = e.working.map(\.loadKg).max(), e.warmUp.contains(where: { $0.loadKg > top }) {
+                errors.append("\(label): \(e.key) has a warm-up set heavier than its working sets.")
+            }
+            s.exercises[ei] = e
+        }
+        // The first loaded lift of the session is warmed up with at least one lighter set.
+        if let first = s.exercises.first(where: { catalog[$0.key].map { !$0.isBodyweight && $0.kind == .strength } ?? false }),
+           first.warmUp.isEmpty {
+            errors.append("\(label): \(first.key) is the first loaded lift and needs 1 to 2 warm-up sets.")
+        }
+
+        // Pre-workout stretches and mobility, cardio, post-workout stretches.
+        if s.preWorkout.count < 2 || s.preWorkout.count > 6 {
+            errors.append("\(label): pre_workout needs 2 to 6 stretches or mobility drills.")
+        }
+        if s.postWorkout.count < 2 || s.postWorkout.count > 6 {
+            errors.append("\(label): post_workout needs 2 to 6 stretches.")
+        }
+        if s.cardio.count > 3 { errors.append("\(label): cardio has more than 3 pieces.") }
+        s.preWorkout = s.preWorkout.map {
+            validateActivity($0, in: "pre_workout", allowed: [.mobility, .stretch, .cardio], label: label,
+                             available: available, restricted: restricted, errors: &errors)
+        }
+        s.cardio = s.cardio.map {
+            validateActivity($0, in: "cardio", allowed: [.cardio], label: label,
+                             available: available, restricted: restricted, errors: &errors)
+        }
+        s.postWorkout = s.postWorkout.map {
+            validateActivity($0, in: "post_workout", allowed: [.stretch, .mobility], label: label,
+                             available: available, restricted: restricted, errors: &errors)
+        }
+        if Self.cardioMinutes(s) > sessionLengthMin {
+            errors.append("\(label): \(Self.cardioMinutes(s)) minutes of cardio is longer than the session.")
+        }
+
+        let estimate = Self.estimatedMinutes(s, catalog: catalog)
+        if estimate > Int(Double(sessionLengthMin) * 1.25) + 5 {
+            errors.append("\(label): estimated \(estimate) minutes is longer than the agreed \(sessionLengthMin).")
+        }
+        s.durationMin = sessionLengthMin
+        return errors
     }
 
     private func validateGoal(_ g: inout PlanProposal.GoalPart, available: Set<String>, restricted: Set<String>) -> [String] {

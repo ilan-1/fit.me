@@ -92,7 +92,7 @@ final class OnboardingFlow {
 
     var health = HealthSummary.notConnected
     var model: CoachModel
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
 
     private let context: ModelContext
     private let record: OnboardingRecord

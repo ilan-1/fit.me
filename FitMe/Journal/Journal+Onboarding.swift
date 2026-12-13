@@ -69,30 +69,8 @@ extension Journal {
         }
         var sessions: [Session] = []
         for part in p.sessions {
-            guard let date = CoachValidator.parseDay(part.date) else { continue }
-            let session = Session(date: date, kind: .gym, title: part.title, summary: part.summary,
-                                  plannedDurationMin: part.durationMin)
-            context.insert(session)
-            session.week = week(for: date)
-            addActivities(part.preWorkout, block: .preWorkout, to: session, catalog: catalog)
-            addActivities(part.cardio, block: .cardio, to: session, catalog: catalog)
-            addActivities(part.postWorkout, block: .postWorkout, to: session, catalog: catalog)
-            for (i, ex) in part.exercises.enumerated() {
-                guard let exercise = catalog[ex.key] else { continue }
-                let entry = ExerciseEntry(order: i, exercise: exercise, restSeconds: ex.restSeconds)
-                context.insert(entry)
-                entry.session = session
-                for (j, s) in ex.warmUp.enumerated() {
-                    let set = WorkoutSet(index: j + 1, type: .warmUp, plannedLoadKg: s.loadKg, plannedReps: s.reps)
-                    context.insert(set)
-                    set.entry = entry
-                }
-                for (j, s) in ex.working.enumerated() {
-                    let set = WorkoutSet(index: j + 1, type: .working, plannedLoadKg: s.loadKg, plannedReps: s.reps)
-                    context.insert(set)
-                    set.entry = entry
-                }
-            }
+            guard let session = insertPlannedSession(part, catalog: catalog) else { continue }
+            session.week = week(for: session.date)
             sessions.append(session)
         }
         // Week 2 outline lives on the next calendar week until that week is planned.
@@ -106,6 +84,36 @@ extension Journal {
                after: ["goal": g.statement, "sessions": String(sessions.count), "weekSummary": p.weekSummary],
                scope: .todayAndFuture, reason: "onboarding")
         return sessions
+    }
+
+    /// Writes one planned gym session from a plan's session part: pre-workout, cardio, post-workout
+    /// and the strength exercises with warm-up and working sets.
+    @discardableResult
+    func insertPlannedSession(_ part: PlanProposal.SessionPart, catalog: [String: Exercise]) -> Session? {
+        guard let date = CoachValidator.parseDay(part.date) else { return nil }
+        let session = Session(date: date, kind: .gym, title: part.title, summary: part.summary,
+                              plannedDurationMin: part.durationMin)
+        context.insert(session)
+        addActivities(part.preWorkout, block: .preWorkout, to: session, catalog: catalog)
+        addActivities(part.cardio, block: .cardio, to: session, catalog: catalog)
+        addActivities(part.postWorkout, block: .postWorkout, to: session, catalog: catalog)
+        for (i, ex) in part.exercises.enumerated() {
+            guard let exercise = catalog[ex.key] else { continue }
+            let entry = ExerciseEntry(order: i, exercise: exercise, restSeconds: ex.restSeconds)
+            context.insert(entry)
+            entry.session = session
+            for (j, s) in ex.warmUp.enumerated() {
+                let set = WorkoutSet(index: j + 1, type: .warmUp, plannedLoadKg: s.loadKg, plannedReps: s.reps)
+                context.insert(set)
+                set.entry = entry
+            }
+            for (j, s) in ex.working.enumerated() {
+                let set = WorkoutSet(index: j + 1, type: .working, plannedLoadKg: s.loadKg, plannedReps: s.reps)
+                context.insert(set)
+                set.entry = entry
+            }
+        }
+        return session
     }
 
     /// Writes pre-workout, cardio or post-workout items: one set per round, in reps or seconds.

@@ -6,7 +6,7 @@ import SwiftData
 @MainActor
 struct Journal {
     let context: ModelContext
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
 
     // MARK: Sessions
 

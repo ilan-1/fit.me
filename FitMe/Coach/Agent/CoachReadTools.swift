@@ -15,7 +15,7 @@ struct ToolInputError: LocalizedError {
 struct CoachReadTools {
     let context: ModelContext
     var health: CoachHealthSource?
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
     /// Collects every tool output of the turn, so proposals can check their evidence refs.
     var ledger: TurnLedger?
 

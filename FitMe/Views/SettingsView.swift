@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(CoachLabTools.flagKey) private var coachLab = false
     @AppStorage(CoachAgent.enabledKey) private var agentCoach = true
     @AppStorage(CoachApplyMode.storageKey) private var applyMode = CoachApplyMode.askFirst.rawValue
+    @AppStorage(AppClock.offsetKey) private var dayOffset = 0
     @State private var confirmRedo = false
     @State private var confirmErase = false
     @State private var exportURL: URL?
@@ -127,6 +128,7 @@ struct SettingsView: View {
                 if let mode = CoachApplyMode(rawValue: applyMode) {
                     Text(mode.blurb).eyebrow()
                 }
+                NavigationLink("What the coach remembers") { CoachMemoryView() }
                 if account.isSignedIn {
                     Button("Sign out", role: .destructive) { Task { await account.signOut() } }
                 }
@@ -273,6 +275,9 @@ struct SettingsView: View {
         Section {
             Group {
                 Toggle("Agent coach in the Coach tab", isOn: $agentCoach)
+                Stepper(value: $dayOffset, in: 0...60) {
+                    LabeledContent("Pretend today is", value: dayOffset == 0 ? "today" : "+\(dayOffset) day\(dayOffset == 1 ? "" : "s")")
+                }
                 Toggle("Coach lab (streaming and tools)", isOn: $coachLab)
                 if coachLab {
                     NavigationLink("Open Coach lab") { CoachLabView() }
@@ -282,7 +287,7 @@ struct SettingsView: View {
         } header: {
             header("Developer")
         } footer: {
-            Text("Agent coach: the Coach tab streams replies and looks things up in your journal and Apple Health (models that pass the tool check). Off uses the basic coach. Coach lab tries the streaming path with two test tools.").eyebrow()
+            Text("Agent coach: the Coach tab streams replies and looks things up in your journal and Apple Health (models that pass the tool check). Off uses the basic coach. Coach lab tries the streaming path with two test tools. Pretend today moves the app's date forward, to see a week end and the weekly review.").eyebrow()
         }
     }
     #endif
@@ -325,6 +330,7 @@ struct SettingsView: View {
         CoachThreadStore(context: context).clear()
         for p in (try? context.fetch(FetchDescriptor<CoachProposal>())) ?? [] { context.delete(p) }
         for c in (try? context.fetch(FetchDescriptor<GoalCheckpoint>())) ?? [] { context.delete(c) }
+        for f in (try? context.fetch(FetchDescriptor<CoachMemoryFact>())) ?? [] { context.delete(f) }
         try? context.save()
         exploringSample = false
         dismiss()

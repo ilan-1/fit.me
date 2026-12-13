@@ -39,7 +39,7 @@ final class CoachConversation {
     let session: Session
     private let context: ModelContext
     private let model: CoachModel
-    var now: () -> Date = { .now }
+    var now: () -> Date = { AppClock.now }
 
     init(session: Session, context: ModelContext, model: CoachModel) {
         self.session = session

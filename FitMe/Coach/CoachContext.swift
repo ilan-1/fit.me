@@ -229,7 +229,7 @@ struct CoachContextBuilder {
     let current: ExerciseEntry?
     var restSecondsLeft: Int?
     var recovery: RecoverySnapshot
-    var now: Date = .now
+    var now: Date = AppClock.now
 
     private var context: ModelContext { journal.context }
     private var blocks: CoachBlocks { CoachBlocks(journal: journal, recovery: recovery, now: now) }

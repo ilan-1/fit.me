@@ -88,5 +88,6 @@ enum JournalSchema {
         CoachItem.self,
         CoachProposal.self,
         GoalCheckpoint.self,
+        CoachMemoryFact.self,
     ]
 }

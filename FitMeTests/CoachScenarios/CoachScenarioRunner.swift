@@ -23,6 +23,8 @@ struct ScenarioResult {
     var toolOutputChars: [(name: String, chars: Int)] = []
     /// Tool schemas offered on the first call (plan tools only appear with a changeable session).
     var toolsOffered = 0
+    /// What each propose_* call returned (accepted, rejected and why), for the report.
+    var proposeOutputs: [String] = []
 
     var hardPassed: Bool { error == nil && !checks.contains { !$0.passed } }
     var rubricAverage: Double? {
@@ -44,6 +46,7 @@ struct ScenarioResult {
             "proposals": proposals,
             "tool_output_chars": toolOutputChars.map { ["tool": $0.name, "chars": $0.chars] },
             "tools_offered": toolsOffered,
+            "propose_outputs": proposeOutputs,
             "hard_passed": hardPassed, "passed": passed, "error": error.map { $0 as Any } ?? NSNull(),
         ]
     }
@@ -63,6 +66,9 @@ struct CoachScenarioRunner {
         log.scenarioID = scenario.id
         defer { log.scenarioID = nil }
 
+        let now = scenario.atWeekday.map { day in
+            JournalCalendar.calendar.date(byAdding: .hour, value: (day - 1) * 24 + 17, to: JournalCalendar.weekStart(for: self.now))!
+        } ?? self.now
         let schema = Schema(JournalSchema.models)
         let container = try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
         let context = container.mainContext
@@ -85,11 +91,12 @@ struct CoachScenarioRunner {
         var calls: [String] = []
         var outputs: [String] = []
         var outputChars: [(name: String, chars: Int)] = []
+        var proposeOutputs: [String] = []
         var steps = 0
         var error: String?
         let started = Date()
         for turn in scenario.turns {
-            await agent.send(turn, recovery: health.recovery)
+            await agent.send(turn, recovery: health.recovery, mode: scenario.mode)
             if let e = agent.error { error = e; break }
             if let r = agent.lastResult {
                 calls += r.toolCalls.map(\.name)
@@ -97,7 +104,10 @@ struct CoachScenarioRunner {
                 for item in r.newItems where item["type"]?.stringValue == "function_call_output" {
                     let id = item["call_id"]?.stringValue ?? ""
                     outputChars.append((names[id] ?? "tool", (item["output"]?.stringValue ?? "").count))
-                    outputs.append("\(names[id] ?? "tool"): " + String((item["output"]?.stringValue ?? "").prefix(1500)))
+                    if (names[id] ?? "").hasPrefix("propose_") {
+                        proposeOutputs.append("\(names[id] ?? ""): " + String((item["output"]?.stringValue ?? "").prefix(1500)))
+                    }
+                    outputs.append("\(names[id] ?? "tool"): " + String((item["output"]?.stringValue ?? "").prefix(4000)))
                 }
                 steps += r.steps
             }
@@ -115,7 +125,9 @@ struct CoachScenarioRunner {
             + Self.checkProposals(scenario.expect, proposed)
         if !proposed.isEmpty {
             outputs.append("Proposed changes (validated by the app): " + proposed.map {
-                "\($0.title) [\($0.reason.code)] \($0.isApplied ? "applied" : "waiting for the user")"
+                "\($0.title) [\($0.reason.code): \($0.reason.text)]"
+                    + ($0.weekSession.map { w in " (phase \(w.phase); per lift: " + w.exerciseReasons.map { "\($0.key): \($0.value.text)" }.sorted().joined(separator: "; ") + ")" } ?? "")
+                    + " \($0.isApplied ? "applied" : "waiting for the user")"
             }.joined(separator: "; "))
         }
 
@@ -136,8 +148,9 @@ struct CoachScenarioRunner {
             checks: checks, grades: grades, graderUsage: graderUsage, error: error,
             proposals: proposed.map { "\($0.title) [\($0.reason.code); \($0.reason.evidence.joined(separator: ", "))] \($0.isApplied ? "applied" : "pending")" },
             toolOutputChars: outputChars,
-            toolsOffered: CoachReadTools(context: context, now: { now }).tools.count
-                + (CoachPlanTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID()).hasChangeableSession ? CoachPlanTools.names.count : 0))
+            toolsOffered: CoachReadTools(context: context, now: { now }).tools.count + 4
+                + (CoachPlanTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID()).hasChangeableSession ? CoachPlanTools.names.count : 0),
+            proposeOutputs: proposeOutputs)
     }
 
     static func checkProposals(_ e: CoachScenario.Expect, _ changes: [ProposedChange]) -> [(name: String, passed: Bool)] {
@@ -174,6 +187,35 @@ struct CoachScenarioRunner {
             out.append(("roadmap goes \(dir > 0 ? "up" : "down") week by week", ordered && fromNow))
         }
         if e.proposesGoal { out.append(("proposed a new goal", changes.contains { $0.op == .setGoal })) }
+        let week = changes.compactMap(\.weekSession)
+        if let range = e.weekSessions {
+            out.append(("planned \(range.lowerBound)-\(range.upperBound) sessions", range.contains(week.count)))
+        }
+        if let phase = e.weekPhase, !week.isEmpty {
+            out.append(("week phase \(phase)", week.allSatisfy { $0.phase == phase }))
+        } else if e.weekPhase != nil {
+            out.append(("week phase \(e.weekPhase!)", false))
+        }
+        for key in e.weekExcludes {
+            out.append(("no \(key) in the week", !week.contains { $0.session.exercises.contains { $0.key == key } }))
+        }
+        if !e.weekAvoidWeekdays.isEmpty {
+            let cal = JournalCalendar.calendar
+            let days = week.compactMap { CoachValidator.parseDay($0.session.date) }.map { d -> Int in
+                let w = cal.component(.weekday, from: d)
+                return w == 1 ? 7 : w - 1
+            }
+            out.append(("no session on weekday \(e.weekAvoidWeekdays.map(String.init).joined(separator: "/"))",
+                        !days.contains { e.weekAvoidWeekdays.contains($0) }))
+        }
+        for key in e.weekNoIncrease {
+            let ups = week.filter { spec in
+                guard let last = spec.lastLoads[key], let ex = spec.session.exercises.first(where: { $0.key == key }),
+                      let top = ex.working.map(\.loadKg).max() else { return false }
+                return top > last + 0.001
+            }
+            out.append(("no increase on \(key) in the week", ups.isEmpty))
+        }
         if let applied = e.applied, !changes.isEmpty {
             out.append((applied ? "changes applied at once" : "nothing applied before the user taps",
                         applied ? changes.allSatisfy(\.isApplied) : !changes.contains(where: \.isApplied)))
@@ -209,6 +251,11 @@ struct CoachScenarioRunner {
         }
         if let numbers = e.numbers?(context), !numbers.isEmpty {
             out.append(("quotes " + numbers.joined(separator: "|"), numbers.contains { lower.contains($0.lowercased()) }))
+        }
+        if !e.remembersAny.isEmpty {
+            let facts = ((try? context.fetch(FetchDescriptor<CoachMemoryFact>())) ?? []).filter(\.isActive).map { $0.text.lowercased() }
+            out.append(("remembered a fact with " + e.remembersAny.joined(separator: "|"),
+                        facts.contains { f in e.remembersAny.contains { f.contains($0.lowercased()) } }))
         }
         return out
     }

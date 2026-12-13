@@ -45,7 +45,7 @@ struct ProgressScreen: View {
 
     private var streakCard: some View {
         let target = schedules.first?.weeklySessionTarget ?? 0
-        let weeks = journal.sessionsDonePerWeek(weeks: 26, now: .now)
+        let weeks = journal.sessionsDonePerWeek(weeks: 26, now: AppClock.now)
         let streak = Metrics.streak(sessionsDonePerWeek: weeks, weeklyTarget: target)
         return HStack(spacing: Theme.Spacing.l) {
             Text("\(streak)").font(Theme.Typography.dataHero).foregroundStyle(Theme.Palette.accent)
@@ -81,7 +81,7 @@ struct ProgressScreen: View {
                 case .consistency:
                     if let weeks = goal.targetWeeks {
                         let target = schedules.first?.weeklySessionTarget ?? 0
-                        let streak = Metrics.streak(sessionsDonePerWeek: journal.sessionsDonePerWeek(weeks: 26, now: .now),
+                        let streak = Metrics.streak(sessionsDonePerWeek: journal.sessionsDonePerWeek(weeks: 26, now: AppClock.now),
                                                     weeklyTarget: target)
                         GoalMeter(done: min(streak, weeks), total: weeks, caption: "weeks in a row")
                     }
@@ -101,7 +101,7 @@ struct ProgressScreen: View {
 
     private var volumeCard: some View {
         let cal = JournalCalendar.calendar
-        let thisWeek = JournalCalendar.weekStart(for: .now)
+        let thisWeek = JournalCalendar.weekStart(for: AppClock.now)
         let rows: [(Date, Double)] = (0..<5).reversed().map { back in
             let start = cal.date(byAdding: .weekOfYear, value: -back, to: thisWeek)!
             let end = cal.date(byAdding: .weekOfYear, value: 1, to: start)!

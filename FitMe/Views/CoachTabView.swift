@@ -32,7 +32,9 @@ struct CoachTabView: View {
         }
         .task(id: "\(account.isSignedIn)|\(account.activeModel)|\(agentEnabled)") {
             await chooseCoach()
+            sendPendingRequest()
         }
+        .onChange(of: chrome.coachRequest) { sendPendingRequest() }
         .confirmationDialog("Clear the conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear conversation", role: .destructive) { chat?.clear() }
         } message: {
@@ -194,6 +196,19 @@ struct CoachTabView: View {
         .padding(.vertical, Theme.Spacing.s)
         .background(Theme.Palette.background)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
+    }
+
+    /// The weekly review button on Plan leaves a request here.
+    private func sendPendingRequest() {
+        guard let request = chrome.coachRequest, let chat, !chat.isWaiting else { return }
+        chrome.coachRequest = nil
+        Task {
+            if let agent = chat as? CoachAgent {
+                await agent.send(request.text, recovery: health.recovery, mode: request.mode)
+            } else {
+                await chat.send(request.text, recovery: health.recovery)
+            }
+        }
     }
 
     private func send(_ message: String, chat: any CoachTabModel) {

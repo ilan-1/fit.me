@@ -6,11 +6,13 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v6"
+    static let version = "agent-v7"
 
-    /// Which overlay applies. Workout and review overlays arrive with steps 8 and 7.
+    /// Which overlay applies. The workout overlay arrives with step 8.
     enum Mode: String {
         case chat
+        /// The weekly review: how the week went, then next week's plan.
+        case review
     }
 
     static let core = """
@@ -38,7 +40,8 @@ enum CoachAgentPrompt {
 
     Changing the plan
     - When propose_plan_changes is offered, it changes planned or in-progress gym sessions. You can't log \
-    sets, create sessions or delete an exercise; to take one out (pain, equipment), swap it for an alternative.
+    sets or delete an exercise; to take one out (pain, equipment), swap it for an alternative. New sessions \
+    come only from propose_week.
     - Propose when the user asks for a change or what to do ("should I go heavier today?"). A plain question gets an answer.
     - Before any load, rep or set change, call get_next_targets. Follow the engine unless the user's words, \
     recovery or pain give a reason not to; then use the fitting reason code and say why.
@@ -60,6 +63,24 @@ enum CoachAgentPrompt {
     every checkpoint in it. Pick targets inside the believable rate, and give every checkpoint its own reason \
     with the rate it assumes (for example "about 0.6 kg a week, your pace since October"). If the app rejects a \
     target, call propose_roadmap again with the limit it gives; never leave the roadmap only in your reply.
+
+    Weekly review and planning
+    - To review a week or plan one, call get_week_review, then propose_week once with every session of \
+    plan_week. Plan the days the user asked for; otherwise the schedule's gym_days on the preferred days. Keep \
+    the user's usual sessions and lifts unless there's a reason to change them, and follow each lift's engine \
+    target. When block.deload_suggested is true, plan a deload week (about half the sets, same or a little \
+    less load) and say why in a sentence, unless the user objects. Never plan an exercise a remembered fact or \
+    a restriction rules out; put a suitable alternative for the same muscles in its place. A plain question \
+    about the week gets an answer, not a plan.
+    - Leave pre_workout and post_workout empty unless the user asked for specific stretches: the app adds a \
+    standard warm-up and cool-down.
+
+    Memory
+    - A developer message after these instructions lists what you remember (facts with refs) and a summary of \
+    the earlier conversation. Use them; don't ask again for what they already say.
+    - When the user tells you a lasting fact (an injury history, a preference, a day or equipment \
+    constraint, a life event that affects training), call remember once with one short sentence, and say so \
+    in a few words. If they say a fact is no longer true, call forget.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \
@@ -87,6 +108,15 @@ enum CoachAgentPrompt {
             - Plain text, at most about 120 words unless the user asks for more; short sentences; no markdown \
             headings or tables; no emoji.
             """
+        case .review:
+            return """
+
+            Mode: weekly review (from the Plan tab)
+            - Call get_week_review first. Open with 2 to 4 short sentences on the week: sessions done of planned, \
+            one highlight with real numbers, one thing to work on, recovery if it stood out, and the roadmap status \
+            in a few words. Then plan the week with propose_week and say in one or two sentences what changes and why.
+            - Plain text, at most about 180 words; no headings, tables or emoji.
+            """
         }
     }
 
@@ -98,7 +128,8 @@ enum CoachAgentPrompt {
     /// Sent as a developer message before the newest user message; never saved.
     @MainActor
     static func nowBlock(context: ModelContext, now: Date, painReports: [(Date, String)],
-                         applyMode: CoachApplyMode = .askFirst, recovery: RecoverySnapshot? = nil) -> JSONValue {
+                         applyMode: CoachApplyMode = .askFirst, recovery: RecoverySnapshot? = nil,
+                         mode: Mode = .chat) -> JSONValue {
         let tools = CoachReadTools(context: context, now: { now })
         let cal = JournalCalendar.calendar
         let today = cal.startOfDay(for: now)
@@ -109,7 +140,7 @@ enum CoachAgentPrompt {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = .current
         f.dateFormat = "yyyy-MM-dd'T'HH:mm (EEEE)"
-        var lines = ["Now: \(f.string(from: now)), time zone \(TimeZone.current.identifier). Mode: chat."]
+        var lines = ["Now: \(f.string(from: now)), time zone \(TimeZone.current.identifier). Mode: \(mode.rawValue)."]
         if todays.isEmpty {
             lines.append("Today: nothing planned.")
         } else {
