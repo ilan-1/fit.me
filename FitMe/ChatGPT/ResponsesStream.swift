@@ -205,9 +205,15 @@ struct ResponsesStreamParser {
             isComplete = true
             return [.completed(turn(response: event["response"]))]
         case "response.failed":
+            #if DEBUG
+            print("FITME-STREAM response.failed: \((event["response"]?["error"] ?? event).jsonText.prefix(500))")
+            #endif
             throw ChatGPTError.from(json: (event["response"] ?? event).any, status: 200)
         case "error":
-            throw ChatGPTError.from(json: ["error": event.any], status: 200)
+            #if DEBUG
+            print("FITME-STREAM error event: \(event.jsonText.prefix(500))")
+            #endif
+            throw ChatGPTError.from(json: ["error": (event["error"] ?? event).any], status: 200)
         case "response.incomplete":
             throw ChatGPTError.incomplete
         default:

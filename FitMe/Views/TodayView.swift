@@ -117,7 +117,18 @@ struct TodayView: View {
     }
 
     private func exercises(_ session: Session) -> some View {
-        SessionOutline(session: session).card()
+        SessionOutline(session: session, suggestions: suggestions(for: session)).card()
+    }
+
+    /// The progression engine's next targets for today's lifts, before the workout is done.
+    private func suggestions(for session: Session) -> [UUID: Progression.Suggestion] {
+        guard !session.status.isFinished else { return [:] }
+        let advisor = ProgressionAdvisor(context: context, recovery: health.recovery)
+        var out: [UUID: Progression.Suggestion] = [:]
+        for entry in session.entries(in: .main) {
+            if let s = advisor.suggestion(for: entry) { out[entry.id] = s }
+        }
+        return out
     }
 
     private var restCard: some View {
@@ -267,6 +278,8 @@ enum SessionText {
 /// The session block by block: pre-workout, strength, cardio, post-workout.
 struct SessionOutline: View {
     let session: Session
+    /// Suggested next targets by entry id (Today shows them; other screens pass none).
+    var suggestions: [UUID: Progression.Suggestion] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -276,15 +289,64 @@ struct SessionOutline: View {
                         Label(block.label, systemImage: WorkoutView.icon(block)).overline()
                     }
                     ForEach(session.entries(in: block), id: \.id) { entry in
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(entry.exerciseName)
-                                .font(block == .main ? Theme.Typography.bodyStrong : Theme.Typography.body)
-                            Spacer()
-                            Text(SessionText.entryLine(entry)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(entry.exerciseName)
+                                    .font(block == .main ? Theme.Typography.bodyStrong : Theme.Typography.body)
+                                Spacer()
+                                Text(SessionText.entryLine(entry)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                            }
+                            if let s = suggestions[entry.id] {
+                                SuggestedLine(suggestion: s, matchesPlan: SuggestedLine.matches(s, entry),
+                                              plan: SuggestedLine.matches(s, entry) ? nil : SessionText.entryLine(entry))
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/// The progression engine's suggestion under a lift: the target, an arrow, and why.
+struct SuggestedLine: View {
+    let suggestion: Progression.Suggestion
+    var matchesPlan = false
+    /// The planned target, shown when it differs, so the arrow (which compares with last time)
+    /// isn't read as a change from the plan.
+    var plan: String?
+
+    static func matches(_ s: Progression.Suggestion, _ e: ExerciseEntry) -> Bool {
+        let w = e.workingSets
+        guard let top = w.map(\.targetLoadKg).max(), let reps = w.map(\.targetReps).max() else { return false }
+        return abs(top - s.loadKg) < 0.01 && reps == s.reps && w.count == s.sets
+    }
+
+    private var arrow: String {
+        switch suggestion.direction {
+        case .up: "▲"
+        case .down: "▼"
+        case .same: "="
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Text(arrow).foregroundStyle(suggestion.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
+                Text("Suggested \(suggestion.target)")
+                if matchesPlan { Text("· matches plan").foregroundStyle(Theme.Palette.mute) }
+            }
+            .font(Theme.Typography.dataSmall)
+            if let plan, !matchesPlan {
+                Text("Plan \(plan)").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+            }
+            Text(suggestion.text)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Palette.mute)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Suggested \(suggestion.target). \(suggestion.text)")
     }
 }
