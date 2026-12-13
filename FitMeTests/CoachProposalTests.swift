@@ -18,8 +18,8 @@ final class CoachProposalTests: XCTestCase {
     private func fixture() -> ScenarioFixture { ScenarioFixture(context: context, now: now) }
 
     private func tools(_ mode: CoachApplyMode = .askFirst, health: RecoverySnapshot = RecoverySnapshot(),
-                       ledger: TurnLedger = TurnLedger()) -> CoachPlanTools {
-        CoachPlanTools(context: context, health: FixedHealth(recovery: health), now: { self.now }, ledger: ledger,
+                       ledger: TurnLedger? = nil) -> CoachPlanTools {
+        CoachPlanTools(context: context, health: FixedHealth(recovery: health), now: { self.now }, ledger: ledger ?? TurnLedger(),
                        turnID: UUID(), applyMode: mode)
     }
 
