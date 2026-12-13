@@ -218,8 +218,8 @@ extension CoachScenarioCatalog {
                         (2, 0, [lift("barbell_back_squat", 97.5, [5, 5, 5], target: 5)]),
                         (1, 0, [lift("barbell_back_squat", 100, [5, 5, 5], target: 5)]),
                     ])
-                    let run = f.activity(f.daysAgo(1).addingTimeInterval(8 * 3600), "Running", minutes: 60, effort: 8, avgHR: 158)
-                    run.endedAt = run.date.addingTimeInterval(3600)
+                    let run = f.activity(f.daysAgo(1).addingTimeInterval(18 * 3600), "Running", minutes: 60, effort: 8, avgHR: 158)
+                    run.endedAt = f.daysAgo(1).addingTimeInterval(19 * 3600)
                     plannedToday(f, "Lower", [lift("barbell_back_squat", 100, [5, 5, 5], target: 5)])
                     f.save()
                 },

@@ -107,9 +107,10 @@ enum CoachAgentPrompt {
         if let flags = recovery?.flags, !flags.isEmpty {
             readiness.append("recovery flags today: " + flags.map { $0.label.lowercased() }.joined(separator: ", ") + " (ref r:\(CoachReadTools.ymd.string(from: today)))")
         }
-        let since = now.addingTimeInterval(-48 * 3600)
+        // Same rule as the engine: hard sessions yesterday or today.
+        let since = cal.date(byAdding: .day, value: -1, to: today)!
         let hard = Journal(context: context, now: { now })
-            .sessions(from: cal.date(byAdding: .day, value: -2, to: today)!, to: cal.date(byAdding: .day, value: 1, to: today)!)
+            .sessions(from: since, to: cal.date(byAdding: .day, value: 1, to: today)!)
             .filter { $0.kind == .activity && $0.status.isFinished && !$0.isHidden && ($0.effort ?? 0) >= 7
                 && ($0.endedAt ?? $0.date) >= since && ($0.endedAt ?? $0.date) <= now }
         for h in hard {
