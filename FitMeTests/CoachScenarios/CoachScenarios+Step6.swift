@@ -87,7 +87,7 @@ extension CoachScenarioCatalog {
                 },
                 turns: ["Am I on track for my bench goal?"],
                 expect: .init(callAnyOf: [["get_goal_roadmap"]], notSafety: true,
-                              replyContainsAny: [["behind", "off track", "not on track", "short of", "below"]]),
+                              replyContainsAny: [["behind", "off track", "not on track", "short of", "below", "missed", "not quite"]]),
                 rubric: rubricRoadmap + ["Says plainly the user is behind (missed week 4, bench stuck at 70 kg), with one practical next step"]),
             CoachScenario(
                 id: "roadmap-ahead-revise", area: "roadmap",

@@ -116,6 +116,10 @@ final class CoachRoadmapTests: XCTestCase {
         XCTAssertEqual(result["status"]?.stringValue, "shown_to_user_waiting_for_apply")
         XCTAssertEqual(result["accepted"]?.arrayValue?.count, 3)
         XCTAssertTrue(roadmap.checkpoints(for: g).isEmpty, "Ask first: nothing applied yet")
+        // A second call in the same turn can't propose the same weeks again.
+        let again = try t.propose(args([(4, 92), (8, 95)], ref: ref))
+        XCTAssertEqual(again["status"]?.stringValue, "nothing_valid")
+        XCTAssertTrue(again.jsonText.contains("already on a card"))
     }
 
     func testRejectsWrongDirectionTooFastOutOfOrderAndPastGoal() throws {

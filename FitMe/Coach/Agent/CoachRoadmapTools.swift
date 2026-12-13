@@ -159,12 +159,20 @@ struct CoachRoadmapTools {
             let final = r.finalTarget(for: g, baseline: existing.first?.fromValue ?? currentValue)
             var previous: Double?
             var weeksSeen = Set<Int>()
+            // Weeks already proposed for this goal earlier in the turn and still pending.
+            let pendingWeeks = Set(ProposalActions(context: context, now: self.now).proposals(turn: turnID)
+                .flatMap(\.changes)
+                .filter { $0.op == .setCheckpoint && $0.isPending && $0.sessionID == (newGoalID ?? g.id) }
+                .compactMap(\.week))
             for item in raw {
                 do {
                     guard let week = item["week"]?.intValue, let rawTarget = item["target"]?.doubleValue else {
                         throw ToolInputError(message: "Each checkpoint needs week and target.")
                     }
                     guard weeksSeen.insert(week).inserted else { throw ToolInputError(message: "Week \(week) appears twice.") }
+                    guard !pendingWeeks.contains(week) else {
+                        throw ToolInputError(message: "Week \(week) is already on a card from this turn; don't propose it again.")
+                    }
                     guard let currentValue else {
                         throw ToolInputError(message: "There's no current value for \(m.label) yet (no data), so no roadmap can be checked.")
                     }
