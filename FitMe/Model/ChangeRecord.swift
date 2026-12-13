@@ -22,6 +22,13 @@ final class ChangeRecord {
     var coachRequestID: UUID?
     /// Set when this record is an undo.
     var reverts: UUID?
+    /// Coach changes (step 4): a reason code (Progression codes plus time, equipment,
+    /// preference, goal, variety), the evidence refs it rests on, the rule applied and the
+    /// proposal it came from. Empty on everything else.
+    var reasonCode: String?
+    var evidence: [String] = []
+    var principle: String?
+    var proposalID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -51,6 +58,11 @@ final class ChangeRecord {
         self.reverts = reverts
     }
 
+    var why: CoachReason? {
+        guard let code = reasonCode else { return nil }
+        return CoachReason(code: code, text: reason, evidence: evidence, principle: principle ?? "")
+    }
+
     var actor: ChangeActor { ChangeActor(rawValue: actorRaw) ?? .user }
     var scope: ChangeScope { ChangeScope(rawValue: scopeRaw) ?? .none }
     var journalAction: JournalAction? { JournalAction(rawValue: action) }
@@ -74,5 +86,6 @@ enum JournalSchema {
         OnboardingRecord.self,
         CoachThread.self,
         CoachItem.self,
+        CoachProposal.self,
     ]
 }

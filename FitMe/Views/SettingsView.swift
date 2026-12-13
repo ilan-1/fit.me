@@ -17,6 +17,7 @@ struct SettingsView: View {
     @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
     @AppStorage(CoachLabTools.flagKey) private var coachLab = false
     @AppStorage(CoachAgent.enabledKey) private var agentCoach = true
+    @AppStorage(CoachApplyMode.storageKey) private var applyMode = CoachApplyMode.askFirst.rawValue
     @State private var confirmRedo = false
     @State private var confirmErase = false
     @State private var exportURL: URL?
@@ -119,6 +120,12 @@ struct SettingsView: View {
                 }
                 if let current = CoachTone(rawValue: tone) {
                     Text(current.blurb).eyebrow()
+                }
+                Picker("Apply coach changes", selection: $applyMode) {
+                    ForEach(CoachApplyMode.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                if let mode = CoachApplyMode(rawValue: applyMode) {
+                    Text(mode.blurb).eyebrow()
                 }
                 if account.isSignedIn {
                     Button("Sign out", role: .destructive) { Task { await account.signOut() } }
@@ -316,6 +323,7 @@ struct SettingsView: View {
         Journal(context: context).clearForOnboarding()
         for record in (try? context.fetch(FetchDescriptor<OnboardingRecord>())) ?? [] { context.delete(record) }
         CoachThreadStore(context: context).clear()
+        for p in (try? context.fetch(FetchDescriptor<CoachProposal>())) ?? [] { context.delete(p) }
         try? context.save()
         exploringSample = false
         dismiss()

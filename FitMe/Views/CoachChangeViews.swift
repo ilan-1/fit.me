@@ -1,0 +1,221 @@
+import SwiftData
+import SwiftUI
+
+/// Turns an evidence ref into a line the user can read, from the journal itself (never from
+/// model prose): "Bench press, Mon 30 Nov: 77.5 kg × 5, 5, 5 at RIR 2".
+@MainActor
+enum EvidenceText {
+    static func line(_ ref: String, context: ModelContext) -> String {
+        let parts = ref.split(separator: ":", maxSplits: 2).map(String.init)
+        let fmt = Date.FormatStyle().weekday(.abbreviated).day().month(.abbreviated)
+        func date(_ s: String) -> Date? { CoachReadTools.ymd.date(from: String(s.prefix(10))) }
+        switch parts.first {
+        case "h" where parts.count == 3:
+            let key = parts[1]
+            let name = Journal(context: context).exercise(key: key)?.name ?? key
+            guard let d = date(parts[2]) else { return name }
+            let exposure = ProgressionAdvisor(context: context, now: .distantFuture).exposures(of: key)
+                .first { JournalCalendar.calendar.isDate($0.date, inSameDayAs: d) }
+            return "\(name), \(d.formatted(fmt))" + (exposure.map { ": " + Progression.describe($0) } ?? "")
+        case "s":
+            guard parts.count >= 2, let d = date(parts[1]) else { return "A session" }
+            let read = CoachReadTools(context: context)
+            if let s = read.session(ref: ref) {
+                return "\(s.activityType ?? s.title), \(d.formatted(fmt)) (\(s.statusRaw))"
+            }
+            return "Session on \(d.formatted(fmt))"
+        case "r":
+            return parts.count >= 2 ? "Recovery from Apple Health, \(date(parts[1])?.formatted(fmt) ?? parts[1])" : "Recovery"
+        case "k": return "Your consistency"
+        case "p": return "Progress: " + (parts.count >= 2 ? parts[1].replacingOccurrences(of: "_", with: " ") : "trend")
+        case "goal": return "Your goal"
+        case "c": return "An earlier change"
+        case "profile": return "Your profile"
+        default: return ref
+        }
+    }
+}
+
+/// The reason behind a change: what changed, why, the evidence and the rule.
+struct WhyDetails: View {
+    @Environment(\.modelContext) private var context
+    let reason: CoachReason
+    var engine: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(reason.text).font(Theme.Typography.body).fixedSize(horizontal: false, vertical: true)
+            ForEach(reason.evidence, id: \.self) { ref in
+                Label(EvidenceText.line(ref, context: context), systemImage: "doc.text.magnifyingglass")
+                    .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 6) {
+                Pill(text: reason.label, tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
+                Text(reason.principle).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            if let engine {
+                Text("Engine suggested \(engine)").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            }
+        }
+    }
+}
+
+/// The coach's proposal in chat: each change with its reason, Apply all / Not now, or, once
+/// applied, a tick and Undo.
+struct ProposalCard: View {
+    let proposal: CoachProposal
+    let chat: any CoachTabModel
+
+    var body: some View {
+        let changes = proposal.changes
+        let pending = changes.filter(\.isPending)
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text(proposal.summary).font(Theme.Typography.bodyStrong)
+            ForEach(changes) { c in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(arrow(c.direction)).foregroundStyle(c.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
+                        Text(c.title).font(Theme.Typography.dataSmall).fixedSize(horizontal: false, vertical: true)
+                    }
+                    WhyDetails(reason: c.reason, engine: c.engine)
+                    HStack {
+                        if c.isApplied {
+                            Label("Applied", systemImage: "checkmark").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.success)
+                            Spacer()
+                            Button("Undo") { chat.undoChange(proposal, change: c.id) }.font(Theme.Typography.caption)
+                        } else if c.undone {
+                            Label("Undone", systemImage: "arrow.uturn.backward").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                        } else if c.dismissed {
+                            Text("Not applied").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                        } else if pending.count > 1 {
+                            Button("Apply this one") { chat.applyProposal(proposal, change: c.id) }
+                                .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.signalText)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                if c.id != changes.last?.id { Divider() }
+            }
+            if !pending.isEmpty {
+                HStack(spacing: Theme.Spacing.s) {
+                    Button(pending.count > 1 ? "Apply all" : "Apply") { chat.applyProposal(proposal, change: nil) }
+                        .buttonStyle(PrimaryButtonStyle.signal)
+                    Button("Not now") { chat.dismissProposal(proposal) }
+                        .buttonStyle(GhostButtonStyle())
+                }
+            }
+        }
+        .padding(Theme.Spacing.m)
+        .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.Palette.line))
+    }
+
+    private func arrow(_ d: Progression.Direction) -> String {
+        switch d {
+        case .up: "▲"
+        case .down: "▼"
+        case .same: "="
+        }
+    }
+}
+
+/// A coach change on Today or in a session: arrow, new target and "Why", opening the card.
+struct CoachChangeLine: View {
+    let change: ChangeRecord
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: {
+            HStack(spacing: 4) {
+                Text(CoachChangeText.arrow(change)).foregroundStyle(Theme.Palette.signalText)
+                Text("Coach: \(CoachChangeText.short(change))").foregroundStyle(Theme.Palette.ink)
+                Text("· Why").foregroundStyle(Theme.Palette.signalText)
+            }
+            .font(Theme.Typography.dataSmall)
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showing) { WhySheet(change: change) }
+    }
+}
+
+struct WhySheet: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    let change: ChangeRecord
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    Text(CoachChangeText.short(change)).font(Theme.Typography.heading)
+                    if let why = change.why { WhyDetails(reason: why) }
+                    Text("Changed by the coach, \(change.at.formatted(date: .abbreviated, time: .shortened))")
+                        .eyebrow()
+                    if !Journal(context: context).isUndone(change) {
+                        Button("Undo this change") {
+                            if Journal(context: context).undoCoachChange(change) {
+                                try? context.save()
+                                dismiss()
+                            }
+                        }
+                        .buttonStyle(GhostButtonStyle())
+                    }
+                }
+                .padding(Theme.Spacing.l)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Theme.Palette.background)
+            .navigationTitle("Why")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Short words for coach change records.
+enum CoachChangeText {
+    static func arrow(_ c: ChangeRecord) -> String {
+        switch direction(c) {
+        case .up: "▲"
+        case .down: "▼"
+        case .same: "="
+        }
+    }
+
+    static func direction(_ c: ChangeRecord) -> Progression.Direction {
+        switch c.journalAction {
+        case .coachAddSets: return .up
+        case .coachRemoveSets: return .down
+        case .reviseTargets:
+            let key = c.after.keys.sorted().first { $0.hasSuffix(".targetLoadKg") }
+            let b = key.flatMap { c.before[$0] }.flatMap(Double.init) ?? 0
+            let a = key.flatMap { c.after[$0] }.flatMap(Double.init) ?? 0
+            if a > b + 0.001 { return .up }
+            if a < b - 0.001 { return .down }
+            let rk = c.after.keys.sorted().first { $0.hasSuffix(".targetReps") }
+            let br = rk.flatMap { c.before[$0] }.flatMap(Int.init) ?? 0
+            let ar = rk.flatMap { c.after[$0] }.flatMap(Int.init) ?? 0
+            return ar > br ? .up : ar < br ? .down : .same
+        default: return .same
+        }
+    }
+
+    static func short(_ c: ChangeRecord) -> String {
+        switch c.journalAction {
+        case .reviseTargets:
+            let lk = c.after.keys.sorted().first { $0.hasSuffix(".targetLoadKg") }
+            let rk = c.after.keys.sorted().first { $0.hasSuffix(".targetReps") }
+            let load = lk.flatMap { c.after[$0] }.flatMap(Double.init) ?? 0
+            let reps = rk.flatMap { c.after[$0] }.flatMap(Int.init) ?? 0
+            return "\(c.targetIDs.count) × \(Load.set(load, reps))"
+        case .coachAddSets: return "+\(c.after["sets"] ?? "1") set\(c.after["sets"] == "1" ? "" : "s")"
+        case .coachRemoveSets: return "−\(c.after["sets"] ?? "1") set\(c.after["sets"] == "1" ? "" : "s")"
+        case .swapExercise: return "swapped exercise"
+        case .moveSession: return "moved to another day"
+        default: return c.action
+        }
+    }
+}

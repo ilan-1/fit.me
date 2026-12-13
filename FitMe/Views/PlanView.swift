@@ -3,6 +3,7 @@ import SwiftUI
 
 /// This week day by day, and earlier weeks. Any past day opens for editing.
 struct PlanView: View {
+    @Environment(\.modelContext) private var context
     @Query(sort: \Session.date) private var sessions: [Session]
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
     @State private var tool: WorkoutTool?
@@ -106,6 +107,8 @@ struct PlanView: View {
             if s.cardioMinutes > 0 { parts.append("\(s.cardioMinutes) min cardio") }
             if !s.entries(in: .preWorkout).isEmpty || !s.entries(in: .postWorkout).isEmpty { parts.append("stretches") }
             parts.append("\(s.plannedDurationMin) min")
+            let changed = Journal(context: context).coachChanges(for: s).count
+            if changed > 0 { parts.append("▲ \(changed) coach change\(changed == 1 ? "" : "s") · tap for why") }
             return parts.joined(separator: " · ")
         }
     }

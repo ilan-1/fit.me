@@ -198,12 +198,34 @@ struct Journal {
         scope: ChangeScope,
         reason: String = "",
         coachRequestID: UUID? = nil,
-        reverts: UUID? = nil
+        reverts: UUID? = nil,
+        why: CoachReason? = nil,
+        proposalID: UUID? = nil
     ) {
-        context.insert(ChangeRecord(
+        _ = insertRecord(action, actor: actor, targets: targets, session: session, before: before, after: after,
+                         scope: scope, reason: reason, coachRequestID: coachRequestID, reverts: reverts,
+                         why: why, proposalID: proposalID)
+    }
+
+    /// Like `record`, returning the new record (coach changes keep its id to undo it later).
+    @discardableResult
+    func insertRecord(
+        _ action: JournalAction, actor: ChangeActor, targets: [UUID], session: Session?,
+        before: [String: String] = [:], after: [String: String] = [:], scope: ChangeScope, reason: String = "",
+        coachRequestID: UUID? = nil, reverts: UUID? = nil, why: CoachReason? = nil, proposalID: UUID? = nil
+    ) -> ChangeRecord {
+        let r = ChangeRecord(
             at: now(), actor: actor, action: action, targetIDs: targets, sessionID: session?.id,
-            before: before, after: after, scope: scope, reason: reason, coachRequestID: coachRequestID, reverts: reverts
-        ))
+            before: before, after: after, scope: scope, reason: why?.text ?? reason, coachRequestID: coachRequestID, reverts: reverts
+        )
+        if let why {
+            r.reasonCode = why.code
+            r.evidence = why.evidence
+            r.principle = why.principle
+        }
+        r.proposalID = proposalID
+        context.insert(r)
+        return r
     }
 }
 

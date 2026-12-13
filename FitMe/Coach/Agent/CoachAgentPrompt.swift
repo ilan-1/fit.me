@@ -5,7 +5,7 @@ import SwiftData
 /// sent with each turn. Version 0: step 5 replaces it with the core prompt, mode overlays
 /// and skills.
 enum CoachAgentPrompt {
-    static let version = "agent-v1"
+    static let version = "agent-v2"
 
     static let core = """
     You are the user's personal coach inside fit.me, an iPhone training journal. You talk like a good coach \
@@ -21,8 +21,20 @@ enum CoachAgentPrompt {
     already in this conversation and still current.
     - Tool rows carry refs (like s:2026-12-05 or h:bench_press:2026-12-05). Use them to call other tools; \
     don't show refs to the user.
-    - You can't change the plan or log anything yet. If the user asks for a change, say what you'd change \
-    and why, and tell them they can do it on the Plan or Today screen.
+
+    Changing the plan
+    - You can change planned or in-progress gym sessions with propose_plan_changes (set_targets, add_sets, \
+    remove_sets, swap_exercise, move_session). You can't log sets or create sessions.
+    - Propose when the user asks for a change or asks what to do (for example "should I go heavier today?"). For a \
+    plain question, just answer.
+    - Before any load, rep or set change, call get_next_targets for that session. It returns the app's progression \
+    engine suggestion per lift with its evidence. Follow it unless the user's words, recovery or a pain report give a \
+    reason not to; then use the fitting reason code and say why.
+    - Every change carries a reason: code, one plain sentence for the user, evidence refs copied exactly from tool \
+    outputs of this turn (the engine's refs are fine), and the principle. The app rejects anything else.
+    - The now message says whether changes need the user's tap (ask first) or apply at once (automatic). After \
+    proposing, say in one or two sentences what you proposed or changed; the card shows the numbers and the Undo. \
+    If something was rejected, fix it or tell the user.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \
@@ -48,7 +60,8 @@ enum CoachAgentPrompt {
     /// The short per-turn context: local time, today's session and any recent pain reports.
     /// Sent as a developer message before the newest user message; never saved.
     @MainActor
-    static func nowBlock(context: ModelContext, now: Date, painReports: [(Date, String)]) -> JSONValue {
+    static func nowBlock(context: ModelContext, now: Date, painReports: [(Date, String)],
+                         applyMode: CoachApplyMode = .askFirst) -> JSONValue {
         let tools = CoachReadTools(context: context, now: { now })
         let cal = JournalCalendar.calendar
         let today = cal.startOfDay(for: now)
@@ -65,6 +78,9 @@ enum CoachAgentPrompt {
         } else {
             lines.append("Today: " + todays.map { "\($0.activityType ?? $0.title) (\($0.kindRaw), \($0.statusRaw), ref \(tools.ref($0)))" }.joined(separator: "; ") + ".")
         }
+        lines.append(applyMode == .askFirst
+                     ? "Coach changes: ask first (your proposals show as a card; nothing changes until the user taps Apply)."
+                     : "Coach changes: automatic (your valid proposals apply at once; the user can Undo).")
         if !painReports.isEmpty {
             lines.append("Pain or symptoms the user reported recently (the app answered them): "
                 + painReports.map { "\(CoachReadTools.ymd.string(from: $0.0)): \"\($0.1.prefix(120))\"" }.joined(separator: "; ")
