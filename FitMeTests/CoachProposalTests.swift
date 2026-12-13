@@ -155,13 +155,13 @@ final class CoachProposalTests: XCTestCase {
         let t = tools()
         let ev = try evidence(t)
         let out = try t.propose(["summary": "Lighter", "changes": [
-            change(load: 55, labels: ["1", "2"], code: "recovery", evidence: [ev]),
+            change(labels: ["1", "2"], load: 55, code: "recovery", evidence: [ev]),
             change(op: "remove_sets", labels: ["3"], code: "recovery", evidence: [ev]),
             change(load: 57.5, code: "recovery", evidence: [ev]),
         ]])
         XCTAssertEqual(out["accepted"]?.arrayValue?.count, 2)
         XCTAssertEqual(out["rejected"]?.arrayValue?.count, 1)
-        let again = try t.propose(["summary": "Again", "changes": [change(load: 57.5, labels: ["1"], code: "recovery", evidence: [ev])]])
+        let again = try t.propose(["summary": "Again", "changes": [change(labels: ["1"], load: 57.5, code: "recovery", evidence: [ev])]])
         XCTAssertEqual(again["status"]?.stringValue, "nothing_valid")
     }
 
