@@ -93,9 +93,7 @@ struct CoachWorkoutTools {
             "saved": .array(saved),
             "rejected": .array(rejected),
         ]
-        if let entry = currentEntry(session), let next = entry.nextSet {
-            out["next"] = .string("\(entry.exerciseName) set \(next.label): \(next.targetText)")
-        }
+        if let next = nextUp(session) { out["next"] = .string(next) }
         out["note"] = .string(saved.isEmpty
                               ? "Nothing was saved. Fix the rejected sets or ask the user."
                               : "Saved; the user sees each with Undo. Mention the save in a few words.")
@@ -181,7 +179,9 @@ struct CoachWorkoutTools {
                 try? context.save()
             }
             link.extendRest(s)
-            return ["status": "applied", "note": .string("Rest is \(s) seconds longer now.")]
+            var out: [String: JSONValue] = ["status": "applied", "note": .string("Rest is \(s) seconds longer now.")]
+            if let next = nextUp(session) { out["next"] = .string(next) }
+            return .object(out)
         case "end_session":
             onFinishOffered(reason)
             let left = session.strengthEntries.flatMap(\.workingSets).filter { $0.status == .toDo }.count
@@ -194,6 +194,19 @@ struct CoachWorkoutTools {
     }
 
     // MARK: The workout block
+
+    /// "Barbell bench press set 3: 60 kg × 8 (last time today: 60 kg × 8, RIR 1)": the next set
+    /// to do, on the current exercise or the next one not finished.
+    func nextUp(_ session: Session) -> String? {
+        let current = currentEntry(session)
+        let entry = (current?.isComplete == false ? current : nil) ?? session.orderedEntries.first { !$0.isComplete }
+        guard let entry, let next = entry.nextSet else { return "Nothing left: the workout can be finished." }
+        var s = "\(entry.exerciseName) set \(next.label): \(next.targetText)"
+        if let last = entry.orderedSets.last(where: { $0.status == .done && $0.setType == next.setType }) {
+            s += " (previous set today: \(last.actualText)\(last.repsInReserve.map { ", RIR \($0)" } ?? ""))"
+        }
+        return s
+    }
 
     func currentEntry(_ session: Session) -> ExerciseEntry? {
         session.orderedEntries.first { $0.id == link.currentEntryID } ?? session.orderedEntries.first { !$0.isComplete }

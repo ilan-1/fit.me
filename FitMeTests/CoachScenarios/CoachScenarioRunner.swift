@@ -103,6 +103,10 @@ struct CoachScenarioRunner {
             l.restSecondsLeft = { w.restLeft }
             l.extendRest = { restExtendedBy += $0 }
             link = l
+            // The grader judges numbers against the workout the coach was shown.
+            if let block = CoachWorkoutTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID(), link: l).describe() {
+                outputs.append("Workout shown to the coach: " + block)
+            }
         }
         let started = Date()
         for turn in scenario.turns {

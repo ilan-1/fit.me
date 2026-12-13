@@ -121,7 +121,7 @@ enum CoachAgentPrompt {
             CURRENT exercise, rest left and swap options. Use it; don't call get_session or get_calendar for it.
             - When the user says what they just did ("got 6", "did 8 at 60"), call log_sets first: the current exercise's \
             next set to do unless they name another, the set's target load if none is said, rir 0 for "nothing left" or \
-            "failed", null if not said.
+            "failed", null if not said. Then say what's next (the tool's next) or a short note on a set that fell short.
             - Today's done sets are the evidence for changes to today's remaining sets (cite the workout ref); no \
             get_next_targets needed for those. 2 or more reps short, or rir 0 short of target: remaining sets about one \
             load step lighter at the same reps. Target hit with 3 or more in reserve: one step up. Hit at rir 1-2: keep it, \
