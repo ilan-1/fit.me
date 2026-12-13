@@ -38,7 +38,7 @@ struct CoachPlanTools {
         [
             AgentTool(spec: ToolSpec(
                 name: "get_next_targets",
-                description: "The app's progression engine for one planned or in-progress session: for each lift, its current target and the suggested next target with direction, reason code, why, principle and evidence refs. Call it before proposing any load, rep or set change.",
+                description: "The progression engine for a planned or in-progress session: per lift, current and suggested target with direction, code, why, principle and evidence refs. Call before any load, rep or set change.",
                 parameters: ["type": "object", "additionalProperties": false, "required": ["session"],
                              "properties": ["session": ["type": "string", "description": "Session ref, like s:2026-12-14."]]])) { call in
                 let out = try nextTargets(call.args).jsonText
@@ -86,12 +86,9 @@ struct CoachPlanTools {
     // MARK: propose_plan_changes
 
     static let proposeDescription = """
-    Propose changes to a planned or in-progress session. Ops: set_targets (load_kg and/or reps on sets still to do; \
-    set_labels null = all working sets), add_sets (add_count sets, optional load_kg/reps), remove_sets (set_labels \
-    to drop), swap_exercise (new_exercise_key, optional load_kg/reps), move_session (new_date yyyy-MM-dd). Every change \
-    needs a reason with evidence refs copied from tool outputs of this turn. The app validates, snaps loads to the \
-    user's steps, and either shows a card for the user to apply or applies at once (apply_mode). Returns what was \
-    accepted, snapped and rejected.
+    Change a planned or in-progress session. Ops: set_targets (load_kg/reps on sets to do; set_labels null = all), \
+    add_sets (add_count), remove_sets (set_labels), swap_exercise (new_exercise_key), move_session (new_date \
+    yyyy-MM-dd). Unused fields null. The app validates, snaps loads, and shows a card or applies at once (apply_mode).
     """
 
     static var proposeSchema: JSONValue {
@@ -100,9 +97,9 @@ struct CoachPlanTools {
             "type": "object", "additionalProperties": false, "required": ["code", "text", "evidence", "principle"],
             "properties": [
                 "code": ["type": "string", "enum": .array(CoachReason.codes.map { .string($0) })],
-                "text": ["type": "string", "description": "One sentence the user reads."],
-                "evidence": ["type": "array", "items": ["type": "string"], "description": "Refs from tool outputs of this turn, e.g. h:barbell_bench_press:2026-12-07."],
-                "principle": ["type": "string", "description": "Rule applied, e.g. progressive-overload/double-progression."],
+                "text": ["type": "string", "description": "One sentence."],
+                "evidence": ["type": "array", "items": ["type": "string"], "description": "Refs from this turn's tool outputs."],
+                "principle": ["type": "string", "description": "Rule applied, e.g. double-progression."],
             ],
         ]
         let change: JSONValue = [
@@ -110,7 +107,7 @@ struct CoachPlanTools {
             "required": ["op", "session", "exercise_key", "set_labels", "load_kg", "reps", "add_count", "new_exercise_key", "new_date", "reason"],
             "properties": [
                 "op": ["type": "string", "enum": .array(ProposedChange.Op.allCases.map { .string($0.rawValue) })],
-                "session": ["type": "string", "description": "Session ref, like s:2026-12-14."],
+                "session": ["type": "string"],
                 "exercise_key": nullableString,
                 "set_labels": ["type": ["array", "null"], "items": ["type": "string"]],
                 "load_kg": ["type": ["number", "null"]],
@@ -122,7 +119,7 @@ struct CoachPlanTools {
             ],
         ]
         return ["type": "object", "additionalProperties": false, "required": ["summary", "changes"],
-                "properties": ["summary": ["type": "string", "description": "One line for the card title."],
+                "properties": ["summary": ["type": "string", "description": "Card title."],
                                "changes": ["type": "array", "items": change]]]
     }
 
@@ -132,9 +129,19 @@ struct CoachPlanTools {
         var valid: [ProposedChange] = []
         var rejected: [JSONValue] = []
         var snapped: [JSONValue] = []
+        // Sets (or whole entries/sessions) already changed this turn, pending or applied.
+        var touched = Set<UUID>()
+        for p in ProposalActions(context: context, now: now).proposals(turn: turnID) {
+            for c in p.changes where c.isPending || c.isApplied { touched.formUnion(touchedIDs(c)) }
+        }
         for (i, item) in raw.enumerated() {
             do {
                 let (change, snap) = try validate(item)
+                let ids = touchedIDs(change)
+                guard touched.isDisjoint(with: ids) else {
+                    throw ToolInputError(message: "\(change.exerciseName ?? "That session") already has a change for those sets this turn. Merge them into one change.")
+                }
+                touched.formUnion(ids)
                 valid.append(change)
                 if let snap { snapped.append(["index": .number(Double(i)), "note": .string(snap)]) }
             } catch let e as ToolInputError {
@@ -167,6 +174,21 @@ struct CoachPlanTools {
                             ? "Applied. Tell the user briefly what changed; they can Undo on the card."
                             : "Shown as a card. Tell the user briefly what you propose; they tap Apply."),
         ]
+    }
+
+    /// What a change touches: its sets (all open working sets when none are named), its entry for
+    /// swaps, or its session for moves. Added sets touch nothing that exists.
+    func touchedIDs(_ c: ProposedChange) -> Set<UUID> {
+        switch c.op {
+        case .moveSession: return [c.sessionID]
+        case .addSets: return []
+        case .swapExercise, .setTargets, .removeSets:
+            if c.op != .swapExercise, !c.setIDs.isEmpty { return Set(c.setIDs) }
+            guard let s = journal.fetchSession(c.sessionID),
+                  let e = s.orderedEntries.first(where: { $0.id == c.entryID }) else { return [] }
+            let open = Set(e.workingSets.filter { $0.status == .toDo }.map(\.id))
+            return c.op == .swapExercise ? open.union([e.id]) : open
+        }
     }
 
     // MARK: Validation
@@ -252,6 +274,10 @@ struct CoachPlanTools {
             if chosen.count < entry.workingSets.count { change.to += " (sets \(chosen.map(\.label).joined(separator: ", ")))" }
             change.direction = newLoad > currentLoad + 0.001 || (newLoad == currentLoad && newReps > currentReps) ? .up
                 : newLoad < currentLoad - 0.001 || (newLoad == currentLoad && newReps < currentReps) ? .down : .same
+            let unchanged = chosen.allSatisfy { abs($0.targetLoadKg - newLoad) < 0.001 && $0.targetReps == newReps }
+            if unchanged {
+                throw ToolInputError(message: "That keeps the same targets (\(Self.target(entry))). No change needed: just tell the user to keep them.")
+            }
         case .addSets:
             guard let n = c["add_count"]?.intValue, (1...3).contains(n) else { throw ToolInputError(message: "add_count must be 1 to 3.") }
             change.addCount = n

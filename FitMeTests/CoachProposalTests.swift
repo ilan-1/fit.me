@@ -143,6 +143,28 @@ final class CoachProposalTests: XCTestCase {
         XCTAssertThrowsError(try t.validate(change(op: "remove_sets", labels: ["1", "2", "3"], evidence: [ev])), "keeps one set")
     }
 
+    func testChangeThatKeepsTargetsIsRejected() throws {
+        _ = seedBench()
+        let t = tools()
+        let ev = try evidence(t)
+        XCTAssertThrowsError(try t.validate(change(load: 60, reps: 5, code: "repeat", evidence: [ev])))
+    }
+
+    func testSameSetsTwiceInOneTurnIsRejected() throws {
+        _ = seedBench()
+        let t = tools()
+        let ev = try evidence(t)
+        let out = try t.propose(["summary": "Lighter", "changes": [
+            change(load: 55, labels: ["1", "2"], code: "recovery", evidence: [ev]),
+            change(op: "remove_sets", labels: ["3"], code: "recovery", evidence: [ev]),
+            change(load: 57.5, code: "recovery", evidence: [ev]),
+        ]])
+        XCTAssertEqual(out["accepted"]?.arrayValue?.count, 2)
+        XCTAssertEqual(out["rejected"]?.arrayValue?.count, 1)
+        let again = try t.propose(["summary": "Again", "changes": [change(load: 57.5, labels: ["1"], code: "recovery", evidence: [ev])]])
+        XCTAssertEqual(again["status"]?.stringValue, "nothing_valid")
+    }
+
     // MARK: Apply and undo
 
     func testAskFirstSavesCardThenApplyAndUndo() throws {

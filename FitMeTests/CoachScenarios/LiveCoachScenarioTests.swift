@@ -1,7 +1,7 @@
 import XCTest
 @testable import FitMe
 
-/// Step 2 scenarios against the real model, signed in on the simulator. Skipped unless
+/// Coach scenarios against the real model, signed in on the simulator. Skipped unless
 /// FITME_LIVE=1 (`TEST_RUNNER_FITME_LIVE=1`). FITME_SCENARIO=<id prefix> runs a subset.
 /// Writes step-02-scenarios.json and .md to FITME_REPORT_DIR (or the temporary folder) and
 /// prints the JSON between FITME-REPORT markers.
@@ -26,12 +26,14 @@ final class LiveCoachScenarioTests: XCTestCase {
 
         let dir = URL(fileURLWithPath: env["FITME_REPORT_DIR"] ?? NSTemporaryDirectory())
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let payload: [String: Any] = ["step": 2, "model": account.activeModel, "prompt_version": CoachAgentPrompt.version,
+        let step = Int(env["FITME_STEP"] ?? "") ?? 4
+        let name = String(format: "step-%02d-scenarios", step)
+        let payload: [String: Any] = ["step": step, "model": account.activeModel, "prompt_version": CoachAgentPrompt.version,
                                       "scenarios": results.map(\.json)]
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: dir.appendingPathComponent("step-02-scenarios.json"))
-        let md = CoachScenarioRunner.markdown(step: 2, model: account.activeModel, results: results)
-        try md.write(to: dir.appendingPathComponent("step-02-scenarios.md"), atomically: true, encoding: .utf8)
+        try data.write(to: dir.appendingPathComponent(name + ".json"))
+        let md = CoachScenarioRunner.markdown(step: step, model: account.activeModel, results: results)
+        try md.write(to: dir.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
         print("FITME-REPORT-BEGIN\n\(String(decoding: data, as: UTF8.self))\nFITME-REPORT-END")
 
         for r in results {
