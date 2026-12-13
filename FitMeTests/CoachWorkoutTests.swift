@@ -27,8 +27,8 @@ final class CoachWorkoutTests: XCTestCase {
         s.orderedEntries.first { $0.performedExercise?.key == key }!
     }
 
-    private func tools(_ s: Session, turn: UUID = UUID(), link: WorkoutLink? = nil, ledger: TurnLedger = TurnLedger()) -> CoachWorkoutTools {
-        CoachWorkoutTools(context: context, now: { self.now }, ledger: ledger, turnID: turn,
+    private func tools(_ s: Session, turn: UUID = UUID(), link: WorkoutLink? = nil, ledger: TurnLedger? = nil) -> CoachWorkoutTools {
+        CoachWorkoutTools(context: context, now: { self.now }, ledger: ledger ?? TurnLedger(), turnID: turn,
                           link: link ?? WorkoutLink(sessionID: s.id, currentEntryID: entry(s, "barbell_bench_press").id))
     }
 
