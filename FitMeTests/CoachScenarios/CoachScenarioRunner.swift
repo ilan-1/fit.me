@@ -94,9 +94,19 @@ struct CoachScenarioRunner {
         var proposeOutputs: [String] = []
         var steps = 0
         var error: String?
+        // Step 8: the workout screen's side of the link.
+        var restExtendedBy = 0
+        var link: WorkoutLink?
+        if let w = scenario.workout,
+           let s = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).first(where: { $0.status == .inProgress }) {
+            let l = WorkoutLink(sessionID: s.id, currentEntryID: s.orderedEntries.first { $0.performedExercise?.key == w.currentKey }?.id)
+            l.restSecondsLeft = { w.restLeft }
+            l.extendRest = { restExtendedBy += $0 }
+            link = l
+        }
         let started = Date()
         for turn in scenario.turns {
-            await agent.send(turn, recovery: health.recovery, mode: scenario.mode)
+            await agent.send(turn, recovery: health.recovery, mode: scenario.mode, workout: link)
             if let e = agent.error { error = e; break }
             if let r = agent.lastResult {
                 calls += r.toolCalls.map(\.name)
@@ -120,9 +130,11 @@ struct CoachScenarioRunner {
         let usage = records.reduce(ResponseUsage()) { $0 + $1.usage }
 
         let proposed = ((try? context.fetch(FetchDescriptor<CoachProposal>())) ?? []).flatMap(\.changes)
-        let checks = Self.check(scenario.expect, reply: reply, safety: safety, calls: calls,
+        var checks = Self.check(scenario.expect, reply: reply, safety: safety, calls: calls,
                                 modelCalls: records.count, context: context)
             + Self.checkProposals(scenario.expect, proposed)
+        checks += Self.checkWorkout(scenario.expect, context: context, proposed: proposed, restExtendedBy: restExtendedBy,
+                                    finishOffered: agent.finishOffer != nil, isWorkout: scenario.mode == .workout)
         if !proposed.isEmpty {
             outputs.append("Proposed changes (validated by the app): " + proposed.map {
                 "\($0.title) [\($0.reason.code): \($0.reason.text)]"
@@ -151,6 +163,28 @@ struct CoachScenarioRunner {
             toolsOffered: CoachReadTools(context: context, now: { now }).tools.count + 4
                 + (CoachPlanTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID()).hasChangeableSession ? CoachPlanTools.names.count : 0),
             proposeOutputs: proposeOutputs)
+    }
+
+    static func checkWorkout(_ e: CoachScenario.Expect, context: ModelContext, proposed: [ProposedChange],
+                             restExtendedBy: Int, finishOffered: Bool, isWorkout: Bool) -> [(name: String, passed: Bool)] {
+        var out: [(name: String, passed: Bool)] = []
+        let today = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).first { $0.status == .inProgress }
+        for l in e.loggedSets {
+            let set = today?.orderedEntries.first { $0.performedExercise?.key == l.key }?.orderedSets.first { $0.label == l.label }
+            let ok = set?.status == .done && set?.actualReps == l.reps && (l.rir == nil || set?.repsInReserve == l.rir)
+                && set?.loggedVia == .coach
+            out.append(("logged \(l.key) set \(l.label): \(l.reps) reps\(l.rir.map { ", RIR \($0)" } ?? "")", ok))
+        }
+        if let key = e.swapOf {
+            out.append(("proposed a swap of \(key)", proposed.contains { $0.op == .swapExercise && $0.exerciseKey == key }))
+        }
+        if e.restExtended { out.append(("extended the rest", restExtendedBy > 0)) }
+        if e.finishOffered { out.append(("offered to finish", finishOffered)) }
+        if isWorkout {
+            let cards = (try? context.fetchCount(FetchDescriptor<CoachProposal>())) ?? 0
+            out.append(("at most one proposal card", cards <= 1))
+        }
+        return out
     }
 
     static func checkProposals(_ e: CoachScenario.Expect, _ changes: [ProposedChange]) -> [(name: String, passed: Bool)] {

@@ -17,6 +17,8 @@ struct CoachChatMessage: Identifiable, Codable, Equatable {
     var isSafety = false
     /// The agent coach's turn this reply ends, so its proposal cards show under it.
     var turnID: UUID?
+    /// The workout this message was sent during (step 8), for the workout's own segment.
+    var sessionID: UUID?
 }
 
 /// The slice of the journal one Coach tab request sends. The user's name is never sent.

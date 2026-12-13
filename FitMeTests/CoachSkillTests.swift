@@ -40,7 +40,7 @@ final class CoachSkillTests: XCTestCase {
         for s in CoachSkillLibrary.skills { XCTAssertTrue(text.contains("- \(s.name): "), s.name) }
         XCTAssertTrue(text.contains("Mode: chat"))
         XCTAssertTrue(text.contains(CoachTone.direct.promptLine.trimmingCharacters(in: .whitespacesAndNewlines)))
-        XCTAssertEqual(CoachAgentPrompt.version, "agent-v7")
+        XCTAssertEqual(CoachAgentPrompt.version, "agent-v8")
         // Stable across calls, so prompt caching hits.
         XCTAssertEqual(text, CoachAgentPrompt.instructions(mode: .chat, tone: .direct))
     }

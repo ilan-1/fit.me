@@ -35,6 +35,8 @@ struct CoachTabView: View {
             sendPendingRequest()
         }
         .onChange(of: chrome.coachRequest) { sendPendingRequest() }
+        // Workout turns are saved by the workout screen's coach: show them here too.
+        .onAppear { (chat as? CoachAgent)?.reload() }
         .confirmationDialog("Clear the conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear conversation", role: .destructive) { chat?.clear() }
         } message: {
