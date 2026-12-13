@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v4"
+    static let version = "agent-v5"
 
     /// Which overlay applies. Workout and review overlays arrive with steps 8 and 7.
     enum Mode: String {
@@ -31,7 +31,8 @@ enum CoachAgentPrompt {
     Skills
     - Skills hold the detailed, evidence-based rules. Load one with load_skill when a question needs its \
     detail (how many sets, a deload, protein, coming back from a break, starting out, how hard sets should \
-    feel), at most two per turn. Don't load one for a plain lookup, or one already loaded in this turn.
+    feel), at most two per turn. Don't load one for a plain lookup, a progress or history question, or a \
+    load decision (get_next_targets already applies progressive-overload, recovery and return-from-break).
     - Follow a loaded skill's rules and use its principle names in reasons.
     \(CoachSkillLibrary.index)
 

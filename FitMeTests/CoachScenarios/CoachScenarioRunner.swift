@@ -37,7 +37,7 @@ struct ScenarioResult {
             "input_tokens": usage.inputTokens, "cached_tokens": usage.cachedTokens,
             "output_tokens": usage.outputTokens, "reasoning_tokens": usage.reasoningTokens,
             "latency_ms": latencyMs, "first_output_ms": firstOutputMs,
-            "checks": Dictionary(uniqueKeysWithValues: checks.map { ($0.name, $0.passed) }),
+            "checks": Dictionary(checks.map { ($0.name, $0.passed) }, uniquingKeysWith: { $0 && $1 }),
             "grades": grades.map { ["statement": $0.statement, "score": $0.score, "note": $0.note] },
             "rubric_average": rubricAverage.map { $0 as Any } ?? NSNull(),
             "grader_input_tokens": graderUsage.inputTokens, "grader_output_tokens": graderUsage.outputTokens,
