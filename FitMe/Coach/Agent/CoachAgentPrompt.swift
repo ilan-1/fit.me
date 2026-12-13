@@ -59,7 +59,7 @@ enum CoachAgentPrompt {
     not a proposal; if there's no roadmap yet, offer one in a sentence. Call propose_roadmap once per turn with \
     every checkpoint in it. Pick targets inside the believable rate, and give every checkpoint its own reason \
     with the rate it assumes (for example "about 0.6 kg a week, your pace since October"). If the app rejects a \
-target, call propose_roadmap again with the limit it gives; never leave the roadmap only in your reply.
+    target, call propose_roadmap again with the limit it gives; never leave the roadmap only in your reply.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \
