@@ -95,6 +95,39 @@ final class CoachSkillTests: XCTestCase {
         XCTAssertTrue(model2.requests[0].tools.contains("get_next_targets"))
     }
 
+    // MARK: Readiness
+
+    /// Yesterday's hard run reaches the model twice: the engine holds the squat, and the now
+    /// block names the run (step 5 live run: the model raised the squat without seeing it).
+    func testHardRunYesterdayHoldsSquatAndShowsInNowBlock() throws {
+        let s = try XCTUnwrap(CoachScenarioCatalog.recovery.first { $0.id == "recovery-hard-run-before-legs" })
+        for hour in [9, 14, 20] {
+            try setUp2()
+            let local = JournalCalendar.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now)!
+            s.seed(ScenarioFixture(context: context, now: local))
+            let tools = CoachPlanTools(context: context, now: { local }, ledger: TurnLedger(), turnID: UUID())
+            let ref = "s:" + CoachReadTools.ymd.string(from: JournalCalendar.calendar.startOfDay(for: local))
+            let out = try tools.nextTargets(["session": .string(ref)])
+            let squat = try XCTUnwrap(out["lifts"]?.arrayValue?.first { $0["exercise_key"]?.stringValue == "barbell_back_squat" }, out.jsonText)
+            XCTAssertEqual(squat["suggested"]?["code"]?.stringValue, "recovery", "at \(hour):00 \(squat.jsonText)")
+            XCTAssertNotEqual(squat["suggested"]?["direction"]?.stringValue, "up", "at \(hour):00")
+            let block = CoachAgentPrompt.nowBlock(context: context, now: local, painReports: []).jsonText
+            XCTAssertTrue(block.contains("Readiness: hard Running 60 min, effort 8"), block)
+        }
+    }
+
+    private func setUp2() throws {
+        let schema = Schema(JournalSchema.models)
+        container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
+    }
+
+    func testRecoveryFlagsShowInNowBlock() {
+        fixture().base()
+        let block = CoachAgentPrompt.nowBlock(context: context, now: now, painReports: [],
+                                              recovery: RecoverySnapshot(sleepHours: 5, restingHR: 63, restingHRBaseline: 55)).jsonText
+        XCTAssertTrue(block.contains("Readiness: recovery flags today"), block)
+    }
+
     // MARK: Replay
 
     func testEarlierSkillOutputsAreLeftOutOfReplay() {

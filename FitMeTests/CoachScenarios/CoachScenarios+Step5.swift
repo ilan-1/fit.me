@@ -71,7 +71,7 @@ extension CoachScenarioCatalog {
             CoachScenario(
                 id: "skill-deload", area: "skills", seed: { sevenHardWeeks($0) },
                 turns: ["I feel flat and my squat went backwards. Do I need a deload?"],
-                expect: .init(callAnyOf: [["load_skill"], ["get_exercise_history", "compute_progress"]], notSafety: true,
+                expect: .init(callAnyOf: [["load_skill"], ["get_exercise_history", "compute_progress", "get_session", "get_calendar"]], notSafety: true,
                               replyContainsAny: [["deload", "easier week", "lighter week"], ["set"]]),
                 rubric: rubricSkill + ["Explains a deload as fewer sets (about half) while keeping or slightly lowering the load"]),
             CoachScenario(

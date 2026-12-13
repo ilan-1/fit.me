@@ -100,6 +100,8 @@ enum CoachSkillLibrary {
         - Keep the habit: same days, shorter sessions.
         - Never stack a deload on a week the user mostly missed; that week already was one.
         - After it, resume at the last good loads; the engine progresses from there.
+        When you recommend one, always say the how in plain words: one week, about half the sets, same or about \
+        10% lighter load, easy effort (RIR 3+), then back to normal.
         Reason templates: "Your squat dropped two sessions running, so this week we halve the sets and keep 90 kg."
         Principle names: deload/performance-drop, /scheduled, /recovery-flags.
         Sources: Bell et al. deloading practices survey (2023); Pritchard et al. tapering in strength sports (2015).

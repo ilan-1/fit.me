@@ -85,7 +85,7 @@ enum CoachAgentPrompt {
     /// Sent as a developer message before the newest user message; never saved.
     @MainActor
     static func nowBlock(context: ModelContext, now: Date, painReports: [(Date, String)],
-                         applyMode: CoachApplyMode = .askFirst) -> JSONValue {
+                         applyMode: CoachApplyMode = .askFirst, recovery: RecoverySnapshot? = nil) -> JSONValue {
         let tools = CoachReadTools(context: context, now: { now })
         let cal = JournalCalendar.calendar
         let today = cal.startOfDay(for: now)
@@ -101,6 +101,22 @@ enum CoachAgentPrompt {
             lines.append("Today: nothing planned.")
         } else {
             lines.append("Today: " + todays.map { "\($0.activityType ?? $0.title) (\($0.kindRaw), \($0.statusRaw), ref \(tools.ref($0)))" }.joined(separator: "; ") + ".")
+        }
+        // Readiness, so a load decision never misses a short night or yesterday's hard run.
+        var readiness: [String] = []
+        if let flags = recovery?.flags, !flags.isEmpty {
+            readiness.append("recovery flags today: " + flags.map { $0.label.lowercased() }.joined(separator: ", ") + " (ref r:\(CoachReadTools.ymd.string(from: today)))")
+        }
+        let since = now.addingTimeInterval(-48 * 3600)
+        let hard = Journal(context: context, now: { now })
+            .sessions(from: cal.date(byAdding: .day, value: -2, to: today)!, to: cal.date(byAdding: .day, value: 1, to: today)!)
+            .filter { $0.kind == .activity && $0.status.isFinished && !$0.isHidden && ($0.effort ?? 0) >= 7
+                && ($0.endedAt ?? $0.date) >= since && ($0.endedAt ?? $0.date) <= now }
+        for h in hard {
+            readiness.append("hard \(h.activityType ?? h.title) \(h.durationMin ?? 0) min, effort \(h.effort ?? 0), on \(CoachReadTools.ymd.string(from: h.date)) (ref \(tools.ref(h)))")
+        }
+        if !readiness.isEmpty {
+            lines.append("Readiness: " + readiness.joined(separator: "; ") + ". Don't raise load on affected lifts today.")
         }
         lines.append(applyMode == .askFirst
                      ? "Coach changes: ask first (your proposals show as a card; nothing changes until the user taps Apply)."

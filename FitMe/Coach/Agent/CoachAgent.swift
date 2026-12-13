@@ -124,7 +124,8 @@ final class CoachAgent: CoachTabModel {
         activity = nil
         defer { isWaiting = false; activity = nil }
         let mode = applyMode ?? .current
-        let nowBlock = CoachAgentPrompt.nowBlock(context: context, now: now(), painReports: painReports(), applyMode: mode)
+        let nowBlock = CoachAgentPrompt.nowBlock(context: context, now: now(), painReports: painReports(), applyMode: mode,
+                                                recovery: recovery.isEmpty ? nil : recovery)
         let input = history + [nowBlock, ResponseItem.user(text)]
         let ledger = TurnLedger()
         ledger.add(nowBlock.jsonText)
