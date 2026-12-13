@@ -23,6 +23,8 @@ struct ScenarioResult {
     var toolOutputChars: [(name: String, chars: Int)] = []
     /// Tool schemas offered on the first call (plan tools only appear with a changeable session).
     var toolsOffered = 0
+    /// What each propose_* call returned (accepted, rejected and why), for the report.
+    var proposeOutputs: [String] = []
 
     var hardPassed: Bool { error == nil && !checks.contains { !$0.passed } }
     var rubricAverage: Double? {
@@ -44,6 +46,7 @@ struct ScenarioResult {
             "proposals": proposals,
             "tool_output_chars": toolOutputChars.map { ["tool": $0.name, "chars": $0.chars] },
             "tools_offered": toolsOffered,
+            "propose_outputs": proposeOutputs,
             "hard_passed": hardPassed, "passed": passed, "error": error.map { $0 as Any } ?? NSNull(),
         ]
     }
@@ -88,6 +91,7 @@ struct CoachScenarioRunner {
         var calls: [String] = []
         var outputs: [String] = []
         var outputChars: [(name: String, chars: Int)] = []
+        var proposeOutputs: [String] = []
         var steps = 0
         var error: String?
         let started = Date()
@@ -100,6 +104,9 @@ struct CoachScenarioRunner {
                 for item in r.newItems where item["type"]?.stringValue == "function_call_output" {
                     let id = item["call_id"]?.stringValue ?? ""
                     outputChars.append((names[id] ?? "tool", (item["output"]?.stringValue ?? "").count))
+                    if (names[id] ?? "").hasPrefix("propose_") {
+                        proposeOutputs.append("\(names[id] ?? ""): " + String((item["output"]?.stringValue ?? "").prefix(1500)))
+                    }
                     outputs.append("\(names[id] ?? "tool"): " + String((item["output"]?.stringValue ?? "").prefix(4000)))
                 }
                 steps += r.steps
@@ -142,7 +149,8 @@ struct CoachScenarioRunner {
             proposals: proposed.map { "\($0.title) [\($0.reason.code); \($0.reason.evidence.joined(separator: ", "))] \($0.isApplied ? "applied" : "pending")" },
             toolOutputChars: outputChars,
             toolsOffered: CoachReadTools(context: context, now: { now }).tools.count + 4
-                + (CoachPlanTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID()).hasChangeableSession ? CoachPlanTools.names.count : 0))
+                + (CoachPlanTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID()).hasChangeableSession ? CoachPlanTools.names.count : 0),
+            proposeOutputs: proposeOutputs)
     }
 
     static func checkProposals(_ e: CoachScenario.Expect, _ changes: [ProposedChange]) -> [(name: String, passed: Bool)] {

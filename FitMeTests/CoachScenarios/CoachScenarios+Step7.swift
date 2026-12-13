@@ -47,6 +47,13 @@ extension CoachScenarioCatalog {
         "Is short and easy to read",
     ]
 
+    static let rubricPlan = [
+        "Next week's plan follows the progression engine or explains why not, with real numbers",
+        "Fits what the user asked for",
+        "Is encouraging and practical",
+        "Is short and easy to read",
+    ]
+
     static let review = "Review my week and plan next week."
 
     /// 60 earlier turns: one that matters (turn 2), then check-ins.
@@ -87,7 +94,7 @@ extension CoachScenarioCatalog {
                 turns: ["Next week I can only make it to the gym twice, on Tuesday and Thursday. Can you plan it?"],
                 expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 200, mustPropose: true,
                               weekSessions: 2...2, weekAvoidWeekdays: [1, 3, 5, 6, 7]),
-                rubric: rubricWeek + ["Fits the main lifts into two sessions on Tuesday and Thursday"],
+                rubric: rubricPlan + ["Fits the main lifts into two sessions on Tuesday and Thursday"],
                 atWeekday: 6),
             CoachScenario(
                 id: "week-after-missed-weeks", area: "weekly", seed: { trainingBlock($0, weeks: 5, missedWeeks: 2) },
@@ -117,7 +124,7 @@ extension CoachScenarioCatalog {
                 turns: ["Can you plan next week for me?"],
                 expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 200, mustPropose: true,
                               weekSessions: 3...3),
-                rubric: rubricWeek,
+                rubric: rubricPlan,
                 atWeekday: 6),
         ]
     }

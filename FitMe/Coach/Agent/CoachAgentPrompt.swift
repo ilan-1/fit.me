@@ -70,7 +70,10 @@ enum CoachAgentPrompt {
     the user's usual sessions and lifts unless there's a reason to change them, and follow each lift's engine \
     target. When block.deload_suggested is true, plan a deload week (about half the sets, same or a little \
     less load) and say why in a sentence, unless the user objects. Never plan an exercise a remembered fact or \
-    a restriction rules out. A plain question about the week gets an answer, not a plan.
+    a restriction rules out; put a suitable alternative for the same muscles in its place. A plain question \
+    about the week gets an answer, not a plan.
+    - Leave pre_workout and post_workout empty unless the user asked for specific stretches: the app adds a \
+    standard warm-up and cool-down.
 
     Memory
     - A developer message after these instructions lists what you remember (facts with refs) and a summary of \

@@ -32,7 +32,7 @@ struct CoachWeekTools {
         [
             AgentTool(spec: ToolSpec(
                 name: "get_week_review",
-                description: "The weekly review: the week's sessions (planned vs done, top sets, misses, effort), working sets per muscle, recovery, roadmap status, the training block (weeks since the last deload, whether one is due), and for the week to plan: dates, schedule, restrictions, the progression engine's target per lift and stretch options. Call before reviewing a week or planning one.",
+                description: "The weekly review: the week's sessions (planned vs done, top sets, misses, effort), working sets per muscle, recovery, roadmap status, the training block (weeks since the last deload, whether one is due), and for the week to plan: dates, schedule, restrictions and the progression engine's target per lift. Call before reviewing a week or planning one.",
                 parameters: ["type": "object", "additionalProperties": false, "required": [], "properties": [:]])) { _ in
                 let out = await review().jsonText
                 ledger.add(out)
@@ -186,7 +186,6 @@ struct CoachWeekTools {
                 "already_planned": .array(alreadyPlanned.map { .string("\(read.ref($0)) \($0.title) (\($0.statusRaw))") }),
                 "restricted": .array(restrictions.map { .string($0.exerciseKey) }),
                 "lifts": .array(lifts.map(\.json)),
-                "stretch_options": stretchOptions(),
             ],
             "note": "Plan with propose_week: one call, every session. Follow each lift's engine target unless the user's words, a deload or pain give a reason; then add that lift's reason.",
         ]
@@ -271,11 +270,31 @@ struct CoachWeekTools {
         return ["mobility": pick(.mobility, 8), "stretch": pick(.stretch, 8), "cardio": pick(.cardio, 4)]
     }
 
+    /// The app's own warm-up (two mobility drills) and cool-down (two stretches), used when the
+    /// coach leaves them out, so a week's plan costs fewer output tokens.
+    func standardWarmUpAndCoolDown(available: Set<String>, restricted: Set<String>) -> (pre: [PlanProposal.ActivityPart], post: [PlanProposal.ActivityPart]) {
+        let all = ExerciseCatalog.ensure(in: context).values
+            .filter { Set($0.equipment).isSubset(of: available) && !restricted.contains($0.key) }
+        func two(_ kind: ExerciseKind, preferring: [String]) -> [Exercise] {
+            let pool = all.filter { $0.kind == kind }.sorted { $0.key < $1.key }
+            let preferred = preferring.compactMap { k in pool.first { $0.key == k } }
+            return Array((preferred + pool.filter { p in !preferred.contains { $0.key == p.key } }).prefix(2))
+        }
+        let pre = two(.mobility, preferring: ["worlds_greatest_stretch", "arm_circle", "cat_cow", "hip_circle"]).map {
+            PlanProposal.ActivityPart(key: $0.key, rounds: 1, reps: $0.isPerSide ? 5 : 10, seconds: nil, restSeconds: 0, note: "Easy, full range")
+        }
+        let post = two(.stretch, preferring: ["kneeling_hip_flexor_stretch", "doorway_chest_stretch", "seated_hamstring_stretch", "childs_pose"]).map {
+            PlanProposal.ActivityPart(key: $0.key, rounds: 1, reps: nil, seconds: 30, restSeconds: 0, note: "Hold gently")
+        }
+        return (pre, post)
+    }
+
     // MARK: propose_week
 
     static let proposeDescription = """
-    Plan the week from get_week_review (plan_week): every gym session in one call, with pre_workout (2-6 \
-    mobility or stretches), exercises (warm-up and working sets), cardio and post_workout (2-6 stretches). \
+    Plan the week from get_week_review (plan_week): every gym session in one call, with exercises (warm-up and \
+    working sets) and any cardio. Leave pre_workout and post_workout empty for the app's standard warm-up and \
+    cool-down (or give 2-6 mobility or stretch keys). \
     block_phase: accumulate (normal), deload (about half the sets, same or a little less load) or test. Each \
     session has a reason; give an exercise a reason only when it departs from the engine target (else null). \
     The app checks it and shows a card, or applies it (apply mode).
@@ -350,6 +369,7 @@ struct CoachWeekTools {
         let pendingDates = Set(ProposalActions(context: context, now: now).proposals(turn: turnID).flatMap(\.changes)
             .filter { $0.op == .planSession && $0.isPending }.compactMap { $0.weekSession?.session.date })
 
+        let defaults = standardWarmUpAndCoolDown(available: available, restricted: restricted)
         var valid: [ProposedChange] = []
         var rejected: [JSONValue] = []
         var seen = Set<String>()
@@ -369,6 +389,8 @@ struct CoachWeekTools {
                 }
                 let sessionReason = try plan.validateReason(item["reason"])
                 var part = try Self.sessionPart(item, date: date)
+                if part.preWorkout.isEmpty { part.preWorkout = defaults.pre }
+                if part.postWorkout.isEmpty { part.postWorkout = defaults.post }
                 var errors = validator.validateSession(&part, sessionLengthMin: schedule?.sessionLengthMin ?? 60, available: available,
                                                        restricted: restricted, steps: steps)
                 // Every lift against the engine (or a reason), and deload weeks lighter.

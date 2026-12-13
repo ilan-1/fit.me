@@ -47,13 +47,7 @@ final class CoachWeekTests: XCTestCase {
     }
 
     private func session(_ date: String, _ title: String, _ lifts: [(key: String, load: Double, reps: Int, sets: Int, reason: JSONValue)],
-                         ref: String, options: JSONValue) -> JSONValue {
-        let mob = (options["mobility"]?.arrayValue ?? []).prefix(2).map { k -> JSONValue in
-            ["key": k, "rounds": 1, "reps": .null, "seconds": 30, "rest_seconds": 0, "note": "Easy"]
-        }
-        let str = (options["stretch"]?.arrayValue ?? []).prefix(2).map { k -> JSONValue in
-            ["key": k, "rounds": 1, "reps": .null, "seconds": 30, "rest_seconds": 0, "note": "Hold"]
-        }
+                         ref: String) -> JSONValue {
         let ex = lifts.enumerated().map { i, l -> JSONValue in
             [
                 "key": .string(l.key), "rest_seconds": 120,
@@ -63,13 +57,12 @@ final class CoachWeekTests: XCTestCase {
             ]
         }
         return ["date": .string(date), "title": .string(title), "summary": "Main lifts.", "reason": reason(ref),
-                "pre_workout": .array(Array(mob)), "exercises": .array(ex), "cardio": [], "post_workout": .array(Array(str))]
+                "pre_workout": [], "exercises": .array(ex), "cardio": [], "post_workout": []]
     }
 
     /// A full week that follows the engine.
     private func week(_ out: JSONValue, phase: String = "accumulate", override: [String: (Double, Int, Int, JSONValue)] = [:]) -> JSONValue {
         let ref = out["ref"]?.stringValue ?? ""
-        let options = out["plan_week"]?["stretch_options"] ?? .null
         let e = engine(out)
         func l(_ key: String) -> (key: String, load: Double, reps: Int, sets: Int, reason: JSONValue) {
             if let o = override[key] { return (key, o.0, o.1, o.2, o.3) }
@@ -79,9 +72,9 @@ final class CoachWeekTests: XCTestCase {
         return [
             "summary": "Next week", "week_start": .string(nextMonday), "block_phase": .string(phase), "focus": "Keep climbing.",
             "sessions": [
-                session("2026-12-14", "Upper", [l("barbell_bench_press"), l("seated_cable_row"), l("db_shoulder_press")], ref: ref, options: options),
-                session("2026-12-16", "Lower", [l("barbell_back_squat"), l("db_romanian_deadlift")], ref: ref, options: options),
-                session("2026-12-18", "Full body", [l("barbell_deadlift"), l("goblet_squat")], ref: ref, options: options),
+                session("2026-12-14", "Upper", [l("barbell_bench_press"), l("seated_cable_row"), l("db_shoulder_press")], ref: ref),
+                session("2026-12-16", "Lower", [l("barbell_back_squat"), l("db_romanian_deadlift")], ref: ref),
+                session("2026-12-18", "Full body", [l("barbell_deadlift"), l("goblet_squat")], ref: ref),
             ],
         ]
     }
@@ -115,7 +108,6 @@ final class CoachWeekTests: XCTestCase {
         let bench = try XCTUnwrap(engine(out)["barbell_bench_press"])
         XCTAssertEqual(bench.0, 70, "67.5 × 5 all hit → 70")
         XCTAssertEqual(out["plan_week"]?["dates"]?.arrayValue?.count, 7)
-        XCTAssertFalse((out["plan_week"]?["stretch_options"]?["stretch"]?.arrayValue ?? []).isEmpty)
     }
 
     func testDeloadSuggestedAfterLongHardBlock() async {
@@ -156,6 +148,8 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertTrue(old.isHidden)
         XCTAssertEqual(journal.trainingWeek(startingOn: start)?.phase, .accumulate)
         XCTAssertEqual(planned.first?.strengthEntries.first?.workingSets.first?.targetLoadKg, 70)
+        XCTAssertEqual(planned.first?.entries(in: .preWorkout).count, 2, "the app's standard warm-up")
+        XCTAssertEqual(planned.first?.entries(in: .postWorkout).count, 2, "and cool-down")
 
         XCTAssertTrue(actions.undo(p, change: p.changes[0].id))
         planned = journal.sessions(from: start, to: end).filter { !$0.isHidden }
