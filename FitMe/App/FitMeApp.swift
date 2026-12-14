@@ -87,17 +87,23 @@ struct MainTabs: View {
         @Bindable var chrome = chrome
         TabView(selection: $chrome.tab) {
             TodayView()
-                .tabItem { Label("Home", systemImage: "house") }
+                .tabItem { tabLabel("Home", .home) }
                 .tag(MainTab.home)
             CoachTabView()
-                .tabItem { Label("Coach", systemImage: "bubble.left.and.bubble.right") }
+                .tabItem { tabLabel("Coach", .coach) }
                 .tag(MainTab.coach)
             PlanView()
-                .tabItem { Label("Plan", systemImage: "calendar") }
+                .tabItem { tabLabel("Plan", .plan) }
                 .tag(MainTab.plan)
             ProgressScreen()
-                .tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }
+                .tabItem { tabLabel("Progress", .progress) }
                 .tag(MainTab.progress)
         }
+    }
+
+    /// The tab's own rounded icon, with a light fill when selected.
+    private func tabLabel(_ title: String, _ tab: MainTab) -> some View {
+        let name = "Tab" + title + (chrome.tab == tab ? "On" : "")
+        return Label { Text(title) } icon: { Image(name).renderingMode(.template) }
     }
 }
