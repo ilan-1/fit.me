@@ -329,52 +329,47 @@ struct CoachChatBubble: View {
 }
 
 /// What the coach is doing in this turn, line by line, then folded into one line you can open.
+/// While the coach works: one line with what it is doing now ("Reading your goal…"), the text
+/// shimmering, replaced in place as steps change. It disappears once the answer starts.
 struct CoachSteps: View {
     let steps: [String]
     /// The coach is still working and hasn't started writing.
     let working: Bool
     let current: String?
-    @State private var open = false
 
     var body: some View {
         if working {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                    line(step, done: i < steps.count - 1 || current == nil)
-                }
-                if steps.isEmpty || current == nil {
-                    HStack(spacing: Theme.Spacing.s) {
-                        ProgressView().controlSize(.small)
-                        Text("Thinking…").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-                    }
-                }
-            }
-            .transition(.opacity)
-        } else if !steps.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checklist").font(.caption)
-                        Text(steps.count == 1 ? "1 step" : "\(steps.count) steps").font(Theme.Typography.caption)
-                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2)
-                    }
-                    .foregroundStyle(Theme.Palette.mute)
-                }
-                .buttonStyle(.plain)
-                if open { ForEach(Array(steps.enumerated()), id: \.offset) { _, step in line(step, done: true) } }
-            }
+            let text = current ?? "Thinking"
+            ShimmerText(text: text + "…")
+                .id(text)
+                .transition(.opacity)
+                .animation(.easeOut(duration: 0.2), value: text)
+                .accessibilityLabel(text)
         }
     }
+}
 
-    private func line(_ text: String, done: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.s) {
-            if done {
-                Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Theme.Palette.mute)
-                    .frame(width: 18)
-            } else {
-                ProgressView().controlSize(.small).frame(width: 18)
+/// Caption text with a soft light band moving across it, like a "working" label.
+struct ShimmerText: View {
+    let text: String
+    @State private var phase: CGFloat = -1
+
+    var body: some View {
+        Text(text)
+            .font(Theme.Typography.caption)
+            .foregroundStyle(Theme.Palette.mute)
+            .overlay {
+                GeometryReader { geo in
+                    LinearGradient(colors: [.clear, Theme.Palette.background.opacity(0.85), .clear],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: geo.size.width * 0.5)
+                        .offset(x: phase * geo.size.width * 1.5)
+                }
+                .mask(Text(text).font(Theme.Typography.caption))
+                .allowsHitTesting(false)
             }
-            Text(text).font(Theme.Typography.caption).foregroundStyle(done ? Theme.Palette.mute : Theme.Palette.ink)
-        }
+            .onAppear {
+                withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { phase = 1 }
+            }
     }
 }

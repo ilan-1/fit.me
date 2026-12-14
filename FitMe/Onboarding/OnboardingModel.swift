@@ -143,7 +143,7 @@ struct OnboardingAnswers: Codable, Equatable {
 
 /// One onboarding screen.
 enum OnboardingQuestion: Int, CaseIterable {
-    case name, gender, height, weight, experience, days, goal
+    case name, gender, height, weight, experience, days
 
     var title: String {
         switch self {
@@ -153,7 +153,6 @@ enum OnboardingQuestion: Int, CaseIterable {
         case .weight: "What do you weigh?"
         case .experience: "How long have you trained in a gym?"
         case .days: "How many gym days a week?"
-        case .goal: "What's your main goal?"
         }
     }
 
@@ -164,7 +163,6 @@ enum OnboardingQuestion: Int, CaseIterable {
         case .height, .weight: "You can change it later in Settings."
         case .experience: nil
         case .days: "The coach spreads them through your week."
-        case .goal: "The coach turns it into targets for weeks 4, 8 and 12."
         }
     }
 
@@ -174,7 +172,6 @@ enum OnboardingQuestion: Int, CaseIterable {
         case .gender: a.gender != nil
         case .height, .weight, .days: true
         case .experience: a.experience != nil
-        case .goal: a.goal != nil
         }
     }
 }

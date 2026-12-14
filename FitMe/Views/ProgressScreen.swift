@@ -402,72 +402,36 @@ struct GoalMeter: View {
 struct BodyMap: View {
     let sets: [MuscleGroup: Double]
 
-    private struct Region {
-        var muscle: MuscleGroup
-        /// Centre and size in a 100 × 200 figure.
-        var x: Double, y: Double, w: Double, h: Double
-    }
-
-    private static let front: [Region] = [
-        .init(muscle: .shoulders, x: 29, y: 46, w: 13, h: 11), .init(muscle: .shoulders, x: 71, y: 46, w: 13, h: 11),
-        .init(muscle: .chest, x: 41, y: 56, w: 18, h: 13), .init(muscle: .chest, x: 59, y: 56, w: 18, h: 13),
-        .init(muscle: .biceps, x: 23, y: 70, w: 8, h: 18), .init(muscle: .biceps, x: 77, y: 70, w: 8, h: 18),
-        .init(muscle: .core, x: 50, y: 85, w: 20, h: 30),
-        .init(muscle: .quads, x: 42, y: 132, w: 12, h: 36), .init(muscle: .quads, x: 58, y: 132, w: 12, h: 36),
-    ]
-
-    private static let back: [Region] = [
-        .init(muscle: .shoulders, x: 29, y: 46, w: 13, h: 11), .init(muscle: .shoulders, x: 71, y: 46, w: 13, h: 11),
-        .init(muscle: .back, x: 50, y: 64, w: 34, h: 32),
-        .init(muscle: .triceps, x: 23, y: 70, w: 8, h: 18), .init(muscle: .triceps, x: 77, y: 70, w: 8, h: 18),
-        .init(muscle: .glutes, x: 43, y: 106, w: 14, h: 14), .init(muscle: .glutes, x: 57, y: 106, w: 14, h: 14),
-        .init(muscle: .hamstrings, x: 42, y: 136, w: 11, h: 28), .init(muscle: .hamstrings, x: 58, y: 136, w: 11, h: 28),
-        .init(muscle: .calves, x: 42, y: 172, w: 9, h: 20), .init(muscle: .calves, x: 58, y: 172, w: 9, h: 20),
-    ]
-
     var body: some View {
         HStack(spacing: Theme.Spacing.xl) {
-            figure(Self.front, label: "Front")
-            figure(Self.back, label: "Back")
+            figure(BodyFigure.frontBase, BodyFigure.frontMuscles, label: "Front")
+            figure(BodyFigure.backBase, BodyFigure.backMuscles, label: "Back")
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Body map of sets per muscle")
     }
 
-    private func figure(_ regions: [Region], label: String) -> some View {
+    private func figure(_ base: [String], _ parts: [BodyFigure.Part], label: String) -> some View {
         VStack(spacing: 4) {
-            GeometryReader { geo in
-                let k = min(geo.size.width / 100, geo.size.height / 200)
-                let ox = (geo.size.width - 100 * k) / 2
-                ZStack(alignment: .topLeading) {
-                    silhouette(k: k)
-                    ForEach(Array(regions.enumerated()), id: \.offset) { _, r in
-                        let v = sets[r.muscle] ?? 0
-                        RoundedRectangle(cornerRadius: min(r.w, r.h) * k / 2, style: .continuous)
-                            .fill(v > 0 ? Theme.Palette.signal.opacity(0.2 + 0.8 * min(v / 20, 1)) : Theme.Palette.line)
-                            .frame(width: r.w * k, height: r.h * k)
-                            .position(x: r.x * k, y: r.y * k)
-                    }
+            Canvas { ctx, size in
+                // The figure spans about x 19-81 and y 5-194 of its 100 x 200 box.
+                let k = min(size.width / 64, size.height / 192)
+                let origin = CGPoint(x: (size.width - 100 * k) / 2, y: (size.height - 192 * k) / 2 - 4 * k)
+                for d in base {
+                    ctx.fill(BodyFigure.path(d, k: k, origin: origin), with: .color(Theme.Palette.sunken))
                 }
-                .frame(width: 100 * k, height: 200 * k)
-                .offset(x: ox)
+                for part in parts {
+                    ctx.fill(BodyFigure.path(part.d, k: k, origin: origin), with: .color(color(part.muscle)))
+                }
             }
             Text(label).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
         }
     }
 
-    /// Head, torso, arms and legs in the sunken colour, under the muscles.
-    private func silhouette(k: Double) -> some View {
-        let fill = Theme.Palette.sunken
-        return ZStack(alignment: .topLeading) {
-            Circle().fill(fill).frame(width: 18 * k, height: 18 * k).position(x: 50 * k, y: 20 * k)
-            RoundedRectangle(cornerRadius: 10 * k).fill(fill).frame(width: 44 * k, height: 72 * k).position(x: 50 * k, y: 74 * k)
-            RoundedRectangle(cornerRadius: 5 * k).fill(fill).frame(width: 10 * k, height: 56 * k).position(x: 21 * k, y: 76 * k)
-            RoundedRectangle(cornerRadius: 5 * k).fill(fill).frame(width: 10 * k, height: 56 * k).position(x: 79 * k, y: 76 * k)
-            RoundedRectangle(cornerRadius: 6 * k).fill(fill).frame(width: 15 * k, height: 86 * k).position(x: 42 * k, y: 150 * k)
-            RoundedRectangle(cornerRadius: 6 * k).fill(fill).frame(width: 15 * k, height: 86 * k).position(x: 58 * k, y: 150 * k)
-        }
+    private func color(_ muscle: MuscleGroup?) -> Color {
+        guard let muscle, let v = sets[muscle], v > 0 else { return Theme.Palette.line }
+        return Theme.Palette.signal.opacity(0.25 + 0.75 * min(v / 20, 1))
     }
 }
 

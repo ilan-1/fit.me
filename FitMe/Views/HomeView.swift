@@ -19,6 +19,7 @@ struct HomeView: View {
     @State private var workout: Presented<Session>?
     @State private var recap: Presented<Session>?
     @State private var tool: WorkoutTool?
+    @State private var showGoal = false
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var today: Date { cal.startOfDay(for: AppClock.now) }
@@ -54,9 +55,12 @@ struct HomeView: View {
                         .background(Theme.Palette.signalSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                     }
                     todayCard
-                    if let goal = goals.first { GoalRow(goal: goal, streak: streak) }
-                    HomeCoachNoteView(session: gymToday, next: nextPlanned, hasPlan: hasUpcomingPlan)
                     RecoveryRow()
+                    HStack(alignment: .top, spacing: Theme.Spacing.s) {
+                        GoalTile(goal: goals.first, streak: streak) { showGoal = true }
+                        CoachTile(hasGoal: !goals.isEmpty, session: gymToday, next: nextPlanned, hasPlan: hasUpcomingPlan)
+                    }
+                    .frame(height: 158)
                 }
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.top, Theme.Spacing.s)
@@ -76,6 +80,7 @@ struct HomeView: View {
             NavigationStack { RecapView(session: item.value, showsDone: true) }
         }
         .workoutTools($tool)
+        .sheet(isPresented: $showGoal) { GoalSheet(goal: goals.first, streak: streak) }
         .task { await syncHealth() }
     }
 
@@ -358,65 +363,6 @@ struct PlanNudgeCard: View {
             .padding(.top, Theme.Spacing.xs)
         }
         .card()
-    }
-}
-
-// MARK: - Goal
-
-struct GoalRow: View {
-    @Environment(\.modelContext) private var context
-    @Environment(HealthService.self) private var health
-    let goal: Goal
-    let streak: Int
-
-    var body: some View {
-        let p = progress
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("Goal").overline()
-                Text(title).font(Theme.Typography.bodyStrong).lineLimit(1).minimumScaleFactor(0.75)
-                Spacer(minLength: Theme.Spacing.s)
-                Text(p.caption).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).lineLimit(1).fixedSize()
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.Palette.sunken)
-                    Capsule().fill(Theme.Palette.signal).frame(width: max(6, geo.size.width * p.fraction))
-                }
-            }
-            .frame(height: 6)
-        }
-        .padding(.horizontal, Theme.Spacing.m)
-        .padding(.vertical, Theme.Spacing.s)
-        .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
-        .accessibilityElement(children: .combine)
-    }
-
-    private var title: String {
-        goal.userWords.isEmpty ? goal.statement : goal.userWords
-    }
-
-    private var progress: (fraction: Double, caption: String) {
-        switch goal.kind {
-        case .lift:
-            if let key = goal.exerciseKey, let load = goal.targetLoadKg, let reps = goal.targetReps, reps > 0 {
-                let samples = Journal(context: context).samples(before: AppClock.now.addingTimeInterval(1))
-                let best = Metrics.goalProgress(samples, exerciseKey: key, targetLoadKg: load, targetReps: reps)
-                return (Double(best) / Double(reps), "\(best)/\(reps) at \(Load.kg(load))")
-            }
-        case .consistency:
-            if let weeks = goal.targetWeeks, weeks > 0 {
-                return (Double(min(streak, weeks)) / Double(weeks), "\(min(streak, weeks))/\(weeks) weeks")
-            }
-        case .body:
-            break
-        }
-        // Time through the goal when there is nothing to count yet.
-        let cal = JournalCalendar.calendar
-        let total = max(1, cal.dateComponents([.weekOfYear], from: goal.startDate, to: goal.reviewDate).weekOfYear ?? 12)
-        let done = min(total, max(0, cal.dateComponents([.weekOfYear], from: goal.startDate, to: AppClock.now).weekOfYear ?? 0) + 1)
-        return (Double(done) / Double(total), "week \(done) of \(total)")
     }
 }
 

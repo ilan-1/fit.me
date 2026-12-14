@@ -1,62 +1,6 @@
 import SwiftData
 import SwiftUI
 
-/// The coach's note on Home. Before a workout: what to watch today. After: a one-line summary.
-/// On a rest day: what's next. The app writes a plain note itself at once, so there is always one,
-/// even signed out; signed in, the coach rewrites it with one short model call, cached for the day
-/// (about two calls a day: before and after the workout).
-struct HomeCoachNoteView: View {
-    @Environment(\.modelContext) private var context
-    @Environment(HealthService.self) private var health
-    @Environment(ChatGPTAccount.self) private var account
-    @Environment(AppChrome.self) private var chrome
-    let session: Session?
-    let next: Session?
-    /// Something is planned from today on. Without it Home shows the plan nudge instead.
-    let hasPlan: Bool
-
-    @State private var written: String?
-
-    var body: some View {
-        if session != nil || hasPlan {
-            let facts = HomeNoteFacts.make(session: session, next: next, recovery: health.recovery, context: context)
-            Button { chrome.tab = .coach } label: {
-                HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                    CoachAvatar(size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Coach").overline()
-                        Text(written ?? facts.localNote)
-                            .font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.Palette.ink)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Theme.Spacing.m)
-                .padding(.vertical, Theme.Spacing.s)
-                .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the coach")
-            .task(id: facts.cacheKey) { await write(facts) }
-        }
-    }
-
-    private func write(_ facts: HomeNoteFacts) async {
-        written = HomeNoteCache.note(for: facts.cacheKey)
-        guard written == nil, account.isSignedIn, facts.asksModel else { return }
-        let model = ChatGPTResponses(account: account, mode: "home")
-        guard let raw = try? await model.complete(instructions: HomeNoteFacts.instructions, input: facts.json,
-                                                  schema: HomeNoteFacts.schema),
-              let note = HomeNoteFacts.parse(raw) else { return }
-        HomeNoteCache.store(note, for: facts.cacheKey)
-        written = note
-    }
-}
-
 /// What the note is about, and the app's own wording of it.
 struct HomeNoteFacts: Encodable {
     enum Moment: String, Encodable { case before, during, after, rest }

@@ -39,6 +39,38 @@ final class LibraryTests: XCTestCase {
         }
     }
 
+    func testLibraryHasCalisthenicsAndWeightedBodyweightMoves() {
+        let all = Dictionary(uniqueKeysWithValues: ExerciseCatalog.entries().map { ($0.key, $0) })
+        for key in ["push_up", "pike_push_up", "pull_up", "chin_up", "bodyweight_split_squat", "bodyweight_step_up",
+                    "weighted_pull_up", "weighted_chin_up", "parallel_bar_dip", "weighted_dip", "pistol_squat",
+                    "archer_push_up", "wall_handstand_push_up", "muscle_up", "l_sit", "shrimp_squat"] {
+            XCTAssertNotNil(all[key], key)
+        }
+        XCTAssertEqual(all["weighted_pull_up"]?.isBodyweight, true, "load is the added weight")
+    }
+
+    // MARK: Goals set by hand
+
+    func testHandSetLiftGoalReplacesTheActiveGoal() throws {
+        let first = try journal.setGoal(.consistency(weeksInARow: 8), weeks: 8)
+        let goal = try journal.setGoal(.lift(exerciseKey: "weighted_pull_up", loadKg: 20, reps: 5), weeks: 12)
+        XCTAssertEqual(journal.activeGoal()?.id, goal.id)
+        XCTAssertEqual(first.status, .replaced)
+        XCTAssertEqual(goal.kind, .lift)
+        XCTAssertEqual(goal.statement, "Weighted pull-up 20 kg × 5")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ChangeRecord>()).last?.journalAction, .setGoal)
+    }
+
+    func testHandSetBodyGoalNeedsAValueAndStoresTheChange() throws {
+        XCTAssertThrowsError(try journal.setGoal(.bodyFat(targetPercent: 15), weeks: 12))
+        let goal = try journal.setGoal(.bodyFat(targetPercent: 15), weeks: 12, currentBody: 19)
+        XCTAssertEqual(goal.bodyMetric, "body_fat")
+        XCTAssertEqual(goal.targetChange ?? 0, -4, accuracy: 0.001)
+        XCTAssertEqual(journal.latestBody(fat: true), 19)
+        let r = GoalRoadmap(context: context)
+        XCTAssertEqual(r.current(for: goal)?.value, 19, "the logged value counts without Apple Health")
+    }
+
     func testEnsureBackfillsMuscleOnOldRows() throws {
         let squat = try XCTUnwrap(journal.allExercises().first { $0.key == "goblet_squat" })
         squat.muscleRaw = ""

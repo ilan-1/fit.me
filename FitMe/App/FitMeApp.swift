@@ -65,6 +65,9 @@ struct CoachRequest: Equatable {
     var id = UUID()
     var text: String
     var mode: CoachAgentPrompt.Mode
+
+    /// Opens the goal conversation: the coach asks what the user wants, then sets the goal.
+    static let setGoals = "Help me set my goal."
 }
 
 /// Onboarding until it has been finished once (or the user chose the sample user), then the tabs.

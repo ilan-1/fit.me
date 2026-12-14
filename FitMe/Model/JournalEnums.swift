@@ -189,6 +189,7 @@ enum JournalAction: String, Codable {
     case coachRemoveSets = "coach_remove_sets"
     case coachSetCheckpoint = "coach_set_checkpoint"
     case coachSetGoal = "coach_set_goal"
+    case setGoal = "set_goal"
     case coachPlanSession = "coach_plan_session"
 }
 

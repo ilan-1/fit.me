@@ -107,7 +107,7 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(OnboardingQuestion.days.isAnswered(a))
         a.name = "   "
         XCTAssertFalse(OnboardingQuestion.name.isAnswered(a), "spaces are not a name")
-        XCTAssertEqual(OnboardingQuestion.allCases.count, 7, "no sports question")
+        XCTAssertEqual(OnboardingQuestion.allCases.count, 6, "no sports or goal question: the goal is set with the coach or by hand")
     }
 
     func testAnswersWriteProfileScheduleGoalAndEquipment() throws {
@@ -138,6 +138,14 @@ final class OnboardingTests: XCTestCase {
 
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Session>()), 0, "the first week is planned with the coach or by hand")
         XCTAssertEqual(try context.fetch(FetchDescriptor<ChangeRecord>()).first?.journalAction, .editProfile)
+    }
+
+    func testAnswersWithoutAGoalLeaveTheGoalToTheCoach() throws {
+        var a = answers()
+        a.goal = nil
+        Journal(context: context).applyOnboarding(a)
+        XCTAssertNil(Journal(context: context).activeGoal())
+        XCTAssertNotNil(Journal(context: context).schedule())
     }
 
     func testChangingAnswersKeepsHistoryAndEditedAboutYou() throws {

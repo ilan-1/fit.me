@@ -99,7 +99,7 @@ struct OnboardingView: View {
         switch choice {
         case .planWithCoach:
             chrome.tab = .coach
-            chrome.coachRequest = CoachRequest(text: "Plan my first week.", mode: .chat)
+            chrome.coachRequest = CoachRequest(text: CoachRequest.setGoals, mode: .chat)
         case .buildMyself:
             chrome.tab = .plan
         case .home:
@@ -216,7 +216,7 @@ struct OnboardingQuestionsView: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
 
-            Button(question == .goal ? "Finish" : "Continue", action: next)
+            Button(question == OnboardingQuestion.allCases.last ? "Finish" : "Continue", action: next)
                 .buttonStyle(PrimaryButtonStyle.signal)
                 .disabled(!question.isAnswered(answers))
                 .opacity(question.isAnswered(answers) ? 1 : 0.4)
@@ -299,8 +299,6 @@ struct OnboardingQuestionsView: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-        case .goal:
-            options(MainGoal.allCases, selected: answers.goal, label: \.label, detail: { $0.detail }) { answers.goal = $0 }
         }
     }
 
@@ -312,7 +310,7 @@ struct OnboardingQuestionsView: View {
                 let on = item == selected
                 Button {
                     pick(item)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if question != .goal { next() } }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if question != OnboardingQuestion.allCases.last { next() } }
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -485,11 +483,11 @@ struct OnboardingFinishView: View {
 
             Spacer()
 
-            Text("Your first week").overline().padding(.bottom, Theme.Spacing.s)
+            Text("Next").overline().padding(.bottom, Theme.Spacing.s)
             VStack(spacing: Theme.Spacing.m) {
                 if account.isSignedIn {
                     Button { onChoose(.planWithCoach) } label: {
-                        Label("Plan my first week with the coach", systemImage: "sparkles")
+                        Label("Set my goal with the coach", systemImage: "sparkles")
                     }
                     .buttonStyle(PrimaryButtonStyle.signal)
                 } else {
@@ -498,7 +496,7 @@ struct OnboardingFinishView: View {
                     } label: {
                         HStack(spacing: Theme.Spacing.s) {
                             if account.state == .signingIn { ProgressView().tint(Theme.Palette.onSignal) }
-                            Text(account.state == .signingIn ? "Signing in…" : "Sign in to plan with the coach")
+                            Text(account.state == .signingIn ? "Signing in…" : "Sign in to set goals with the coach")
                         }
                     }
                     .buttonStyle(PrimaryButtonStyle.signal)
@@ -517,8 +515,6 @@ struct OnboardingFinishView: View {
     }
 
     private var summary: String {
-        var s = "\(answers.daysPerWeek) gym days a week"
-        if let goal = answers.goal { s += " to \(goal.label.lowercased())" }
-        return s + ". The coach can plan your week, or you can build workouts yourself."
+        "\(answers.daysPerWeek) gym days a week. Talk with the coach to set your goal and plan your week, or build workouts yourself."
     }
 }
