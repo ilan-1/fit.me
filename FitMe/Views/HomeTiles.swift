@@ -182,7 +182,7 @@ struct CoachTile: View {
 
     private var note: HomeNoteFacts {
         var f = HomeNoteFacts.make(session: session, next: next, recovery: health.recovery, context: context)
-        if session == nil, !hasPlan { f.localNote = "Nothing planned yet. Ask me to plan your week around your goal." }
+        if session == nil, !hasPlan { f.localNote = "Ask me anything about your training, recovery or your goal." }
         return f
     }
 
@@ -383,6 +383,8 @@ struct GoalEditorView: View {
                 Text(error).foregroundStyle(Theme.Palette.danger).font(Theme.Typography.caption)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.Palette.background)
         .navigationTitle("Set a goal")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -86,7 +86,6 @@ struct CoachTabView: View {
 
     private var subtitle: String {
         if !account.isSignedIn { return "Not connected" }
-        if let chat, chat.isWaiting { return chat.activity ?? "Thinking…" }
         return "Knows your plan, history and recovery"
     }
 
