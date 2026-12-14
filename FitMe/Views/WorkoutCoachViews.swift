@@ -188,9 +188,15 @@ struct WorkoutCoachStrip: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Palette.ink)
             }
-        } else {
-            Text("This model can't use the in-workout coach. The coach line and nudges still work.")
+        } else if ToolSupportProbe.cached(for: account.activeModel) == .unsupported {
+            Text("Pick another model in Settings to ask the coach mid-workout. The coach line and nudges still work.")
                 .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+        } else if (UserDefaults.standard.object(forKey: CoachAgent.enabledKey) as? Bool ?? true) {
+            HStack(spacing: Theme.Spacing.s) {
+                CoachAvatar(size: 20)
+                Text("Coach is getting ready. The coach line and nudges already work.")
+                    .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            }
         }
     }
 

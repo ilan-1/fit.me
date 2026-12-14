@@ -71,7 +71,7 @@ struct ProgressScreen: View {
             Text("\(streak)").font(Theme.Typography.dataHero).foregroundStyle(Theme.Palette.accent)
             VStack(alignment: .leading, spacing: 2) {
                 Text("week streak").font(Theme.Typography.bodyStrong)
-                Text("A week counts with \(target) sessions. Any sport counts, planned rest never breaks it.").eyebrow()
+                Text("A week counts with \(target) sessions. Any logged workout counts, and planned rest never breaks it.").eyebrow()
             }
         }
         .card()

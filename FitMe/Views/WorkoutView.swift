@@ -77,6 +77,7 @@ struct WorkoutView: View {
             setUpCoach()
             syncInputs()
         }
+        .task { await checkCoachModel() }
         .onChange(of: current) { link?.currentEntryID = entry?.id }
         .onChange(of: agent?.changeTick) { coachChanged() }
         .sheet(isPresented: $coachSheet) {
@@ -416,6 +417,16 @@ struct WorkoutView: View {
         }
         guard agent == nil, account.isSignedIn, CoachAgent.isAvailable(for: account.activeModel) else { return }
         agent = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "workout"), health: health)
+    }
+
+    /// The model check normally runs when the Coach tab opens; a workout started first runs it
+    /// here, so the in-workout coach turns on without a visit to the Coach tab.
+    private func checkCoachModel() async {
+        let slug = account.activeModel
+        let on = UserDefaults.standard.object(forKey: CoachAgent.enabledKey) as? Bool ?? true
+        guard agent == nil, account.isSignedIn, on, ToolSupportProbe.cached(for: slug) == .unknown else { return }
+        await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, mode: "probe", model: slug), slug: slug)
+        setUpCoach()
     }
 
     private func askCoach(_ text: String) {
