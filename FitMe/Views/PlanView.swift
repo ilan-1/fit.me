@@ -1,63 +1,113 @@
 import SwiftData
 import SwiftUI
 
-/// This week day by day, and earlier weeks. Any past day opens for editing.
+/// Plan: days by week, earlier weeks above and the weeks ahead below, opening on this week;
+/// and saved routines. Any day opens for detail or editing.
 struct PlanView: View {
     @Environment(\.modelContext) private var context
-    @Query(sort: \Session.date) private var sessions: [Session]
+    @Environment(ChatGPTAccount.self) private var account
+    @Query(sort: \Session.date) private var allSessions: [Session]
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
     @State private var tool: WorkoutTool?
     @State private var path: [Session] = []
+    @State private var section: Section = .days
+    @State private var scrolledToThisWeek = false
     @Environment(AppChrome.self) private var chrome
+
+    enum Section: String, CaseIterable { case days = "Days", routines = "Routines" }
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var weekStart: Date { JournalCalendar.weekStart(for: AppClock.now) }
+    /// Apple Health workouts stay out of Plan for now; the coach still reads them.
+    private var sessions: [Session] { allSessions.filter { $0.source != .appleHealth } }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(weekRange(weekStart)).eyebrow()
-                            Text("This week").font(Theme.Typography.largeTitle)
-                        }
+            VStack(spacing: 0) {
+                VStack(spacing: Theme.Spacing.m) {
+                    HStack(alignment: .center) {
+                        Text("Plan").font(Theme.Typography.largeTitle)
                         Spacer()
                         Button { tool = .library } label: { Image(systemName: "books.vertical").font(.title3) }
                             .frame(width: Theme.minTap, height: Theme.minTap)
                             .accessibilityLabel("Exercise library")
                         WorkoutToolsMenu(tool: $tool)
                     }
-                    weekHeader(weekStart)
-                    RoadmapStrip()
-                    weekCard(weekStart, highlightToday: true)
-                    if showsReviewButton { reviewButton }
-                    if hasSessions(in: nextWeekStart) {
-                        Text("Next week · " + weekRange(nextWeekStart)).overline()
-                            .padding(.top, Theme.Spacing.s)
-                        weekHeader(nextWeekStart)
-                        weekCard(nextWeekStart, highlightToday: false)
+                    .foregroundStyle(Theme.Palette.ink)
+                    Picker("Show", selection: $section) {
+                        ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-
-                    ForEach(earlierWeeks, id: \.self) { start in
-                        Text(weekRange(start)).overline()
-                            .padding(.top, Theme.Spacing.s)
-                            .id(start)
-                        weekCard(start, highlightToday: false)
-                    }
+                    .pickerStyle(.segmented)
                 }
                 .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.xl)
-            }
-            .onAppear { openDay(proxy) }
-            .onChange(of: chrome.planDate) { openDay(proxy) }
+                .padding(.top, Theme.Spacing.s)
+                .padding(.bottom, Theme.Spacing.s)
+
+                switch section {
+                case .days: days
+                case .routines: RoutinesList()
+                }
             }
             .background(Theme.Palette.background)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Session.self) { RecapView(session: $0) }
         }
         .workoutTools($tool)
+    }
+
+    private var days: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    ForEach(earlierWeeks, id: \.self) { start in
+                        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                            Text(weekRange(start)).overline()
+                                .padding(.top, Theme.Spacing.s)
+                            weekCard(start, highlightToday: false)
+                        }
+                        .id(start)
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("This week").font(Theme.Typography.heading)
+                            Text(weekRange(weekStart)).eyebrow()
+                        }
+                        weekHeader(weekStart)
+                        RoadmapStrip()
+                        weekCard(weekStart, highlightToday: true)
+                        if showsReviewButton { reviewButton }
+                    }
+                    .padding(.top, Theme.Spacing.s)
+                    .id(weekStart)
+                    Text("Next week · " + weekRange(nextWeekStart)).overline()
+                        .padding(.top, Theme.Spacing.s)
+                    if hasSessions(in: nextWeekStart) {
+                        weekHeader(nextWeekStart)
+                        weekCard(nextWeekStart, highlightToday: false)
+                    } else {
+                        PlanNudgeCard(signedIn: account.isSignedIn, onCoach: planNextWeek,
+                                      onBuild: { section = .routines })
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.bottom, Theme.Spacing.xl)
+            }
+            .onAppear {
+                if !scrolledToThisWeek {
+                    scrolledToThisWeek = true
+                    proxy.scrollTo(weekStart, anchor: .top)
+                }
+                openDay(proxy)
+            }
+            .onChange(of: chrome.planDate) { openDay(proxy) }
+        }
+    }
+
+    private func planNextWeek() {
+        chrome.tab = .coach
+        if account.isSignedIn {
+            chrome.coachRequest = CoachRequest(text: "Review my week and plan next week.", mode: .review)
+        }
     }
 
     private var nextWeekStart: Date { cal.date(byAdding: .day, value: 7, to: weekStart)! }
@@ -69,8 +119,9 @@ struct PlanView: View {
         if let s = sessions.first(where: { cal.isDate($0.date, inSameDayAs: day) && !$0.isHidden && $0.kind == .gym }) {
             path = [s]
         } else {
+            section = .days
             let start = JournalCalendar.weekStart(for: day)
-            if start < weekStart { withAnimation { proxy.scrollTo(start, anchor: .top) } }
+            withAnimation { proxy.scrollTo(start, anchor: .top) }
         }
     }
 
@@ -127,7 +178,7 @@ struct PlanView: View {
 
     private var earlierWeeks: [Date] {
         let starts = Set(sessions.map { JournalCalendar.weekStart(for: $0.date) })
-        return starts.filter { $0 < weekStart }.sorted(by: >)
+        return starts.filter { $0 < weekStart }.sorted()
     }
 
     private func weekCard(_ start: Date, highlightToday: Bool) -> some View {

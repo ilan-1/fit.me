@@ -176,6 +176,8 @@ enum JournalAction: String, Codable {
     case createPlan = "create_plan"
     case pauseSession = "pause_session"
     case resumeSession = "resume_session"
+    case saveRoutine = "save_routine"
+    case deleteRoutine = "delete_routine"
     case editProfile = "edit_profile"
     case moveSession = "move_session"
     case createExercise = "create_exercise"

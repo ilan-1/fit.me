@@ -13,6 +13,8 @@ struct RecapView: View {
     @State private var editing: Presented<WorkoutSet>?
     @State private var changes: [ChangeRecord] = []
     @State private var records: [Metrics.Record] = []
+    @State private var repeating = false
+    @State private var savedRoutine = false
 
     private var journal: Journal { Journal(context: context) }
 
@@ -36,7 +38,7 @@ struct RecapView: View {
                 sectionLabel("Changes and why")
                 changeList.card()
                 if showsDone {
-                    Button("Back to Today") { dismiss() }
+                    Button("Back to Home") { dismiss() }
                         .buttonStyle(GhostButtonStyle())
                 }
             }
@@ -46,6 +48,30 @@ struct RecapView: View {
         .navigationTitle(session.date.formatted(.dateTime.weekday(.wide).day().month()))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing, onDismiss: reload) { SetEditor(set: $0.value) }
+        .sheet(isPresented: $repeating) {
+            NavigationStack {
+                WorkoutBuilderView(mode: .plan, startTitle: session.title, startItems: journal.routineItems(from: session))
+            }
+        }
+        .toolbar {
+            if session.kind == .gym {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button(savedRoutine ? "Saved as a routine" : "Save as routine", systemImage: "square.stack") {
+                            if (try? journal.saveRoutine(name: session.title, items: journal.routineItems(from: session),
+                                                         minutes: session.durationMin ?? session.plannedDurationMin,
+                                                         madeBy: session.source == .manual ? "you" : "coach")) != nil {
+                                try? context.save()
+                                savedRoutine = true
+                            }
+                        }
+                        .disabled(savedRoutine)
+                        Button("Repeat on a day", systemImage: "calendar.badge.plus") { repeating = true }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("More")
+                }
+            }
+        }
         .onAppear(perform: reload)
     }
 

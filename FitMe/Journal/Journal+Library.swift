@@ -2,8 +2,8 @@ import Foundation
 import SwiftData
 
 /// One exercise of a workout the user builds by hand: its sets as load and reps.
-struct WorkoutDraftItem: Identifiable, Equatable {
-    struct Set: Identifiable, Equatable {
+struct WorkoutDraftItem: Identifiable, Equatable, Codable {
+    struct Set: Identifiable, Equatable, Codable {
         var id = UUID()
         var loadKg: Double
         var reps: Int
@@ -15,6 +15,8 @@ struct WorkoutDraftItem: Identifiable, Equatable {
     var id = UUID()
     var exerciseKey: String
     var sets: [Set]
+    /// Rest after each set; nil is the default for the exercise kind (90 s for strength, none otherwise).
+    var restSeconds: Int?
 }
 
 /// Building workouts and exercises by hand. Works offline and without a ChatGPT account.
@@ -169,7 +171,8 @@ extension Journal {
         var order = 0
         for item in usable {
             guard let exercise = byKey[item.exerciseKey] else { continue }
-            let entry = ExerciseEntry(order: order, exercise: exercise, restSeconds: exercise.kind == .strength ? 90 : 0,
+            let entry = ExerciseEntry(order: order, exercise: exercise,
+                                      restSeconds: item.restSeconds ?? (exercise.kind == .strength ? 90 : 0),
                                       block: exercise.kind.defaultBlock)
             order += 1
             context.insert(entry)
@@ -192,6 +195,60 @@ extension Journal {
             throw LibraryError.noSets
         }
         return session
+    }
+
+    // MARK: Routines
+
+    /// Saves a new routine, or updates `existing`.
+    @discardableResult
+    func saveRoutine(name: String, items: [WorkoutDraftItem], minutes: Int, madeBy: String = "you",
+                     existing: Routine? = nil) throws -> Routine {
+        let usable = items.filter { !$0.sets.isEmpty }
+        guard !usable.isEmpty else { throw LibraryError.noSets }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? "Routine" : trimmed
+        let routine: Routine
+        if let existing {
+            routine = existing
+            routine.name = title
+            routine.items = usable
+            routine.plannedMinutes = max(5, minutes)
+        } else {
+            routine = Routine(name: title, items: usable, minutes: max(5, minutes), madeBy: madeBy, createdAt: now())
+            context.insert(routine)
+        }
+        record(.saveRoutine, actor: .user, targets: [routine.id], session: nil,
+               after: ["name": title, "exercises": String(usable.count)], scope: .todayAndFuture)
+        return routine
+    }
+
+    /// A finished or planned session as routine items: its strength and timed work, in order, at
+    /// what was done (or planned, where nothing was logged).
+    func routineItems(from session: Session) -> [WorkoutDraftItem] {
+        session.orderedEntries.compactMap { e in
+            guard let key = (e.performedExercise ?? e.plannedExercise)?.key else { return nil }
+            let sets = e.orderedSets.filter { $0.status != .skipped }.map { s in
+                WorkoutDraftItem.Set(loadKg: s.actualLoadKg ?? s.targetLoadKg, reps: s.actualReps ?? s.targetReps,
+                                     seconds: s.isTimed ? (s.actualSeconds ?? s.targetSeconds) : 0,
+                                     isWarmUp: s.setType == .warmUp)
+            }
+            return sets.isEmpty ? nil : WorkoutDraftItem(exerciseKey: key, sets: sets, restSeconds: e.restSeconds)
+        }
+    }
+
+    /// Puts a routine on a day as a planned session.
+    @discardableResult
+    func schedule(_ routine: Routine, on date: Date) throws -> Session {
+        let session = try planWorkout(title: routine.name, on: date, minutes: routine.plannedMinutes, items: routine.items)
+        routine.timesUsed += 1
+        routine.lastUsedAt = now()
+        return session
+    }
+
+    func deleteRoutine(_ routine: Routine) {
+        record(.deleteRoutine, actor: .user, targets: [routine.id], session: nil,
+               before: ["name": routine.name], scope: .todayAndFuture)
+        context.delete(routine)
     }
 
     private static func dayString(_ d: Date) -> String {
