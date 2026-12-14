@@ -144,6 +144,23 @@ extension Journal {
         wipe(ChangeRecord.self) { $0.journalAction == .importActivity }
     }
 
+    /// The user logged their weight or body fat. The latest weight also goes on the profile, which the
+    /// coach falls back to without Apple Health.
+    @discardableResult
+    func logBody(weightKg: Double?, bodyFatPercent: Double?, on date: Date? = nil) -> BodyMeasurement? {
+        let w = weightKg.flatMap { (20...300).contains($0) ? $0 : nil }
+        let f = bodyFatPercent.flatMap { (2...70).contains($0) ? $0 : nil }
+        guard w != nil || f != nil else { return nil }
+        let m = BodyMeasurement(date: date ?? now(), weightKg: w, bodyFatPercent: f)
+        context.insert(m)
+        if let w, let p = try? context.fetch(FetchDescriptor<Profile>()).first { p.bodyMassKg = w }
+        var after: [String: String] = [:]
+        if let w { after["weightKg"] = Load.number(w) }
+        if let f { after["bodyFatPercent"] = Load.number(f) }
+        record(.logBody, actor: .user, targets: [m.id], session: nil, after: after, scope: .today)
+        return m
+    }
+
     /// The user edited their About you profile.
     func updateAboutYou(_ text: String) {
         guard let profile = try? context.fetch(FetchDescriptor<Profile>()).first else { return }

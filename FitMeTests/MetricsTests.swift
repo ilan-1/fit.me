@@ -18,6 +18,28 @@ final class MetricsTests: XCTestCase {
         XCTAssertNil(Metrics.epley(loadKg: 50, reps: 0))
     }
 
+    func testSetsByMuscleCountWorkingSetsOfStrengthOnly() {
+        let sets = Metrics.setsByMuscle([
+            sample(load: 20, reps: 10), sample(load: 20, reps: 10),
+            sample(load: 10, reps: 10, type: .warmUp),
+            sample("row", load: 30, reps: 10),
+            sample("stretch", load: 0, reps: 1),
+        ]) { key in ["press": .shoulders, "row": .back][key] }
+        XCTAssertEqual(sets, [.shoulders: 2, .back: 1])
+    }
+
+    func testE1RMTrendKeepsTheBestSetEachWeek() {
+        let cal = JournalCalendar.calendar
+        let nextWeek = cal.date(byAdding: .day, value: 7, to: day)!
+        let trend = Metrics.e1RMTrend([
+            sample(load: 60, reps: 5), sample(load: 65, reps: 3),
+            sample(load: 70, reps: 5, date: nextWeek),
+        ], exerciseKey: "press", calendar: cal)
+        XCTAssertEqual(trend.count, 2)
+        XCTAssertEqual(trend[0].kg, 71.5, accuracy: 0.01, "65 × 3 (71.5) beats 60 × 5 (70)")
+        XCTAssertEqual(trend[1].kg, 81.667, accuracy: 0.01)
+    }
+
     func testVolumeSkipsWarmUpsAndSkippedSets() {
         let v = Metrics.volume([
             sample(load: 20, reps: 10),

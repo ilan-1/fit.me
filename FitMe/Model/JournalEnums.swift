@@ -178,6 +178,7 @@ enum JournalAction: String, Codable {
     case resumeSession = "resume_session"
     case saveRoutine = "save_routine"
     case deleteRoutine = "delete_routine"
+    case logBody = "log_body"
     case editProfile = "edit_profile"
     case moveSession = "move_session"
     case createExercise = "create_exercise"

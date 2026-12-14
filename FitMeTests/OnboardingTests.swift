@@ -178,6 +178,15 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Session>(predicate: #Predicate { $0.sourceRaw != "appleHealth" })), 0)
     }
 
+    func testLoggedWeightGoesOnTheProfileAndOutOfRangeIsIgnored() throws {
+        let journal = Journal(context: context)
+        journal.applyOnboarding(answers())
+        XCTAssertNotNil(journal.logBody(weightKg: 71.4, bodyFatPercent: 18))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Profile>()).first?.bodyMassKg, 71.4)
+        XCTAssertNil(journal.logBody(weightKg: 900, bodyFatPercent: nil), "nothing sensible to save")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<BodyMeasurement>()), 1)
+    }
+
     func testAnswersSurviveARestart() throws {
         let record = OnboardingRecord()
         context.insert(record)

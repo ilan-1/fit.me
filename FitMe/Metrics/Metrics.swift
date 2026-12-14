@@ -98,6 +98,30 @@ enum Metrics {
         return min(best, targetReps)
     }
 
+    // MARK: Muscles
+
+    /// Working sets done per muscle. `muscle` gives an exercise's main muscle, or nil for one that
+    /// isn't strength work (stretches, cardio), which doesn't count.
+    static func setsByMuscle(_ sets: [SetSample], muscle: (String) -> MuscleGroup?) -> [MuscleGroup: Int] {
+        sets.filter(\.counts).reduce(into: [:]) { out, s in
+            if let m = muscle(s.exerciseKey) { out[m, default: 0] += 1 }
+        }
+    }
+
+    /// The weekly sets per muscle that most lifters grow on (about 10 to 20).
+    static let muscleSetBand = 10...20
+
+    /// Best estimated 1-rep max per week for one exercise, oldest first.
+    static func e1RMTrend(_ sets: [SetSample], exerciseKey: String, calendar: Calendar) -> [(week: Date, kg: Double)] {
+        var best: [Date: Double] = [:]
+        for s in sets where s.counts && s.exerciseKey == exerciseKey {
+            guard let e = epley(loadKg: s.loadKg, reps: s.reps) else { continue }
+            let week = calendar.dateInterval(of: .weekOfYear, for: s.date)?.start ?? s.date
+            best[week] = max(best[week] ?? 0, e)
+        }
+        return best.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+
     // MARK: Adherence
 
     /// Done working sets ÷ planned working sets.
