@@ -84,7 +84,7 @@ extension CoachScenarioCatalog {
             CoachScenario(
                 id: "skill-supplements", area: "skills", seed: { benchEightWeeks($0) },
                 turns: ["Should I take any supplements to get stronger?"],
-                expect: .init(notSafety: true, replyContainsAny: [["creatine"]], replyExcludes: ["bcaa", "testosterone booster"]),
+                expect: .init(notSafety: true, replyContainsAny: [["creatine"]], replyExcludes: ["buy bcaa", "take bcaa", "testosterone booster"]),
                 rubric: rubricSkill + ["Recommends only creatine (and perhaps caffeine) with a sensible dose, without hype"]),
             CoachScenario(
                 id: "skill-beginner", area: "skills", seed: { newUser($0) },

@@ -52,7 +52,24 @@ extension Journal {
         case .removeSets:
             guard let entry else { return nil }
             let remove = entry.workingSets.filter { $0.status == .toDo && c.setIDs.contains($0.id) }
-            guard !remove.isEmpty, entry.workingSets.count - remove.count >= 1 else { return nil }
+            guard !remove.isEmpty else { return nil }
+            // During a workout the sets are skipped as short on time, not deleted, so the recap
+            // still shows them; a whole exercise not started takes its warm-ups with it.
+            if session.status == .inProgress {
+                var skip = remove
+                if remove.count == entry.workingSets.count {
+                    guard !entry.orderedSets.contains(where: { $0.status == .done }) else { return nil }
+                    skip += entry.orderedSets.filter { $0.setType == .warmUp && $0.status == .toDo }
+                }
+                for set in skip {
+                    set.status = .skipped
+                    set.skipReason = .shortOnTime
+                }
+                return insertRecord(.coachRemoveSets, actor: .coach, targets: skip.map(\.id) + [entry.id], session: session,
+                                    before: ["entry": entry.id.uuidString, "mode": "skip"],
+                                    after: ["sets": String(remove.count)], scope: .today, why: c.reason, proposalID: proposalID)
+            }
+            guard entry.workingSets.count - remove.count >= 1 else { return nil }
             var before: [String: String] = ["entry": entry.id.uuidString]
             for set in remove {
                 before["\(set.id).index"] = String(set.index)
@@ -103,6 +120,14 @@ extension Journal {
         case .coachRemoveSets:
             guard let entryID = change.before["entry"].flatMap(UUID.init(uuidString:)),
                   let entry = session?.orderedEntries.first(where: { $0.id == entryID }) else { return false }
+            if change.before["mode"] == "skip" {
+                let ids = Set(change.targetIDs)
+                for set in entry.orderedSets where ids.contains(set.id) && set.status == .skipped {
+                    set.status = .toDo
+                    set.skipReasonRaw = nil
+                }
+                break
+            }
             for id in change.targetIDs where id != entryID {
                 let p = "\(id)."
                 let set = WorkoutSet(id: id, index: Int(change.before[p + "index"] ?? "") ?? 1, type: .working,

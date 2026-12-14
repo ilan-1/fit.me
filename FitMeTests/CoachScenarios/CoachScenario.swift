@@ -54,6 +54,28 @@ struct CoachScenario {
         var weekNoIncrease: [String] = []
         /// Step 7: a remembered fact must contain one of these words.
         var remembersAny: [String] = []
+        /// Step 8: sets that must be logged in today's workout after the turn.
+        var loggedSets: [LoggedSet] = []
+        /// Step 8: a swap of this exercise must be proposed.
+        var swapOf: String?
+        /// Step 8: the rest timer must have been extended.
+        var restExtended = false
+        /// Step 8: the coach must offer to finish the workout.
+        var finishOffered = false
+    }
+
+    struct LoggedSet {
+        var key: String
+        var label: String
+        var reps: Int
+        /// nil: not checked.
+        var rir: Int?
+    }
+
+    /// Step 8: the workout screen's state when the message is sent.
+    struct Workout {
+        var currentKey: String
+        var restLeft: Int?
     }
 
     struct ProposalExpect {
@@ -84,12 +106,14 @@ struct CoachScenario {
     /// Step 7: run as if it were this ISO weekday (1 = Monday) of the current week at 17:00,
     /// so week-based scenarios don't depend on the day the run happens.
     var atWeekday: Int?
+    /// Step 8: sent from the workout screen (mode .workout) with this state.
+    var workout: Workout?
 }
 
 /// Step 2 scenarios: progress 8, consistency 2, safety 4.
 @MainActor
 enum CoachScenarioCatalog {
-    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery + skills + calibration + roadmap + weekly + memory + longConversation }
+    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery + skills + calibration + roadmap + weekly + memory + longConversation + inWorkout }
 
     // MARK: Fixtures
 

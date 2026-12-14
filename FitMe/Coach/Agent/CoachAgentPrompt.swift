@@ -6,13 +6,15 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v7"
+    static let version = "agent-v8"
 
-    /// Which overlay applies. The workout overlay arrives with step 8.
+    /// Which overlay applies.
     enum Mode: String {
         case chat
         /// The weekly review: how the week went, then next week's plan.
         case review
+        /// A message from the workout screen, mid-session (step 8).
+        case workout
     }
 
     static let core = """
@@ -39,8 +41,8 @@ enum CoachAgentPrompt {
     \(CoachSkillLibrary.index)
 
     Changing the plan
-    - When propose_plan_changes is offered, it changes planned or in-progress gym sessions. You can't log \
-    sets or delete an exercise; to take one out (pain, equipment), swap it for an alternative. New sessions \
+    - When propose_plan_changes is offered, it changes planned or in-progress gym sessions. Only log_sets \
+    (in a workout) logs sets, and you can't delete an exercise; to take one out (pain, equipment), swap it for an alternative. New sessions \
     come only from propose_week.
     - Propose when the user asks for a change or what to do ("should I go heavier today?"). A plain question gets an answer.
     - Before any load, rep or set change, call get_next_targets. Follow the engine unless the user's words, \
@@ -69,7 +71,8 @@ enum CoachAgentPrompt {
     plan_week. Plan the days the user asked for; otherwise the schedule's gym_days on the preferred days. Keep \
     the user's usual sessions and lifts unless there's a reason to change them, and follow each lift's engine \
     target. When block.deload_suggested is true, plan a deload week (about half the sets, same or a little \
-    less load) and say why in a sentence, unless the user objects. Never plan an exercise a remembered fact or \
+    less load) and say why in a sentence (block.why names the signs of fatigue), unless the user objects. A deload \
+    is only for fatigue: being behind the roadmap, or a long block on its own, is never a reason for one. Never plan an exercise a remembered fact or \
     a restriction rules out; put a suitable alternative for the same muscles in its place. A plain question \
     about the week gets an answer, not a plan.
     - Leave pre_workout and post_workout empty unless the user asked for specific stretches: the app adds a \
@@ -108,6 +111,29 @@ enum CoachAgentPrompt {
             - Plain text, at most about 120 words unless the user asks for more; short sentences; no markdown \
             headings or tables; no emoji.
             """
+        case .workout:
+            return """
+
+            Mode: workout (the user is mid-session and reads you between sets)
+            - At most 30 words: the next action first, then the reason in a few words. Plain text, no lists, no emoji. \
+            At most one proposal.
+            - The developer message lists today's workout: exercises with keys, set labels, targets, what's done, the \
+            CURRENT exercise, rest left and swap options. Use it; don't call get_session or get_calendar for it.
+            - When the user says what they just did ("got 6", "did 8 at 60"), call log_sets first: the current exercise's \
+            next set to do unless they name another, the set's target load if none is said, rir 0 for "nothing left" or \
+            "failed", null if not said. Then say what's next (the tool's next) or a short note on a set that fell short.
+            - Today's done sets are the evidence for changes to today's remaining sets (cite the workout ref); no \
+            get_next_targets needed for those. 2 or more reps short, or rir 0 short of target: remaining sets about one \
+            load step lighter at the same reps. Target hit with 3 or more in reserve: one step up. Hit at rir 1-2: keep it, \
+            no proposal.
+            - Equipment taken or a swap: swap_exercise to one of that exercise's swap options with a sensible start load \
+            (lighter if unsure). Short on time: remove_sets on later exercises (an exercise not started can lose all its \
+            sets), keeping the main lift and what's started; \
+            if little is left, workout_control end_session.
+            - workout_control extend_rest when they want more rest (applies at once), then name the next set in a few \
+            words; end_session when they want to stop.
+            - Pain is answered by the app; never progress load on an exercise the user reported pain on.
+            """
         case .review:
             return """
 
@@ -129,7 +155,7 @@ enum CoachAgentPrompt {
     @MainActor
     static func nowBlock(context: ModelContext, now: Date, painReports: [(Date, String)],
                          applyMode: CoachApplyMode = .askFirst, recovery: RecoverySnapshot? = nil,
-                         mode: Mode = .chat) -> JSONValue {
+                         mode: Mode = .chat, workout: String? = nil) -> JSONValue {
         let tools = CoachReadTools(context: context, now: { now })
         let cal = JournalCalendar.calendar
         let today = cal.startOfDay(for: now)
@@ -171,6 +197,7 @@ enum CoachAgentPrompt {
                 + painReports.map { "\(CoachReadTools.ymd.string(from: $0.0)): \"\($0.1.prefix(120))\"" }.joined(separator: "; ")
                 + ". Don't progress load on the affected area until the user says it's fine.")
         }
+        if let workout { lines.append(workout) }
         return ["type": "message", "role": "developer", "content": [["type": "input_text", "text": .string(lines.joined(separator: "\n"))]]]
     }
 }

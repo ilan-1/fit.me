@@ -118,6 +118,24 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertTrue(out["block"]?["why"]?.stringValue?.contains("7 hard weeks") ?? false)
     }
 
+    func testLongBlockWithoutFatigueIsNoDeload() async {
+        // 7 hard weeks, every lift climbing, effort 7, no health data: no sign of fatigue.
+        CoachScenarioCatalog.trainingBlock(fixture(), weeks: 7)
+        let ledger = TurnLedger()
+        let out = await review(tools(ledger: ledger), ledger)
+        XCTAssertEqual(out["block"]?["hard_weeks_in_a_row"]?.doubleValue, 7)
+        XCTAssertEqual(out["block"]?["deload_suggested"], false)
+        XCTAssertEqual(out["block"]?["fatigue_signs"]?.arrayValue?.count, 0)
+    }
+
+    func testLongBlockWithALiftGoingBackwardsIsADeload() async {
+        CoachScenarioCatalog.trainingBlock(fixture(), weeks: 6, benchStallsLast: 3)
+        let ledger = TurnLedger()
+        let out = await review(tools(ledger: ledger), ledger)
+        XCTAssertEqual(out["block"]?["deload_suggested"], true)
+        XCTAssertTrue(out["block"]?["why"]?.stringValue?.contains("going backwards") ?? false)
+    }
+
     // MARK: propose_week
 
     func testWeekFollowingTheEngineIsProposedThenAppliedAndUndone() async throws {

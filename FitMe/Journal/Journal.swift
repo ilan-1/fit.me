@@ -82,6 +82,34 @@ struct Journal {
                before: d.before, after: d.after, scope: .thisSet, reason: reason)
     }
 
+    /// The one-tap check-in after a logged working set: how many reps were left (0-4).
+    func checkIn(_ set: WorkoutSet, repsInReserve rir: Int) {
+        guard set.status == .done, set.setType == .working, !set.isTimed else { return }
+        let before = Snapshot.of(set)
+        set.repsInReserve = min(max(rir, 0), 4)
+        let d = Snapshot.diff(before, Snapshot.of(set))
+        guard !d.after.isEmpty else { return }
+        record(.editSet, actor: .user, targets: [set.id], session: set.entry?.session,
+               before: d.before, after: d.after, scope: .thisSet, reason: "Check-in")
+    }
+
+    /// A set the user told the coach about after it was already logged: corrected, undoable.
+    func coachCorrect(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int?, seconds: Int? = nil,
+                      coachRequestID: UUID?) {
+        let before = Snapshot.of(set)
+        set.actualLoadKg = loadKg
+        set.actualReps = reps
+        applyTime(set, seconds: seconds ?? set.actualSeconds, distanceKm: set.actualDistanceKm)
+        if set.setType == .working && !set.isTimed, let repsInReserve { set.repsInReserve = min(max(repsInReserve, 0), 4) }
+        set.status = .done
+        set.skipReason = nil
+        if set.loggedAt == nil { set.loggedAt = now() }
+        let d = Snapshot.diff(before, Snapshot.of(set))
+        guard !d.after.isEmpty else { return }
+        record(.editSet, actor: .coach, targets: [set.id], session: set.entry?.session,
+               before: d.before, after: d.after, scope: .thisSet, reason: "Told the coach", coachRequestID: coachRequestID)
+    }
+
     private func applyTime(_ set: WorkoutSet, seconds: Int?, distanceKm: Double?) {
         guard set.isTimed else { return }
         set.actualSeconds = max(0, seconds ?? set.targetSeconds)
@@ -134,10 +162,11 @@ struct Journal {
     }
 
     /// Revise today's targets on sets still to do. Planned values never change.
+    @discardableResult
     func reviseTargets(_ sets: [WorkoutSet], loadKg: Double, reps: Int, actor: ChangeActor = .user, reason: String,
-                       coachRequestID: UUID? = nil) {
+                       coachRequestID: UUID? = nil) -> ChangeRecord? {
         let open = sets.filter { $0.status == .toDo }
-        guard !open.isEmpty else { return }
+        guard !open.isEmpty else { return nil }
         var before: [String: String] = [:]
         var after: [String: String] = [:]
         for set in open {
@@ -148,8 +177,8 @@ struct Journal {
             after["\(set.id).targetLoadKg"] = Snapshot.num(loadKg)
             after["\(set.id).targetReps"] = String(reps)
         }
-        record(.reviseTargets, actor: actor, targets: open.map(\.id), session: open.first?.entry?.session,
-               before: before, after: after, scope: .today, reason: reason, coachRequestID: coachRequestID)
+        return insertRecord(.reviseTargets, actor: actor, targets: open.map(\.id), session: open.first?.entry?.session,
+                            before: before, after: after, scope: .today, reason: reason, coachRequestID: coachRequestID)
     }
 
     // MARK: Undo

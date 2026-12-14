@@ -116,13 +116,14 @@ struct CoachThreadStore {
     }
 
     @discardableResult
-    func append(_ payloads: [JSONValue], turnID: UUID, mode: String = "chat", isSafety: Bool = false, at: Date = .now) -> [CoachItem] {
+    func append(_ payloads: [JSONValue], turnID: UUID, mode: String = "chat", isSafety: Bool = false, at: Date = .now,
+                sessionID: UUID? = nil) -> [CoachItem] {
         let t = thread()
         var seq = (t.items.map(\.seq).max() ?? 0)
         let made = payloads.map { p -> CoachItem in
             seq += 1
             let item = CoachItem(at: at, seq: seq, kind: CoachItem.kind(of: p), payload: p, mode: mode,
-                                 turnID: turnID, isSafety: isSafety)
+                                 turnID: turnID, sessionID: sessionID, isSafety: isSafety)
             item.thread = t
             context.insert(item)
             return item

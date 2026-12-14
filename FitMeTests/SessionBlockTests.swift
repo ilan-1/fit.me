@@ -99,19 +99,6 @@ final class SessionBlockTests: XCTestCase {
         XCTAssertEqual(journal.lastTime(exerciseKey: "stationary_bike", before: .distantFuture), "20 min")
     }
 
-    func testCoachCanOnlyReviseStrengthAndSwapsKeepTime() throws {
-        let validator = CoachValidator(session: session, equipment: nil, restrictedKeys: [], catalog: catalog)
-        // e1 is the first pre-workout drill; e3 is the press.
-        XCTAssertNil(validator.resolve(CoachAction(type: .reviseTargets, entryID: "e1", targetLoadKg: 0, targetReps: 12)))
-        XCTAssertNotNil(validator.resolve(CoachAction(type: .reviseTargets, entryID: "e3", targetLoadKg: 14, targetReps: 10)))
-        let swap = validator.resolve(CoachAction(type: .swapExercise, entryID: "e4", targetLoadKg: 20, targetReps: 10,
-                                                 newExerciseKey: "stationary_bike", scope: "today"))
-        guard case .swap(_, let to, let load, let reps, _, _)? = swap else { return XCTFail("bike is a valid swap") }
-        XCTAssertEqual(to.key, "stationary_bike")
-        XCTAssertNil(load)
-        XCTAssertNil(reps)
-    }
-
     func testEstimateCountsPreCardioAndPost() {
         let base = PlanProposal.SessionPart(date: "2026-12-10", title: "A", summary: "", durationMin: 45, exercises: [])
         var withExtras = base

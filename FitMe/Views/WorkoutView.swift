@@ -6,6 +6,7 @@ import SwiftUI
 struct WorkoutView: View {
     @Environment(\.modelContext) private var context
     @Environment(ChatGPTAccount.self) private var account
+    @Environment(HealthService.self) private var health
     @Query private var profiles: [EquipmentProfile]
 
     let session: Session
@@ -15,7 +16,6 @@ struct WorkoutView: View {
     @State private var current = 0
     @State private var load: Double = 0
     @State private var reps = 0
-    @State private var rir: Int?
     @State private var seconds = 30
     @State private var distanceKm: Double = 0
     /// A running countdown for a hold or a cardio piece.
@@ -26,8 +26,16 @@ struct WorkoutView: View {
     @State private var finishing = false
     @State private var finishSkip: SkipReason = .notDone
     @State private var finishNote = ""
-    @State private var coach: CoachConversation?
+    @State private var agent: CoachAgent?
+    @State private var link: WorkoutLink?
+    @State private var coachSheet = false
+    /// The working set waiting for its one-tap check-in.
+    @State private var checkInSetID: UUID?
+    @State private var nudge: WorkoutNudge?
+    /// The nudge's change once applied, for Undo.
+    @State private var nudgeRecord: ChangeRecord?
     @State private var loggedCount = 0
+    @AppStorage(CoachApplyMode.storageKey) private var applyModeRaw = CoachApplyMode.askFirst.rawValue
     @AppStorage(WorkoutPrefs.keepAwakeKey) private var keepAwake = true
     @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
 
@@ -42,11 +50,10 @@ struct WorkoutView: View {
             ScrollView {
                 VStack(spacing: Theme.Spacing.m) {
                     if let entry { exerciseCard(entry) }
-                    if let coach {
-                        AskCoachCard(conversation: coach, current: entry,
-                                     restSecondsLeft: { restEnd.map { max(0, Int($0.timeIntervalSinceNow)) } },
-                                     onEffects: handle)
-                    }
+                    WorkoutCoachCard(agent: agent, session: session, current: entry, send: askCoach,
+                                     onOpen: { coachSheet = true },
+                                     onFinish: { startFinish(.notDone, note: $0) },
+                                     onStopExercise: stopCurrentExercise)
                 }
                 .padding(Theme.Spacing.l)
             }
@@ -58,11 +65,14 @@ struct WorkoutView: View {
             UIApplication.shared.isIdleTimerDisabled = keepAwake
             journal.start(session)
             try? context.save()
-            if coach == nil {
-                coach = CoachConversation(session: session, context: context, model: ChatGPTResponses(account: account, mode: "workout"))
-            }
             current = entries.firstIndex { !$0.isComplete } ?? 0
+            setUpCoach()
             syncInputs()
+        }
+        .onChange(of: current) { link?.currentEntryID = entry?.id }
+        .onChange(of: agent?.changeTick) { coachChanged() }
+        .sheet(isPresented: $coachSheet) {
+            if let agent { WorkoutCoachSheet(agent: agent, session: session, send: askCoach) }
         }
         .sheet(item: $editing, onDismiss: syncInputs) { SetEditor(set: $0.value) }
         .sheet(isPresented: $finishing) {
@@ -155,6 +165,9 @@ struct WorkoutView: View {
                 infoBox("Target", shown.map { entry.workingSets.count > 1 ? "\(entry.workingSets.count) × \($0.targetText)" : $0.targetText } ?? "–")
                 infoBox("Last time", exercise.flatMap { journal.lastTime(exerciseKey: $0.key, before: session.date) } ?? "First time")
             }
+            if let line = WorkoutCoachLine.text(for: entry, journal: journal, changeReason: todaysChangeReason(entry)) {
+                WorkoutCoachLineView(text: line, onTap: agent == nil ? nil : { coachSheet = true })
+            }
 
             VStack(spacing: 0) {
                 ForEach(entry.orderedSets, id: \.id) { set in
@@ -163,6 +176,15 @@ struct WorkoutView: View {
                         .accessibilityAddTraits(set.status != .toDo ? .isButton : [])
                     if set.id != entry.orderedSets.last?.id { Divider() }
                 }
+            }
+
+            if let id = checkInSetID, let set = entry.workingSets.first(where: { $0.id == id }) {
+                SetCheckInRow(set: set, onPick: { checkIn(set, rir: $0, tooHeavy: $1) }, onDismiss: { checkInSetID = nil })
+            }
+            if let nudge, nudge.entryID == entry.id {
+                NudgeCard(nudge: nudge, appliedText: nudgeRecord.map { _ in appliedText(nudge) }, canAsk: agent != nil,
+                          onApply: { applyNudge(nudge) }, onKeep: { self.nudge = nil },
+                          onUndo: undoNudge, onAsk: { askCoach("Why \(nudge.text.lowercased())") })
             }
 
             if let restEnd { restBar(restEnd) }
@@ -186,7 +208,6 @@ struct WorkoutView: View {
                                    step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
                                    isBodyweight: exercise?.isBodyweight ?? false)
                 }
-                if next.setType == .working && entry.isStrength { RIRPicker(value: $rir) }
                 Button(logLabel(next, in: entry)) { log(next, in: entry) }
                     .buttonStyle(PrimaryButtonStyle.signal)
                 HStack {
@@ -304,11 +325,16 @@ struct WorkoutView: View {
         if set.isTimed {
             journal.log(set, loadKg: 0, reps: 0, seconds: seconds, distanceKm: distanceKm)
         } else {
-            journal.log(set, loadKg: load, reps: reps, repsInReserve: entry.isStrength ? rir : nil)
+            journal.log(set, loadKg: load, reps: reps, repsInReserve: nil)
         }
         try? context.save()
         loggedCount += 1
         holdEnd = nil
+        // One-tap check-in for working sets; a clear miss gets a nudge at once.
+        if set.setType == .working && entry.isStrength && !set.isTimed {
+            checkInSetID = set.id
+            showNudge(WorkoutNudge.evaluate(after: set, context: context, recovery: health.recovery))
+        }
         // Stretches have no rest; per-side holds go straight to the other side.
         if entry.restSeconds > 0 && (entry.isStrength || !entry.isComplete) {
             restLength = TimeInterval(entry.restSeconds)
@@ -325,23 +351,87 @@ struct WorkoutView: View {
         finishing = true
     }
 
-    /// Carries out what a tapped coach option asks of the screen.
-    private func handle(_ effects: [CoachEffect]) {
-        for effect in effects {
-            switch effect {
-            case .refresh:
-                // Stay on the exercise unless it is finished; then move to the next one.
-                if entry?.isComplete == true, let next = nextIncompleteIndex { current = next }
-                syncInputs()
-            case .extendRest(let seconds):
-                if let end = restEnd {
-                    restEnd = max(end, .now).addingTimeInterval(TimeInterval(seconds))
-                    restLength += TimeInterval(seconds)
-                }
-            case .finish(let skip, let note):
-                startFinish(skip, note: note)
-            }
+    // MARK: Coach
+
+    /// The agent coach in workout mode, when signed in with a model that can use tools.
+    private func setUpCoach() {
+        if link == nil {
+            let l = WorkoutLink(sessionID: session.id, currentEntryID: entry?.id)
+            link = l
         }
+        link?.restSecondsLeft = { restEnd.map { max(0, Int($0.timeIntervalSinceNow)) } }
+        link?.extendRest = { seconds in
+            let end = max(restEnd ?? .now, .now)
+            restEnd = end.addingTimeInterval(TimeInterval(seconds))
+            restLength = max(restLength, restEnd!.timeIntervalSinceNow)
+        }
+        guard agent == nil, account.isSignedIn, CoachAgent.isAvailable(for: account.activeModel) else { return }
+        agent = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "workout"), health: health)
+    }
+
+    private func askCoach(_ text: String) {
+        guard let agent, let link else { return }
+        link.currentEntryID = entry?.id
+        Task { await agent.send(text, recovery: health.recovery, mode: .workout, workout: link) }
+    }
+
+    /// After a coach turn or an apply/undo: stay on the exercise unless it's finished.
+    private func coachChanged() {
+        if entry?.isComplete == true, let next = nextIncompleteIndex { current = next }
+        syncInputs()
+    }
+
+    private func stopCurrentExercise() {
+        guard let entry else { return }
+        journal.stopExercise(entry, reason: "Pain", coachRequestID: nil)
+        try? context.save()
+        coachChanged()
+    }
+
+    private func checkIn(_ set: WorkoutSet, rir: Int, tooHeavy: Bool) {
+        journal.checkIn(set, repsInReserve: rir)
+        try? context.save()
+        checkInSetID = nil
+        if let n = WorkoutNudge.evaluate(after: set, context: context, recovery: health.recovery, tooHeavy: tooHeavy) {
+            showNudge(n)
+        }
+    }
+
+    private var applyMode: CoachApplyMode { CoachApplyMode(rawValue: applyModeRaw) ?? .askFirst }
+
+    private func showNudge(_ n: WorkoutNudge?) {
+        guard let n else { return }
+        nudgeRecord = nil
+        nudge = n
+        if applyMode == .automatically { applyNudge(n) }
+    }
+
+    private func applyNudge(_ n: WorkoutNudge) {
+        let ids = Set(n.setIDs)
+        let sets = entries.flatMap(\.workingSets).filter { ids.contains($0.id) }
+        nudgeRecord = journal.reviseTargets(sets, loadKg: n.loadKg, reps: n.reps, actor: .coach, reason: n.reason)
+        try? context.save()
+        syncInputs()
+    }
+
+    private func undoNudge() {
+        if let r = nudgeRecord { journal.undo(r); try? context.save() }
+        nudgeRecord = nil
+        nudge = nil
+        syncInputs()
+    }
+
+    private func appliedText(_ n: WorkoutNudge) -> String {
+        n.loadKg > 0 ? "Remaining sets now \(Load.set(n.loadKg, n.reps))" : "Remaining sets now \(n.reps) reps"
+    }
+
+    /// Why today's targets for this exercise changed, if the coach or a nudge changed them.
+    private func todaysChangeReason(_ entry: ExerciseEntry) -> String? {
+        guard let next = entry.nextSet, next.targetsRevised else { return nil }
+        let id = next.id
+        return journal.changes(for: session)
+            .filter { $0.journalAction == .reviseTargets && $0.targetIDs.contains(id) }
+            .last?.reason
     }
 
     private func syncInputs() {
@@ -351,7 +441,6 @@ struct WorkoutView: View {
         reps = next.targetReps
         seconds = max(5, next.targetSeconds)
         distanceKm = 0
-        rir = nil
     }
 
     static func clock(_ interval: TimeInterval) -> String {

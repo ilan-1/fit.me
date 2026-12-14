@@ -25,7 +25,7 @@ struct CoachWeekTools {
     /// No recovery flags: today's short night says nothing about next week's targets.
     private var advisor: ProgressionAdvisor { ProgressionAdvisor(context: context, now: now(), recovery: nil) }
 
-    /// Weeks of hard training in a row after which a deload is due.
+    /// Weeks of hard training in a row after which a deload is due, if there is also a sign of fatigue.
     static let deloadAfterWeeks = 6
 
     var tools: [AgentTool] {
@@ -137,10 +137,25 @@ struct CoachWeekTools {
         let (hardWeeks, block) = blockInfo(endingAt: reviewStart)
         let lifts = liftTargets(planStart: planStart)
         let reduceCount = lifts.filter { ["reduce", "deload"].contains($0.code) }.count
+        // A deload is for fatigue only (ilan, 2026-12-13): a long block or being behind the roadmap
+        // is not enough on its own; it needs a sign of fatigue.
+        let sleeps = days.compactMap(\.sleepHours)
+        let rhrs = days.compactMap(\.restingHR)
+        let avgSleep = sleeps.isEmpty ? nil : sleeps.reduce(0, +) / Double(sleeps.count)
+        let avgRHR = rhrs.isEmpty ? nil : rhrs.reduce(0, +) / Double(rhrs.count)
+        var fatigue: [String] = []
+        if reduceCount >= 1 { fatigue.append("\(reduceCount == 1 ? "a lift is" : "\(reduceCount) lifts are") going backwards (engine says lighter)") }
+        if let avgEffort, avgEffort >= 8 { fatigue.append("average effort \(String(format: "%.1f", avgEffort)) this week") }
+        if let avgSleep, avgSleep < 6.5 { fatigue.append("sleep averaged \(String(format: "%.1f", avgSleep)) h") }
+        if let avgRHR, let base = health?.recovery.restingHRBaseline, avgRHR >= base + 5 {
+            fatigue.append("resting heart rate \(Int(avgRHR)) vs \(Int(base)) usual")
+        }
+        let strongFatigue = reduceCount >= 2 || (hardWeeks >= 4 && (avgEffort ?? 0) >= 8.5)
         var deloadWhy: [String] = []
-        if hardWeeks >= Self.deloadAfterWeeks { deloadWhy.append("\(hardWeeks) hard weeks in a row since the last deload or break") }
-        if reduceCount >= 2 { deloadWhy.append("\(reduceCount) lifts are going backwards (engine says lighter)") }
-        if hardWeeks >= 4, let avgEffort, avgEffort >= 8.5 { deloadWhy.append("average effort \(String(format: "%.1f", avgEffort)) this week") }
+        if strongFatigue || (hardWeeks >= Self.deloadAfterWeeks && !fatigue.isEmpty) {
+            if hardWeeks >= Self.deloadAfterWeeks { deloadWhy.append("\(hardWeeks) hard weeks in a row since the last deload or break") }
+            deloadWhy += fatigue
+        }
 
         // The week to plan.
         let schedule = journal.schedule()
@@ -171,6 +186,7 @@ struct CoachWeekTools {
             "roadmap": roadmap,
             "block": [
                 "hard_weeks_in_a_row": .number(Double(hardWeeks)), "weeks": .array(block.map { .string($0) }),
+                "fatigue_signs": .array(fatigue.map { .string($0) }),
                 "deload_suggested": .bool(!deloadWhy.isEmpty),
                 "why": deloadWhy.isEmpty ? .null : .string(deloadWhy.joined(separator: "; ")),
             ],
