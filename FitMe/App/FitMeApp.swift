@@ -55,6 +55,8 @@ final class AppChrome {
     var tab: MainTab = .home
     /// A message for the coach to send when the Coach tab opens (the weekly review button).
     var coachRequest: CoachRequest?
+    /// A day tapped on Home's calendar, for Plan to show.
+    var planDate: Date?
 }
 
 enum MainTab: Hashable { case home, coach, plan, progress }
@@ -86,7 +88,7 @@ struct MainTabs: View {
     var body: some View {
         @Bindable var chrome = chrome
         TabView(selection: $chrome.tab) {
-            TodayView()
+            HomeView()
                 .tabItem { tabLabel("Home", .home) }
                 .tag(MainTab.home)
             CoachTabView()

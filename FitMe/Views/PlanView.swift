@@ -7,13 +7,15 @@ struct PlanView: View {
     @Query(sort: \Session.date) private var sessions: [Session]
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
     @State private var tool: WorkoutTool?
+    @State private var path: [Session] = []
     @Environment(AppChrome.self) private var chrome
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var weekStart: Date { JournalCalendar.weekStart(for: AppClock.now) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     HStack(alignment: .top) {
@@ -41,11 +43,15 @@ struct PlanView: View {
                     ForEach(earlierWeeks, id: \.self) { start in
                         Text(weekRange(start)).overline()
                             .padding(.top, Theme.Spacing.s)
+                            .id(start)
                         weekCard(start, highlightToday: false)
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.vertical, Theme.Spacing.xl)
+            }
+            .onAppear { openDay(proxy) }
+            .onChange(of: chrome.planDate) { openDay(proxy) }
             }
             .background(Theme.Palette.background)
             .toolbar(.hidden, for: .navigationBar)
@@ -55,6 +61,18 @@ struct PlanView: View {
     }
 
     private var nextWeekStart: Date { cal.date(byAdding: .day, value: 7, to: weekStart)! }
+
+    /// A day tapped on Home's calendar: its workout opens, or the list scrolls to its week.
+    private func openDay(_ proxy: ScrollViewProxy) {
+        guard let day = chrome.planDate else { return }
+        chrome.planDate = nil
+        if let s = sessions.first(where: { cal.isDate($0.date, inSameDayAs: day) && !$0.isHidden && $0.kind == .gym }) {
+            path = [s]
+        } else {
+            let start = JournalCalendar.weekStart(for: day)
+            if start < weekStart { withAnimation { proxy.scrollTo(start, anchor: .top) } }
+        }
+    }
 
     private func hasSessions(in start: Date) -> Bool {
         let end = cal.date(byAdding: .day, value: 7, to: start)!

@@ -31,6 +31,10 @@ final class Session {
     var healthKitWorkoutIDs: [String]
     /// Imported activities can be hidden but are never deleted.
     var isHidden: Bool
+    /// Set while a started workout is paused.
+    var pausedAt: Date?
+    /// Seconds spent paused before `pausedAt`, left out of the workout's duration.
+    var pausedSeconds: Int = 0
 
     @Relationship(deleteRule: .cascade, inverse: \ExerciseEntry.session)
     var entries: [ExerciseEntry]
@@ -75,6 +79,16 @@ final class Session {
     var source: SessionSource {
         get { SessionSource(rawValue: sourceRaw) ?? .plan }
         set { sourceRaw = newValue.rawValue }
+    }
+
+    var isPaused: Bool { status == .inProgress && pausedAt != nil }
+
+    /// Time trained so far, without pauses.
+    func activeSeconds(at date: Date) -> TimeInterval {
+        guard let startedAt else { return 0 }
+        let end = endedAt ?? date
+        let pausing = pausedAt.map { max(0, end.timeIntervalSince($0)) } ?? 0
+        return max(0, end.timeIntervalSince(startedAt) - Double(pausedSeconds) - pausing)
     }
 
     /// Pre-workout, strength, cardio, then post-workout; by order within each.

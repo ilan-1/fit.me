@@ -91,14 +91,27 @@ struct WorkoutView: View {
         HStack(spacing: Theme.Spacing.m) {
             Button { onClose(false) } label: { Image(systemName: "chevron.left").font(.title3.weight(.semibold)) }
                 .frame(width: Theme.minTap, height: Theme.minTap)
-                .accessibilityLabel("Back to Today")
+                .accessibilityLabel("Back to Home")
             VStack(alignment: .leading, spacing: 0) {
                 Text(session.title).font(Theme.Typography.bodyStrong)
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text("\(Self.clock(ctx.date.timeIntervalSince(session.startedAt ?? ctx.date))) elapsed").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                    Text(session.isPaused ? "Paused · \(Self.clock(session.activeSeconds(at: ctx.date)))"
+                         : "\(Self.clock(session.activeSeconds(at: ctx.date))) elapsed")
+                        .font(Theme.Typography.dataSmall)
+                        .foregroundStyle(session.isPaused ? Theme.Palette.signalText : Theme.Palette.mute)
                 }
             }
             Spacer()
+            Button {
+                if session.isPaused { journal.resume(session) } else { journal.pause(session) }
+                try? context.save()
+            } label: {
+                Image(systemName: session.isPaused ? "play.fill" : "pause.fill")
+                    .frame(width: Theme.minTap, height: Theme.minTap)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
+            }
+            .foregroundStyle(Theme.Palette.ink)
+            .accessibilityLabel(session.isPaused ? "Resume workout" : "Pause workout")
             Button("Finish") { startFinish() }
                 .font(Theme.Typography.bodyStrong)
                 .foregroundStyle(Theme.Palette.ink)
@@ -322,6 +335,8 @@ struct WorkoutView: View {
     }
 
     private func log(_ set: WorkoutSet, in entry: ExerciseEntry) {
+        // Logging a set means training again.
+        if session.isPaused { journal.resume(session) }
         if set.isTimed {
             journal.log(set, loadKg: 0, reps: 0, seconds: seconds, distanceKm: distanceKm)
         } else {

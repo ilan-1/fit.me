@@ -50,7 +50,7 @@ struct RecapView: View {
     }
 
     private func reload() {
-        changes = journal.changes(for: session).filter { $0.journalAction != .startSession }
+        changes = journal.changes(for: session).filter { ![.startSession, .pauseSession, .resumeSession].contains($0.journalAction) }
         records = Metrics.newRecords(history: journal.samples(before: session.date), new: session.samples)
     }
 
