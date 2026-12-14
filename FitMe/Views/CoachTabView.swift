@@ -24,7 +24,7 @@ struct CoachTabView: View {
                     conversation(chat)
                     inputBar(chat)
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    connecting
                 }
             }
             .background(Theme.Palette.background)
@@ -64,53 +64,89 @@ struct CoachTabView: View {
     // MARK: Parts
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.isSignedIn ? "Knows your plan, history and recovery" : "Your AI strength coach").eyebrow()
-                Text("Coach").font(Theme.Typography.largeTitle)
+        HStack(alignment: .center, spacing: Theme.Spacing.m) {
+            CoachAvatar(size: 36)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Coach").font(Theme.Typography.heading)
+                Text(subtitle).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
             }
             Spacer()
             if let chat, !chat.messages.isEmpty {
                 Button { confirmClear = true } label: { Image(systemName: "square.and.pencil").font(.title3) }
                     .frame(width: Theme.minTap, height: Theme.minTap)
+                    .foregroundStyle(Theme.Palette.ink)
                     .accessibilityLabel("New conversation")
             }
         }
         .padding(.horizontal, Theme.Spacing.l)
-        .padding(.top, Theme.Spacing.xl)
+        .padding(.top, Theme.Spacing.s)
         .padding(.bottom, Theme.Spacing.s)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
     }
 
+    private var subtitle: String {
+        if !account.isSignedIn { return "Not connected" }
+        if let chat, chat.isWaiting { return chat.activity ?? "Thinking…" }
+        return "Knows your plan, history and recovery"
+    }
+
+    /// Signed out: what the coach does, the sign-in, and what works without it.
     private var signedOut: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Sign in to talk to your coach").font(Theme.Typography.heading)
-            Text("The coach runs on your ChatGPT plan. Logging, your plan and progress work without it.")
-                .foregroundStyle(Theme.Palette.mute)
-            Button(account.state == .signingIn ? "Signing in…" : "Sign in with ChatGPT") {
+        VStack(spacing: Theme.Spacing.l) {
+            Spacer()
+            CoachAvatar(size: 64)
+            VStack(spacing: Theme.Spacing.s) {
+                Text("Log in for coach").font(Theme.Typography.title)
+                Text("Your coach plans your weeks, adjusts sets while you train and answers questions. It runs on your ChatGPT plan.")
+                    .font(Theme.Typography.body).foregroundStyle(Theme.Palette.mute)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button {
                 Task { await account.signIn() }
+            } label: {
+                HStack(spacing: Theme.Spacing.s) {
+                    if account.state == .signingIn { ProgressView().tint(Theme.Palette.onSignal) }
+                    Text(account.state == .signingIn ? "Signing in…" : "Sign in with ChatGPT")
+                }
             }
             .buttonStyle(PrimaryButtonStyle.signal)
             .disabled(account.state == .signingIn)
             if let error = account.lastError {
-                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger)
+                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger).multilineTextAlignment(.center)
             }
             Spacer()
+            Text("Without the coach you can still log workouts, build your own plan and follow your progress.")
+                .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                .multilineTextAlignment(.center)
         }
-        .padding(Theme.Spacing.l)
+        .padding(Theme.Spacing.xxl)
+    }
+
+    /// Signed in, while the app checks which coach the model can run.
+    private var connecting: some View {
+        VStack(spacing: Theme.Spacing.m) {
+            CoachAvatar(size: 48)
+            HStack(spacing: Theme.Spacing.s) {
+                ProgressView()
+                Text("Connecting to your coach…").eyebrow()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func conversation(_ chat: any CoachTabModel) -> some View {
-        ScrollViewReader { proxy in
+        let lastUser = chat.messages.last { $0.role == .user }?.id
+        let streamingID = chat.isWaiting ? chat.messages.last.flatMap { $0.role == .coach ? $0.id : nil } : nil
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     if chat.messages.isEmpty { starters(chat) }
                     ForEach(chat.messages) { message in
-                        CoachChatBubble(message: message, chat: chat)
-                    }
-                    if chat.isWaiting && (chat.activity != nil || chat.messages.last?.role == .user) {
-                        HStack(spacing: Theme.Spacing.s) {
-                            ProgressView()
-                            Text((chat.activity ?? "Coach is thinking") + "…").eyebrow()
+                        CoachChatBubble(message: message, chat: chat, isStreaming: message.id == streamingID)
+                        if message.id == lastUser {
+                            CoachSteps(steps: chat.steps, working: chat.isWaiting && streamingID == nil,
+                                       current: chat.activity)
                         }
                     }
                     if let error = chat.error {
@@ -129,8 +165,11 @@ struct CoachTabView: View {
                 .padding(.vertical, Theme.Spacing.m)
             }
             .scrollDismissesKeyboard(.interactively)
+            // A tap anywhere on the conversation closes the keyboard; buttons still get their taps.
+            .simultaneousGesture(TapGesture().onEnded { typing = false })
             .onChange(of: chat.messages.count) { scrollDown(proxy) }
             .onChange(of: chat.isWaiting) { scrollDown(proxy) }
+            .onChange(of: chat.steps.count) { scrollDown(proxy) }
             .onChange(of: chat.messages.last?.text) { scrollDown(proxy) }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
         }
@@ -138,8 +177,10 @@ struct CoachTabView: View {
 
     private func starters(_ chat: any CoachTabModel) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text(chat.intro)
-                .foregroundStyle(Theme.Palette.mute)
+            HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                CoachAvatar(size: 28)
+                Text(chat.intro).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+            }
             Text("Try").overline().padding(.top, Theme.Spacing.s)
             ForEach(CoachChatPrompt.starters, id: \.self) { starter in
                 Button { send(starter, chat: chat) } label: {
@@ -224,33 +265,43 @@ struct CoachTabView: View {
     }
 }
 
-/// One message: the user's on the right in ink, the coach's on the left with its suggestions.
+/// One message. The user's in a grey bubble on the right; the coach's as plain text under its
+/// mark, with a cursor while it streams, then any proposal cards and suggestions.
 struct CoachChatBubble: View {
     let message: CoachChatMessage
     let chat: any CoachTabModel
+    var isStreaming = false
 
     var body: some View {
         switch message.role {
         case .user:
             HStack {
-                Spacer(minLength: 48)
+                Spacer(minLength: 56)
                 Text(message.text)
-                    .foregroundStyle(Theme.Palette.onAccent)
+                    .foregroundStyle(Theme.Palette.ink)
                     .padding(.horizontal, Theme.Spacing.m)
                     .padding(.vertical, 10)
-                    .background(Theme.Palette.accent, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                    .background(Theme.Palette.sunken, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .textSelection(.enabled)
             }
         case .coach:
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                HStack(spacing: 6) {
-                    Circle().fill(message.isSafety ? Theme.Palette.danger : Theme.Palette.signal).frame(width: 8, height: 8)
-                    Text("Coach").font(Theme.Typography.overline).tracking(1).textCase(.uppercase)
-                        .foregroundStyle(Theme.Palette.mute)
+                if message.isSafety {
+                    Text(message.text)
+                        .font(Theme.Typography.bodyStrong)
+                        .foregroundStyle(Theme.Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(Theme.Spacing.m)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.Palette.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                } else {
+                    (Self.rich(message.text) + Text(isStreaming ? " ▍" : "").foregroundStyle(Theme.Palette.signal))
+                        .font(Theme.Typography.body)
+                        .foregroundStyle(Theme.Palette.ink)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
-                Text(message.text)
-                    .font(message.isSafety ? Theme.Typography.bodyStrong : Theme.Typography.body)
-                    .foregroundStyle(Theme.Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
                 ForEach(chat.proposals(for: message), id: \.id) { p in
                     ProposalCard(proposal: p, chat: chat)
                 }
@@ -265,11 +316,65 @@ struct CoachChatBubble: View {
                     }
                 }
             }
-            .padding(Theme.Spacing.m)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(message.isSafety ? Theme.Palette.danger.opacity(0.08) : Theme.Palette.card,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
+        }
+    }
+
+    /// Bold, italics and links from the coach's text; anything else stays as written.
+    static func rich(_ text: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        if let a = try? AttributedString(markdown: text, options: options) { return Text(a) }
+        return Text(text)
+    }
+}
+
+/// What the coach is doing in this turn, line by line, then folded into one line you can open.
+struct CoachSteps: View {
+    let steps: [String]
+    /// The coach is still working and hasn't started writing.
+    let working: Bool
+    let current: String?
+    @State private var open = false
+
+    var body: some View {
+        if working {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                    line(step, done: i < steps.count - 1 || current == nil)
+                }
+                if steps.isEmpty || current == nil {
+                    HStack(spacing: Theme.Spacing.s) {
+                        ProgressView().controlSize(.small)
+                        Text("Thinking…").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    }
+                }
+            }
+            .transition(.opacity)
+        } else if !steps.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checklist").font(.caption)
+                        Text(steps.count == 1 ? "1 step" : "\(steps.count) steps").font(Theme.Typography.caption)
+                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2)
+                    }
+                    .foregroundStyle(Theme.Palette.mute)
+                }
+                .buttonStyle(.plain)
+                if open { ForEach(Array(steps.enumerated()), id: \.offset) { _, step in line(step, done: true) } }
+            }
+        }
+    }
+
+    private func line(_ text: String, done: Bool) -> some View {
+        HStack(spacing: Theme.Spacing.s) {
+            if done {
+                Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Theme.Palette.mute)
+                    .frame(width: 18)
+            } else {
+                ProgressView().controlSize(.small).frame(width: 18)
+            }
+            Text(text).font(Theme.Typography.caption).foregroundStyle(done ? Theme.Palette.mute : Theme.Palette.ink)
         }
     }
 }
