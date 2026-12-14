@@ -138,9 +138,9 @@ enum WorkoutCoachChip: CaseIterable {
     }
 }
 
-/// The coach on the workout screen: the latest exchange of this workout, what it saved (with
-/// Undo), its proposal, quick chips and a text box. Logging never waits on it.
-struct WorkoutCoachCard: View {
+/// The coach inside the exercise card: this workout's latest exchange (what it saved, proposed or
+/// offered), quick asks for the exercise, and Ask coach, which opens the conversation to type.
+struct WorkoutCoachStrip: View {
     @Environment(ChatGPTAccount.self) private var account
     let agent: CoachAgent?
     let session: Session
@@ -150,75 +150,64 @@ struct WorkoutCoachCard: View {
     let onFinish: (String) -> Void
     let onStopExercise: () -> Void
 
-    @State private var text = ""
-    @FocusState private var typing: Bool
+    static let quick: [WorkoutCoachChip] = [.tooHard, .swap, .shortOnTime, .somethingHurts]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            HStack {
-                Label("Coach", systemImage: "bubble.left.and.bubble.right").font(Theme.Typography.bodyStrong)
-                Spacer()
-                if agent != nil {
-                    Button("Conversation", action: onOpen).font(Theme.Typography.caption)
-                }
-            }
-            if !account.isSignedIn {
-                Text("Sign in with ChatGPT in Settings to talk to the coach. Logging, the coach line and nudges work without it.")
-                    .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-            } else if let agent {
-                WorkoutLatestExchange(agent: agent, session: session, current: current,
-                                      onFinish: onFinish, onStopExercise: onStopExercise)
-                chips(agent)
-                inputRow(agent)
-            } else {
-                Text("This model can't use the in-workout coach. Logging, the coach line and nudges still work.")
-                    .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-            }
-        }
-        .card()
-    }
-
-    private func chips(_ agent: CoachAgent) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        if !account.isSignedIn {
             HStack(spacing: Theme.Spacing.s) {
-                ForEach(WorkoutCoachChip.allCases, id: \.self) { chip in
-                    Button(chip.label) { send(chip.message(exercise: current?.exerciseName)) }
-                        .font(Theme.Typography.caption)
-                        .padding(.horizontal, Theme.Spacing.m)
-                        .frame(minHeight: 36)
-                        .foregroundStyle(chip == .somethingHurts ? Theme.Palette.danger : Theme.Palette.ink)
-                        .overlay(Capsule().strokeBorder(Theme.Palette.line))
-                        .disabled(agent.isWaiting)
+                CoachAvatar(size: 20)
+                Text("Sign in with ChatGPT to ask the coach. The coach line and nudges work without it.")
+                    .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            }
+        } else if let agent {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                if agent.isWaiting || agent.messages.contains(where: { $0.sessionID == session.id }) {
+                    WorkoutLatestExchange(agent: agent, session: session, current: current,
+                                          onFinish: onFinish, onStopExercise: onStopExercise)
+                        .padding(Theme.Spacing.s)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { chips(agent) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) { chips(agent, Array(Self.quick.prefix(2))) }
+                        HStack(spacing: 6) { chips(agent, Array(Self.quick.suffix(2))) }
+                    }
+                }
+                Button(action: onOpen) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        CoachAvatar(size: 22)
+                        Text("Ask coach").font(Theme.Typography.bodyStrong)
+                        Spacer()
+                        Image(systemName: "chevron.up").font(.caption).foregroundStyle(Theme.Palette.mute)
+                    }
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .frame(minHeight: Theme.minTap)
+                    .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.Palette.ink)
             }
+        } else {
+            Text("This model can't use the in-workout coach. The coach line and nudges still work.")
+                .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
         }
     }
 
-    private func inputRow(_ agent: CoachAgent) -> some View {
-        HStack(spacing: Theme.Spacing.s) {
-            TextField("“Got 6, nothing left”, “rack is taken”…", text: $text, axis: .vertical)
-                .lineLimit(1...3)
-                .focused($typing)
-                .submitLabel(.send)
-                .onSubmit(submit)
+    private func chips(_ agent: CoachAgent, _ list: [WorkoutCoachChip] = WorkoutCoachStrip.quick) -> some View {
+        ForEach(list, id: \.self) { chip in
+            Button(chip.label) { send(chip.message(exercise: current?.exerciseName)) }
+                .font(Theme.Typography.caption)
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, Theme.Spacing.m)
-                .padding(.vertical, 10)
-                .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-            Button(action: submit) {
-                Image(systemName: "arrow.up.circle.fill").font(.title)
-            }
-            .frame(width: Theme.minTap, height: Theme.minTap)
-            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || agent.isWaiting)
-            .accessibilityLabel("Send to coach")
+                .frame(minHeight: 34)
+                .foregroundStyle(chip == .somethingHurts ? Theme.Palette.danger : Theme.Palette.ink)
+                .overlay(Capsule().strokeBorder(Theme.Palette.line))
+                .disabled(agent.isWaiting)
         }
-    }
-
-    private func submit() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        text = ""
-        typing = false
-        send(t)
     }
 }
 
