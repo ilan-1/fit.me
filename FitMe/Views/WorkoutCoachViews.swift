@@ -114,13 +114,12 @@ struct NudgeCard: View {
 
 /// Quick messages to the coach during a workout.
 enum WorkoutCoachChip: CaseIterable {
-    case tooHard, swap, equipmentTaken, shortOnTime, somethingHurts
+    case tooHard, swap, shortOnTime, somethingHurts
 
     var label: String {
         switch self {
         case .tooHard: "Too hard"
         case .swap: "Swap"
-        case .equipmentTaken: "Equipment taken"
         case .shortOnTime: "Short on time"
         case .somethingHurts: "Something hurts"
         }
@@ -131,7 +130,6 @@ enum WorkoutCoachChip: CaseIterable {
         switch self {
         case .tooHard: return "\(ex) feels too hard today."
         case .swap: return "Can I swap \(ex) for something else?"
-        case .equipmentTaken: return "The equipment for \(ex) is taken."
         case .shortOnTime: return "I'm short on time. How should I finish?"
         case .somethingHurts: return "Something hurts."
         }
