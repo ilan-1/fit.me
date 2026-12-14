@@ -22,18 +22,21 @@ struct SettingsView: View {
     @AppStorage(AppClock.offsetKey) private var dayOffset = 0
     @State private var confirmErase = false
     @State private var exportURL: URL?
+    /// Developer tools stay hidden until the version line is tapped five times (debug builds only).
+    @AppStorage("settings.showDeveloper") private var showDeveloper = false
+    @State private var versionTaps = 0
 
     var body: some View {
         NavigationStack {
             Form {
-                appearanceSection
                 coachSection
-                workoutSection
                 youSection
+                workoutSection
+                appearanceSection
                 healthSection
                 dataSection
                 #if DEBUG
-                developerSection
+                if showDeveloper { developerSection }
                 #endif
                 aboutSection
             }
@@ -75,7 +78,7 @@ struct SettingsView: View {
             .padding(.vertical, Theme.Spacing.xs)
             .listRowBackground(Theme.Palette.card)
         } header: {
-            header("Appearance")
+            header("App")
         } footer: {
             Text("System follows your iPhone's light and dark setting.").eyebrow()
         }
@@ -167,7 +170,7 @@ struct SettingsView: View {
             .tint(Theme.Palette.signal)
             .listRowBackground(Theme.Palette.card)
         } header: {
-            header("Workout")
+            header("Workouts")
         }
     }
 
@@ -249,7 +252,7 @@ struct SettingsView: View {
             }
             .listRowBackground(Theme.Palette.card)
         } header: {
-            header("Data")
+            header("Your data")
         } footer: {
             Text("Your journal lives on this iPhone. The export has one row per set.").eyebrow()
         }
@@ -294,6 +297,13 @@ struct SettingsView: View {
         Section {
             LabeledContent("Version") {
                 Text(Self.version).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                #if DEBUG
+                versionTaps += 1
+                if versionTaps >= 5 { showDeveloper.toggle(); versionTaps = 0 }
+                #endif
             }
             .listRowBackground(Theme.Palette.card)
         } header: {
