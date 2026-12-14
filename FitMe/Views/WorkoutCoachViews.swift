@@ -166,27 +166,25 @@ struct WorkoutCoachStrip: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { chips(agent) }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) { chips(agent, Array(Self.quick.prefix(2))) }
-                        HStack(spacing: 6) { chips(agent, Array(Self.quick.suffix(2))) }
+                // One row: Ask coach first, then the quick asks, scrolling sideways if they don't fit,
+                // so the set card below stays on screen.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Button(action: onOpen) {
+                            HStack(spacing: 6) {
+                                CoachAvatar(size: 18)
+                                Text("Ask coach").font(Theme.Typography.caption.weight(.semibold))
+                            }
+                            .padding(.horizontal, Theme.Spacing.s)
+                            .frame(minHeight: 34)
+                            .background(Theme.Palette.background, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Theme.Palette.ink))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.Palette.ink)
+                        chips(agent)
                     }
                 }
-                Button(action: onOpen) {
-                    HStack(spacing: Theme.Spacing.s) {
-                        CoachAvatar(size: 22)
-                        Text("Ask coach").font(Theme.Typography.bodyStrong)
-                        Spacer()
-                        Image(systemName: "chevron.up").font(.caption).foregroundStyle(Theme.Palette.mute)
-                    }
-                    .padding(.horizontal, Theme.Spacing.m)
-                    .frame(minHeight: Theme.minTap)
-                    .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.Palette.ink)
             }
         } else if ToolSupportProbe.cached(for: account.activeModel) == .unsupported {
             Text("Pick another model in Settings to ask the coach mid-workout. The coach line and nudges still work.")
