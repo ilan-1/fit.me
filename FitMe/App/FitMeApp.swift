@@ -52,12 +52,12 @@ struct ThemedRoot: View {
 @Observable
 final class AppChrome {
     var showSettings = false
-    var tab: MainTab = .today
+    var tab: MainTab = .home
     /// A message for the coach to send when the Coach tab opens (the weekly review button).
     var coachRequest: CoachRequest?
 }
 
-enum MainTab: Hashable { case today, plan, coach, progress }
+enum MainTab: Hashable { case home, coach, plan, progress }
 
 struct CoachRequest: Equatable {
     var id = UUID()
@@ -65,13 +65,14 @@ struct CoachRequest: Equatable {
     var mode: CoachAgentPrompt.Mode
 }
 
-/// Onboarding until it has been accepted once (or the user chose the sample user), then the tabs.
+/// Onboarding until it has been finished once (or the user chose the sample user), then the tabs.
 struct RootView: View {
     @Query(filter: #Predicate<OnboardingRecord> { $0.completedAt != nil }) private var completed: [OnboardingRecord]
     @AppStorage(AppFlags.exploringSample) private var exploringSample = false
+    @AppStorage(AppFlags.redoingOnboarding) private var redoing = false
 
     var body: some View {
-        if completed.isEmpty && !exploringSample {
+        if (completed.isEmpty && !exploringSample) || redoing {
             OnboardingView()
         } else {
             MainTabs()
@@ -86,16 +87,16 @@ struct MainTabs: View {
         @Bindable var chrome = chrome
         TabView(selection: $chrome.tab) {
             TodayView()
-                .tabItem { Label("Today", systemImage: "sun.max") }
-                .tag(MainTab.today)
+                .tabItem { Label("Home", systemImage: "house") }
+                .tag(MainTab.home)
+            CoachTabView()
+                .tabItem { Label("Coach", systemImage: "bubble.left.and.bubble.right") }
+                .tag(MainTab.coach)
             PlanView()
                 .tabItem { Label("Plan", systemImage: "calendar") }
                 .tag(MainTab.plan)
-            CoachTabView()
-                .tabItem { Label("Coach", systemImage: "bubble.left.and.text.bubble.right") }
-                .tag(MainTab.coach)
             ProgressScreen()
-                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }
                 .tag(MainTab.progress)
         }
     }

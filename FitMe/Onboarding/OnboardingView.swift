@@ -1,61 +1,154 @@
 import SwiftData
 import SwiftUI
 
-/// Onboarding: sign in with ChatGPT, then the Apple Health step and a typed chat with
-/// the coach, then the proposal to accept. Shown until onboarding has been accepted once.
+/// First run: the welcome screen (sign in with ChatGPT or skip), seven short questions, then a
+/// choice of how to get the first week: with the coach, by hand, or later from Home. Shown until
+/// onboarding has been finished once, and again from Settings to change the answers.
 struct OnboardingView: View {
     @Environment(\.modelContext) private var context
     @Environment(ChatGPTAccount.self) private var account
-    @Environment(HealthService.self) private var health
+    @Environment(AppChrome.self) private var chrome
     @AppStorage(AppFlags.exploringSample) private var exploringSample = false
+    @AppStorage(AppFlags.redoingOnboarding) private var redoing = false
 
-    @State private var flow: OnboardingFlow?
+    private enum Stage { case welcome, questions, finish }
+
+    @State private var stage: Stage = .welcome
+    @State private var answers = OnboardingAnswers()
+    @State private var previous: OnboardingAnswers?
+    @State private var record: OnboardingRecord?
 
     var body: some View {
         Group {
-            if !account.isSignedIn {
-                welcome
-            } else if let flow {
-                if flow.stage == .proposal, flow.proposal != nil {
-                    ProposalView(flow: flow)
-                } else {
-                    OnboardingChatView(flow: flow)
-                }
-            } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            switch stage {
+            case .welcome:
+                WelcomeView(onSkip: { withAnimation { stage = .questions } }, onSample: exploreSample)
+            case .questions:
+                OnboardingQuestionsView(answers: $answers, onBackFromFirst: backFromFirst,
+                                        onDone: { withAnimation { stage = .finish } })
+            case .finish:
+                OnboardingFinishView(answers: answers, onBack: { withAnimation { stage = .questions } }, onChoose: finish)
             }
         }
-        .background(Theme.Palette.background)
-        .task(id: account.isSignedIn) {
-            guard account.isSignedIn, flow == nil else { return }
-            let f = OnboardingFlow(context: context, model: ChatGPTResponses(account: account, mode: "onboarding"))
-            flow = f
-            if f.stage != .health { f.health = await HealthSummary.load(from: health) }
+        .background(Theme.Palette.background.ignoresSafeArea())
+        .onAppear(perform: load)
+        .onChange(of: answers) { save() }
+        .onChange(of: account.isSignedIn) { _, signedIn in
+            if signedIn, stage == .welcome { withAnimation { stage = .questions } }
         }
     }
 
-    private var welcome: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    Text("fit.me").font(.custom(Theme.FontName.display, size: 56, relativeTo: .largeTitle))
-                    Text("Your AI strength coach. It gets to know you, plans your week and adjusts while you train.")
-                        .font(Theme.Typography.heading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.top, Theme.Spacing.xxxl)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("How it starts").overline().padding(.bottom, Theme.Spacing.s)
-                    ForEach(Array(OnboardingStep.allCases.enumerated()), id: \.element) { i, step in
-                        WelcomeStepRow(number: i + 1, step: step)
-                        if i < OnboardingStep.allCases.count - 1 { Divider().overlay(Theme.Palette.line) }
-                    }
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.xxl)
+    /// Back from the first question: to the welcome screen, or out again when changing answers from Settings.
+    private func backFromFirst() {
+        if redoing {
+            if let record { context.delete(record) }
+            try? context.save()
+            redoing = false
+        } else {
+            withAnimation { stage = .welcome }
         }
-        .safeAreaInset(edge: .bottom) {
+    }
+
+    // MARK: Saving
+
+    private func load() {
+        guard record == nil else { return }
+        let all = (try? context.fetch(FetchDescriptor<OnboardingRecord>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)]))) ?? []
+        let lastDone = all.first { $0.completedAt != nil && $0.answersData != nil }
+        previous = lastDone?.answers
+        if let open = all.first(where: { $0.completedAt == nil }) {
+            record = open
+        } else {
+            let r = OnboardingRecord(startedAt: .now)
+            context.insert(r)
+            record = r
+        }
+        var a = record?.answers ?? OnboardingAnswers()
+        if record?.answersData == nil, let previous {
+            a = previous
+            a.step = 0
+        } else if record?.answersData == nil, let profile = try? context.fetch(FetchDescriptor<Profile>()).first, !profile.isSample {
+            // Redoing onboarding after the coach interview: start from what the profile has.
+            a.name = profile.name
+            if let cm = profile.heightCm { (a.heightFeet, a.heightInches) = OnboardingAnswers.feetAndInches(cm: cm) }
+            if let kg = profile.bodyMassKg { a.weightKg = kg }
+        }
+        answers = a
+        // Signed in already, or halfway through: straight to the questions.
+        if account.isSignedIn || a.step > 0 || previous != nil { stage = .questions }
+    }
+
+    private func save() {
+        record?.answers = answers
+        try? context.save()
+    }
+
+    // MARK: Finishing
+
+    enum Choice { case planWithCoach, buildMyself, home }
+
+    private func finish(_ choice: Choice) {
+        guard let record else { return }
+        let journal = Journal(context: context)
+        journal.applyOnboarding(answers, previous: previous)
+        record.answers = answers
+        record.completedAt = journal.now()
+        exploringSample = false
+        redoing = false
+        try? context.save()
+        switch choice {
+        case .planWithCoach:
+            chrome.tab = .coach
+            chrome.coachRequest = CoachRequest(text: "Plan my first week.", mode: .chat)
+        case .buildMyself:
+            chrome.tab = .plan
+        case .home:
+            chrome.tab = .home
+        }
+    }
+
+    private func exploreSample() {
+        SampleData.seedIfNeeded(context)
+        exploringSample = true
+    }
+}
+
+enum AppFlags {
+    /// The user chose to look around with the sample user instead of doing onboarding.
+    static let exploringSample = "onboarding.exploringSample"
+    /// Settings > Change your answers: onboarding shows again over a finished one.
+    static let redoingOnboarding = "onboarding.redoing"
+}
+
+/// The fit.me wordmark: "fit.me" with the full stop in the signal colour.
+struct FitMeWordmark: View {
+    var size: CGFloat = 56
+    var ink: Color = Theme.Palette.ink
+
+    var body: some View {
+        (Text("fit").foregroundStyle(ink) + Text(".").foregroundStyle(Theme.Palette.signal) + Text("me").foregroundStyle(ink))
+            .font(.custom(Theme.FontName.display, size: size))
+            .accessibilityLabel("fit.me")
+    }
+}
+
+// MARK: - Welcome
+
+struct WelcomeView: View {
+    @Environment(ChatGPTAccount.self) private var account
+    let onSkip: () -> Void
+    let onSample: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            VStack(spacing: Theme.Spacing.m) {
+                FitMeWordmark(size: 72)
+                Text("Your AI gym coach")
+                    .font(Theme.Typography.heading)
+                    .foregroundStyle(Theme.Palette.mute)
+            }
+            Spacer()
             VStack(spacing: Theme.Spacing.m) {
                 Button {
                     Task { await account.signIn() }
@@ -67,298 +160,365 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle.signal)
                 .disabled(account.state == .signingIn)
+                Button("Skip for now", action: onSkip)
+                    .buttonStyle(GhostButtonStyle())
                 if let error = account.lastError {
                     Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger)
+                        .multilineTextAlignment(.center)
                 }
-                Text("The coach runs on your ChatGPT plan. Sign-in opens OpenAI; Fit.me never sees your password.")
+                Text("The coach runs on your ChatGPT plan. You can sign in later from the Coach tab.")
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Palette.mute)
                     .multilineTextAlignment(.center)
-                Button("Just looking? Explore with a sample user") {
-                    SampleData.seedIfNeeded(context)
-                    exploringSample = true
-                }
-                .font(Theme.Typography.caption.weight(.semibold))
-                .foregroundStyle(Theme.Palette.ink)
-                .underline()
-                .frame(minHeight: Theme.minTap)
+                Button("Just looking? Explore with a sample user", action: onSample)
+                    .font(Theme.Typography.caption.weight(.semibold))
+                    .foregroundStyle(Theme.Palette.ink)
+                    .underline()
+                    .frame(minHeight: Theme.minTap)
             }
             .padding(.horizontal, Theme.Spacing.xxl)
-            .padding(.top, Theme.Spacing.m)
             .padding(.bottom, Theme.Spacing.s)
-            .background(Theme.Palette.background)
         }
     }
 }
 
-/// The four steps of onboarding, shown on the welcome screen and as "Step n of 4" along the way.
-enum OnboardingStep: CaseIterable {
-    case signIn, health, chat, week
+// MARK: - Questions
 
-    var title: String {
-        switch self {
-        case .signIn: "Sign in with ChatGPT"
-        case .health: "Connect Apple Health"
-        case .chat: "Chat with your coach"
-        case .week: "Get your first week"
-        }
+struct OnboardingQuestionsView: View {
+    @Binding var answers: OnboardingAnswers
+    let onBackFromFirst: () -> Void
+    let onDone: () -> Void
+    @FocusState private var nameFocused: Bool
+
+    private var question: OnboardingQuestion {
+        OnboardingQuestion(rawValue: min(max(answers.step, 0), OnboardingQuestion.allCases.count - 1)) ?? .name
     }
-
-    var detail: String {
-        switch self {
-        case .signIn: "The coach thinks with your ChatGPT plan."
-        case .health: "Optional. Sleep, heart rate and other workouts help it judge recovery."
-        case .chat: "About five minutes: your goal, your week, your gym, anything to work around."
-        case .week: "Review the plan, change anything in words, then start."
-        }
-    }
-
-    var number: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
-
-    init(_ stage: OnboardingStage) {
-        switch stage {
-        case .health: self = .health
-        case .chat: self = .chat
-        default: self = .week
-        }
-    }
-}
-
-struct WelcomeStepRow: View {
-    let number: Int
-    let step: OnboardingStep
+    private var count: Int { OnboardingQuestion.allCases.count }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
-            Text(String(format: "%02d", number))
-                .font(Theme.Typography.dataSmall)
-                .foregroundStyle(number == 1 ? Theme.Palette.signalText : Theme.Palette.mute)
-                .frame(width: 24, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(step.title).font(Theme.Typography.bodyStrong)
-                Text(step.detail).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.vertical, Theme.Spacing.m)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// "STEP 2 OF 4 · CONNECT APPLE HEALTH" above each onboarding screen.
-struct OnboardingStepLabel: View {
-    let step: OnboardingStep
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text("Step \(step.number) of \(OnboardingStep.allCases.count)")
-                .font(Theme.Typography.overline).tracking(1).textCase(.uppercase)
-                .foregroundStyle(Theme.Palette.signalText)
-            Text("·").foregroundStyle(Theme.Palette.mute)
-            Text(step.title).overline()
-        }
-    }
-}
-
-enum AppFlags {
-    /// The user chose to look around with the sample user instead of doing onboarding.
-    static let exploringSample = "onboarding.exploringSample"
-}
-
-// MARK: - Chat
-
-struct OnboardingChatView: View {
-    @Environment(HealthService.self) private var health
-    let flow: OnboardingFlow
-
-    @State private var text = ""
-    @FocusState private var typing: Bool
-
-    var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             header
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        ForEach(flow.messages) { Bubble(message: $0) }
-                        if flow.stage == .health { healthButtons }
-                        status
-                        Color.clear.frame(height: 1).id("bottom")
-                    }
-                    .padding(.horizontal, Theme.Spacing.l)
-                    .padding(.vertical, Theme.Spacing.m)
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                Text(question.title)
+                    .font(Theme.Typography.title)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let detail = question.detail {
+                    Text(detail).font(Theme.Typography.body).foregroundStyle(Theme.Palette.mute)
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: flow.messages.count) { scrollDown(proxy) }
-                .onChange(of: flow.isWaiting) { scrollDown(proxy) }
-                .onChange(of: flow.canBuildPlan) { scrollDown(proxy) }
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            if flow.stage == .chat { inputBar }
+            .padding(.top, Theme.Spacing.xxl)
+            .padding(.bottom, Theme.Spacing.xxl)
+
+            ScrollView {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
+
+            Button(question == .goal ? "Finish" : "Continue", action: next)
+                .buttonStyle(PrimaryButtonStyle.signal)
+                .disabled(!question.isAnswered(answers))
+                .opacity(question.isAnswered(answers) ? 1 : 0.4)
+                .padding(.bottom, Theme.Spacing.s)
         }
-        .background(Theme.Palette.background)
+        .padding(.horizontal, Theme.Spacing.xxl)
+        .contentShape(Rectangle())
+        .onTapGesture { nameFocused = false }
+        .id(question)
+        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .opacity))
+        .onAppear { if question == .name && answers.trimmedName.isEmpty { nameFocused = true } }
     }
-
-    private func scrollDown(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
-    }
-
-    // MARK: Parts
 
     private var header: some View {
-        let answered = flow.answeredCount
-        let total = OnboardingTopic.allCases.count
-        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            OnboardingStepLabel(step: OnboardingStep(flow.stage))
-            Text(flow.stage == .health ? "Before we talk" : "Getting to know you").font(Theme.Typography.heading)
-            HStack(spacing: 4) {
-                ForEach(OnboardingTopic.allCases, id: \.self) { topic in
-                    Capsule()
-                        .fill(flow.facts.isAnswered(topic) ? Theme.Palette.signal : Theme.Palette.line)
-                        .frame(height: 4)
+        HStack(spacing: Theme.Spacing.m) {
+            Button(action: back) {
+                Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    .frame(width: Theme.minTap, height: Theme.minTap, alignment: .leading)
+            }
+            .foregroundStyle(Theme.Palette.ink)
+            .accessibilityLabel("Back")
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.Palette.sunken)
+                    Capsule().fill(Theme.Palette.signal)
+                        .frame(width: geo.size.width * CGFloat(question.rawValue + 1) / CGFloat(count))
                 }
             }
-            Text(flow.stage == .health ? "Apple Health"
-                 : flow.openTopics.first.map { "\(answered) of \(total) · \($0.title)" } ?? "\(total) of \(total) · Ready to plan")
-                .eyebrow()
-        }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.top, Theme.Spacing.l)
-        .padding(.bottom, Theme.Spacing.m)
-        .background(Theme.Palette.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
-    }
-
-    @ViewBuilder
-    private var healthButtons: some View {
-        VStack(spacing: Theme.Spacing.s) {
-            if health.state == .unavailable {
-                Text("Apple Health isn't available on this device.").eyebrow()
-                Button("Continue") { answerHealth(connect: false) }.buttonStyle(PrimaryButtonStyle.signal)
-            } else {
-                Button("Connect Apple Health") { answerHealth(connect: true) }.buttonStyle(PrimaryButtonStyle.signal)
-                Button("Not now") { answerHealth(connect: false) }.buttonStyle(GhostButtonStyle())
-            }
-        }
-        .disabled(flow.isWaiting)
-        .padding(.top, Theme.Spacing.s)
-    }
-
-    private func answerHealth(connect: Bool) {
-        Task {
-            if connect { await health.requestAccess() }
-            let summary = connect ? await HealthSummary.load(from: health) : .notConnected
-            await flow.answerHealth(connected: connect && health.state == .asked, summary: summary)
+            .frame(height: 4)
+            Text("\(question.rawValue + 1)/\(count)")
+                .font(Theme.Typography.dataSmall)
+                .foregroundStyle(Theme.Palette.mute)
         }
     }
 
     @ViewBuilder
-    private var status: some View {
-        if flow.isWaiting {
-            HStack(spacing: Theme.Spacing.s) {
-                ProgressView()
-                Text("Coach is typing…").eyebrow()
-            }
-        }
-        if let error = flow.error {
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger)
-                Button("Try again") { Task { await flow.retry() } }.buttonStyle(GhostButtonStyle())
-            }
-        }
-        if flow.isBuilding {
-            HStack(spacing: Theme.Spacing.s) {
-                ProgressView()
-                Text("Building your first week. This can take up to a minute.").eyebrow()
-            }
-            .padding(.top, Theme.Spacing.s)
-        } else if flow.stage == .chat, flow.canBuildPlan {
-            VStack(spacing: Theme.Spacing.s) {
-                Button("Build my first week") { Task { await flow.buildPlan() } }
-                    .buttonStyle(PrimaryButtonStyle.signal)
-                if flow.proposal != nil {
-                    Button("Back to my plan") { flow.showProposal() }.buttonStyle(GhostButtonStyle())
+    private var content: some View {
+        switch question {
+        case .name:
+            TextField("First name", text: $answers.name)
+                .font(Theme.Typography.title)
+                .textContentType(.givenName)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.next)
+                .focused($nameFocused)
+                .onSubmit { if question.isAnswered(answers) { next() } }
+                .padding(.vertical, Theme.Spacing.m)
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
+        case .gender:
+            options(Gender.allCases, selected: answers.gender, label: \.label, detail: { _ in nil }) { answers.gender = $0 }
+        case .height:
+            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                HStack(spacing: Theme.Spacing.m) {
+                    NumberStepper(value: $answers.heightFeet, range: 4...7, unit: "ft")
+                    NumberStepper(value: $answers.heightInches, range: 0...11, unit: "in")
                 }
+                Text("\(Int(answers.heightCm.rounded())) cm")
+                    .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
             }
-            .padding(.top, Theme.Spacing.s)
-        }
-    }
-
-    private var inputBar: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            if !flow.examples.isEmpty, !flow.isWaiting {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.s) {
-                        ForEach(flow.examples, id: \.self) { example in
-                            Button(example) { send(example) }
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.Palette.ink)
-                                .lineLimit(1)
-                                .padding(.horizontal, Theme.Spacing.m)
-                                .frame(minHeight: 36)
-                                .overlay(Capsule().strokeBorder(Theme.Palette.line))
-                        }
+        case .weight:
+            WeightStepper(kg: $answers.weightKg)
+        case .experience:
+            options(TrainingExperience.allCases, selected: answers.experience, label: \.label, detail: { $0.detail }) { answers.experience = $0 }
+        case .days:
+            HStack(spacing: Theme.Spacing.s) {
+                ForEach(2...6, id: \.self) { n in
+                    let on = answers.daysPerWeek == n
+                    Button { answers.daysPerWeek = n } label: {
+                        Text("\(n)")
+                            .font(Theme.Typography.dataLarge)
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            .foregroundStyle(on ? Theme.Palette.onAccent : Theme.Palette.ink)
+                            .background(on ? Theme.Palette.accent : Theme.Palette.card,
+                                        in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                                .strokeBorder(on ? .clear : Theme.Palette.line))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            HStack(spacing: Theme.Spacing.s) {
-                TextField("Type your answer…", text: $text, axis: .vertical)
-                    .lineLimit(1...5)
-                    .focused($typing)
-                    .padding(.horizontal, Theme.Spacing.m)
-                    .padding(.vertical, 10)
-                    .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
-                Button { send(text) } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title).foregroundStyle(Theme.Palette.signal)
-                }
-                .frame(width: Theme.minTap, height: Theme.minTap)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || flow.isWaiting || flow.isBuilding)
-                .accessibilityLabel("Send")
-            }
+        case .goal:
+            options(MainGoal.allCases, selected: answers.goal, label: \.label, detail: { $0.detail }) { answers.goal = $0 }
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.s)
-        .background(Theme.Palette.background)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
     }
 
-    private func send(_ value: String) {
-        let typed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty, !flow.isWaiting, !flow.isBuilding else { return }
-        text = ""
-        Task { await flow.send(typed) }
+    /// One row per choice; picking one moves on.
+    private func options<T: Hashable>(_ items: [T], selected: T?, label: KeyPath<T, String>, detail: @escaping (T) -> String?,
+                                      pick: @escaping (T) -> Void) -> some View {
+        VStack(spacing: Theme.Spacing.s) {
+            ForEach(items, id: \.self) { item in
+                let on = item == selected
+                Button {
+                    pick(item)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if question != .goal { next() } }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item[keyPath: label]).font(Theme.Typography.bodyStrong)
+                            if let d = detail(item) {
+                                Text(d).font(Theme.Typography.caption)
+                                    .foregroundStyle(on ? Theme.Palette.onAccent.opacity(0.75) : Theme.Palette.mute)
+                            }
+                        }
+                        Spacer()
+                        if on { Image(systemName: "checkmark").font(.body.weight(.semibold)) }
+                    }
+                    .padding(.horizontal, Theme.Spacing.l)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .foregroundStyle(on ? Theme.Palette.onAccent : Theme.Palette.ink)
+                    .background(on ? Theme.Palette.accent : Theme.Palette.card,
+                                in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                        .strokeBorder(on ? .clear : Theme.Palette.line))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    private func next() {
+        guard question.isAnswered(answers) else { return }
+        nameFocused = false
+        if question.rawValue + 1 < count {
+            withAnimation(.easeOut(duration: 0.2)) { answers.step = question.rawValue + 1 }
+        } else {
+            onDone()
+        }
+    }
+
+    private func back() {
+        nameFocused = false
+        if question.rawValue == 0 {
+            onBackFromFirst()
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) { answers.step = question.rawValue - 1 }
+        }
     }
 }
 
-private struct Bubble: View {
-    let message: OnboardingMessage
+/// A big number with minus and plus buttons.
+struct NumberStepper: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let unit: String
 
     var body: some View {
-        switch message.role {
-        case .user:
-            HStack {
-                Spacer(minLength: 48)
-                Text(message.text)
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.Palette.onAccent)
-                    .padding(.horizontal, Theme.Spacing.m)
-                    .padding(.vertical, 10)
-                    .background(Theme.Palette.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        HStack(spacing: 0) {
+            stepButton("minus", enabled: value > range.lowerBound) { value -= 1 }
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(value)").font(Theme.Typography.dataLarge).monospacedDigit()
+                Text(unit).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
             }
-        case .coach, .app:
-            HStack {
-                Text(message.text)
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.Palette.ink)
-                    .padding(.horizontal, Theme.Spacing.m)
-                    .padding(.vertical, 10)
-                    .background(message.role == .app ? Theme.Palette.signalSoft : Theme.Palette.card,
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(message.role == .app ? .clear : Theme.Palette.line))
-                Spacer(minLength: 48)
+            Spacer(minLength: 0)
+            stepButton("plus", enabled: value < range.upperBound) { value += 1 }
+        }
+        .padding(Theme.Spacing.s)
+        .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(value) \(unit)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if value < range.upperBound { value += 1 }
+            case .decrement: if value > range.lowerBound { value -= 1 }
+            @unknown default: break
             }
         }
+    }
+}
+
+/// Body weight in kg: steps of 0.5 kg, hold to repeat.
+struct WeightStepper: View {
+    @Binding var kg: Double
+    private let range = 30.0...250.0
+
+    var body: some View {
+        HStack(spacing: 0) {
+            stepButton("minus", enabled: kg > range.lowerBound) { kg = max(range.lowerBound, kg - 0.5) }
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(Load.number(kg)).font(Theme.Typography.dataHero).monospacedDigit()
+                Text("kg").font(Theme.Typography.heading).foregroundStyle(Theme.Palette.mute)
+            }
+            Spacer(minLength: 0)
+            stepButton("plus", enabled: kg < range.upperBound) { kg = min(range.upperBound, kg + 0.5) }
+        }
+        .padding(Theme.Spacing.m)
+        .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Load.number(kg)) kilograms")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: kg = min(range.upperBound, kg + 0.5)
+            case .decrement: kg = max(range.lowerBound, kg - 0.5)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        Image(systemName: symbol)
+            .font(.title3.weight(.semibold))
+            .frame(width: 52, height: 52)
+            .background(Theme.Palette.sunken, in: Circle())
+    }
+    .buttonStyle(.plain)
+    .buttonRepeatBehavior(.enabled)
+    .foregroundStyle(Theme.Palette.ink)
+    .disabled(!enabled)
+    .opacity(enabled ? 1 : 0.35)
+}
+
+// MARK: - Finish
+
+struct OnboardingFinishView: View {
+    @Environment(ChatGPTAccount.self) private var account
+    @Environment(HealthService.self) private var health
+    let answers: OnboardingAnswers
+    let onBack: () -> Void
+    let onChoose: (OnboardingView.Choice) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    .frame(width: Theme.minTap, height: Theme.minTap, alignment: .leading)
+            }
+            .foregroundStyle(Theme.Palette.ink)
+            .accessibilityLabel("Back")
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                Text(answers.trimmedName.isEmpty ? "You're set" : "You're set, \(answers.trimmedName)")
+                    .font(Theme.Typography.title)
+                Text(summary).font(Theme.Typography.body).foregroundStyle(Theme.Palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, Theme.Spacing.xxl)
+
+            if health.state == .notAsked {
+                Button {
+                    Task { await health.requestAccess() }
+                } label: {
+                    HStack(spacing: Theme.Spacing.m) {
+                        Image(systemName: "heart.fill").foregroundStyle(Theme.Palette.signal)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Connect Apple Health").font(Theme.Typography.bodyStrong)
+                            Text("Optional. Sleep and heart data help the coach judge recovery.")
+                                .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Theme.Palette.mute)
+                    }
+                    .card()
+                }
+                .buttonStyle(.plain)
+                .padding(.top, Theme.Spacing.xl)
+            }
+
+            Spacer()
+
+            Text("Your first week").overline().padding(.bottom, Theme.Spacing.s)
+            VStack(spacing: Theme.Spacing.m) {
+                if account.isSignedIn {
+                    Button { onChoose(.planWithCoach) } label: {
+                        Label("Plan my first week with the coach", systemImage: "sparkles")
+                    }
+                    .buttonStyle(PrimaryButtonStyle.signal)
+                } else {
+                    Button {
+                        Task { await account.signIn() }
+                    } label: {
+                        HStack(spacing: Theme.Spacing.s) {
+                            if account.state == .signingIn { ProgressView().tint(Theme.Palette.onSignal) }
+                            Text(account.state == .signingIn ? "Signing in…" : "Sign in to plan with the coach")
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle.signal)
+                    .disabled(account.state == .signingIn)
+                }
+                Button("Build it myself") { onChoose(.buildMyself) }
+                    .buttonStyle(GhostButtonStyle())
+                Button("Go to Home") { onChoose(.home) }
+                    .font(Theme.Typography.bodyStrong)
+                    .foregroundStyle(Theme.Palette.ink)
+                    .frame(minHeight: Theme.minTap)
+            }
+            .padding(.bottom, Theme.Spacing.s)
+        }
+        .padding(.horizontal, Theme.Spacing.xxl)
+    }
+
+    private var summary: String {
+        var s = "\(answers.daysPerWeek) gym days a week"
+        if let goal = answers.goal { s += " to \(goal.label.lowercased())" }
+        return s + ". The coach can plan your week, or you can build workouts yourself."
     }
 }

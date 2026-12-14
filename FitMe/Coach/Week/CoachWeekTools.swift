@@ -47,8 +47,8 @@ struct CoachWeekTools {
 
     // MARK: Which weeks
 
-    /// The week to review and the week to plan. Early in a week with nothing done yet, the review
-    /// is last week and the plan is this week; otherwise this week and next.
+    /// The week to review and the week to plan. Early in a week with nothing done yet, or Monday to
+    /// Friday for a new user, the review is last week and the plan is this week; otherwise this week and next.
     func weeks() -> (review: Date, plan: Date) {
         let thisWeek = JournalCalendar.weekStart(for: now())
         let weekday = cal.component(.weekday, from: now())   // 1 = Sunday, 2 = Monday
@@ -57,6 +57,11 @@ struct CoachWeekTools {
         let plannedAhead = journal.sessions(from: today, to: cal.date(byAdding: .day, value: 7, to: thisWeek)!)
             .contains { $0.kind == .gym && $0.status == .planned && !$0.isHidden }
         if isoDay <= 2 && !doneThisWeek && !plannedAhead {
+            return (cal.date(byAdding: .day, value: -7, to: thisWeek)!, thisWeek)
+        }
+        // A new user with no gym workout yet starts this week while at least two days are left (to Saturday).
+        let everTrained = journal.allSessions().contains { $0.kind == .gym && $0.status.isFinished && !$0.isHidden }
+        if !everTrained && !plannedAhead && isoDay <= 5 {
             return (cal.date(byAdding: .day, value: -7, to: thisWeek)!, thisWeek)
         }
         return (thisWeek, cal.date(byAdding: .day, value: 7, to: thisWeek)!)

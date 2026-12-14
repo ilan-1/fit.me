@@ -192,6 +192,9 @@ struct CoachReadTools {
         }
         return [
             "ref": "profile",
+            "name": str(p?.name.isEmpty == false ? p?.name : nil),
+            "gender": str(p?.gender.isEmpty == false ? p?.gender : nil),
+            "height_cm": num(p?.heightCm, 1),
             "about_you": str(p?.aboutYou),
             "experience": str(p?.experienceLevel),
             "preferences": str(p?.preferences.isEmpty == false ? p?.preferences : nil),
@@ -211,7 +214,7 @@ struct CoachReadTools {
             "restrictions": .array(restrictions.map { r -> JSONValue in
                 ["exercise_key": .string(r.exerciseKey), "exercise": str(names[r.exerciseKey]), "reason": .string(r.reason), "since": day(r.startDate)]
             }),
-            "body_mass_kg": num(health?.recovery.bodyMassKg, 10),
+            "body_mass_kg": num(health?.recovery.bodyMassKg ?? p?.bodyMassKg, 10),
             "today": day(today),
         ]
     }
