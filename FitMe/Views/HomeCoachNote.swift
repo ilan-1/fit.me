@@ -23,18 +23,19 @@ struct HomeCoachNoteView: View {
             Button { chrome.tab = .coach } label: {
                 HStack(alignment: .top, spacing: Theme.Spacing.m) {
                     CoachAvatar(size: 28)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1) {
                         Text("Coach").overline()
                         Text(written ?? facts.localNote)
-                            .font(Theme.Typography.body)
+                            .font(Theme.Typography.caption)
                             .foregroundStyle(Theme.Palette.ink)
-                            .lineLimit(3)
+                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(Theme.Spacing.m)
+                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.vertical, Theme.Spacing.s)
                 .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
             }

@@ -33,7 +33,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     header
                     MonthCalendar(month: $month, sessions: gym, streak: streak, weekDone: weekDone, weekTarget: weekTarget) { day in
                         chrome.planDate = day
@@ -183,7 +183,7 @@ struct MonthCalendar: View {
     }
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.s) {
+        VStack(spacing: 4) {
             HStack {
                 Text(isThisMonth ? today.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
                      : monthStart.formatted(.dateTime.month(.wide).year()))
@@ -197,11 +197,11 @@ struct MonthCalendar: View {
                     Text(d).font(Theme.Typography.overline).foregroundStyle(Theme.Palette.mute).frame(maxWidth: .infinity)
                 }
             }
-            VStack(spacing: 2) {
+            VStack(spacing: 0) {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     HStack(spacing: 0) {
                         ForEach(Array(week.enumerated()), id: \.offset) { _, day in
-                            if let day { cell(day) } else { Color.clear.frame(maxWidth: .infinity, minHeight: 34) }
+                            if let day { cell(day) } else { Color.clear.frame(maxWidth: .infinity, minHeight: 30) }
                         }
                     }
                 }
@@ -218,14 +218,15 @@ struct MonthCalendar: View {
                 }
             }
         }
-        .padding(Theme.Spacing.m)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
         .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
     }
 
     private func arrow(_ symbol: String, by step: Int) -> some View {
         Button { shift(step) } label: {
-            Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 36, height: 32)
+            Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 36, height: 28)
         }
         .foregroundStyle(Theme.Palette.ink)
         .accessibilityLabel(step < 0 ? "Previous month" : "Next month")
@@ -255,8 +256,8 @@ struct MonthCalendar: View {
                 }
                 if isToday { Circle().strokeBorder(Theme.Palette.signal, lineWidth: 2) }
             }
-            .frame(width: 32, height: 32)
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(width: 28, height: 28)
+            .frame(maxWidth: .infinity, minHeight: 30)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -271,7 +272,7 @@ struct TodayWorkoutCard: View {
     let onOpen: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(stateLine).font(Theme.Typography.overline).tracking(1).textCase(.uppercase)
                     .foregroundStyle(Theme.Palette.onHero.opacity(0.7))
@@ -282,7 +283,7 @@ struct TodayWorkoutCard: View {
                     }
                 }
             }
-            Text(session.title).font(Theme.Typography.title).lineLimit(1).minimumScaleFactor(0.8)
+            Text(session.title).font(Theme.Typography.heading).lineLimit(1).minimumScaleFactor(0.8)
             Text(detail).font(Theme.Typography.caption).opacity(0.8).lineLimit(1)
             Button(action: onOpen) {
                 Label(buttonTitle, systemImage: buttonIcon)
@@ -292,7 +293,9 @@ struct TodayWorkoutCard: View {
             .padding(.top, Theme.Spacing.xs)
         }
         .foregroundStyle(Theme.Palette.onHero)
-        .heroCard()
+        .padding(Theme.Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Palette.hero, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
     private var stateLine: String {
@@ -369,11 +372,11 @@ struct GoalRow: View {
     var body: some View {
         let p = progress
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("Goal").overline()
-                Text(title).font(Theme.Typography.bodyStrong).lineLimit(1)
+                Text(title).font(Theme.Typography.bodyStrong).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer(minLength: Theme.Spacing.s)
-                Text(p.caption).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).lineLimit(1)
+                Text(p.caption).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).lineLimit(1).fixedSize()
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -383,7 +386,8 @@ struct GoalRow: View {
             }
             .frame(height: 6)
         }
-        .padding(Theme.Spacing.m)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
         .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
         .accessibilityElement(children: .combine)
@@ -447,7 +451,8 @@ struct RecoveryRow: View {
                 }
             }
         }
-        .padding(Theme.Spacing.m)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
