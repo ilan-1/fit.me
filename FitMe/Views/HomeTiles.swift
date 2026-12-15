@@ -23,7 +23,7 @@ struct GoalTile: View {
                         ForEach(0..<pages, id: \.self) { i in
                             Circle()
                                 .fill(i == page ? Theme.Palette.ink : Theme.Palette.line)
-                                .frame(width: 5, height: 5)
+                                .frame(width: 7, height: 7)
                         }
                     }
                     .accessibilityHidden(true)
