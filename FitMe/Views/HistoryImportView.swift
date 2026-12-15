@@ -43,6 +43,10 @@ struct HistoryImportView: View {
                 Section {
                     ForEach(preview(file), id: \.self) { Text($0) }
                     Toggle("Erase this iPhone's journal first", isOn: $replacing)
+                    if replacing {
+                        Text("Your current plan, goal, workouts, routines, body readings and coach notes are erased first.")
+                            .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.danger)
+                    }
                     Button(replacing ? "Erase and import" : "Import") {
                         if replacing { confirmReplace = true } else { run(file) }
                     }
