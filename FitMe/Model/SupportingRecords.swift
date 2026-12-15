@@ -211,6 +211,13 @@ final class Profile {
     var preferences: String = ""
     /// Past best lifts with roughly when ("Bench 80 kg × 5, about a year ago").
     var pastBests: String = ""
+    /// First name from onboarding, for "Hi Ilan" on Home.
+    var name: String = ""
+    /// "male", "female", "other" or "" when not said.
+    var gender: String = ""
+    var heightCm: Double?
+    /// Weight the user gave in onboarding. Apple Health's reading wins when there is one.
+    var bodyMassKg: Double?
 
     /// The sample user's profile starts with this, so the app can tell it from a real one.
     static let samplePrefix = "Sample profile."

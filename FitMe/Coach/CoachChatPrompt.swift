@@ -72,6 +72,7 @@ enum CoachChatPrompt {
 
     /// Openers shown before the first message.
     static let starters = [
+        "Plan my week.",
         "How's my week looking?",
         "Am I ready to go heavier on the press?",
         "I slept badly, should I still train?",

@@ -19,6 +19,20 @@ struct Journal {
                before: before, after: ["status": session.statusRaw], scope: .today)
     }
 
+    /// Pauses a started workout; the time paused is left out of its duration.
+    func pause(_ session: Session) {
+        guard session.status == .inProgress, session.pausedAt == nil else { return }
+        session.pausedAt = now()
+        record(.pauseSession, actor: .user, targets: [session.id], session: session, scope: .today)
+    }
+
+    func resume(_ session: Session) {
+        guard let paused = session.pausedAt else { return }
+        session.pausedSeconds += max(0, Int(now().timeIntervalSince(paused)))
+        session.pausedAt = nil
+        record(.resumeSession, actor: .user, targets: [session.id], session: session, scope: .today)
+    }
+
     /// Ends a session. Sets still to do are skipped with `reason`; if any working set
     /// was left the session is marked ended early.
     func finish(_ session: Session, effort: Int?, skipRemainingAs reason: SkipReason = .notDone, note: String = "") {
@@ -31,9 +45,13 @@ struct Journal {
         let endedEarly = remaining.contains { $0.setType == .working && $0.entry?.isStrength == true }
         let before = ["status": session.statusRaw]
         session.status = endedEarly ? .endedEarly : .done
+        if let paused = session.pausedAt {
+            session.pausedSeconds += max(0, Int(now().timeIntervalSince(paused)))
+            session.pausedAt = nil
+        }
         session.endedAt = now()
-        if let started = session.startedAt {
-            session.durationMin = max(1, Int(now().timeIntervalSince(started) / 60))
+        if session.startedAt != nil {
+            session.durationMin = max(1, Int(session.activeSeconds(at: now()) / 60))
         }
         session.effort = effort
         var after = ["status": session.statusRaw]

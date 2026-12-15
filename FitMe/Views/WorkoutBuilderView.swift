@@ -1,12 +1,19 @@
 import SwiftData
 import SwiftUI
 
-/// Build a workout by hand: pick exercises from the library and set load and reps.
-/// Plan mode adds it to the plan on a day from today on; log mode saves a workout already done.
+/// Build a workout by hand: pick exercises from the library, set load, reps and rest, and drag
+/// to reorder. Plan mode adds it to the plan on a day from today on; log mode saves a workout
+/// already done; routine mode saves (or edits) a routine to reuse.
 struct WorkoutBuilderView: View {
-    enum Mode { case plan, log }
+    enum Mode { case plan, log, routine }
 
     let mode: Mode
+    /// The routine to edit, in routine mode.
+    var routine: Routine?
+    /// What to start from (a routine scheduled from Plan, or "Repeat" on a finished workout).
+    var startTitle = ""
+    var startItems: [WorkoutDraftItem] = []
+    var startDate: Date?
     var onSaved: (Session) -> Void = { _ in }
 
     @Environment(\.modelContext) private var context
@@ -20,6 +27,9 @@ struct WorkoutBuilderView: View {
     @State private var effort = 0
     @State private var items: [WorkoutDraftItem] = []
     @State private var picking = false
+    @State private var reordering = false
+    @State private var alsoSaveRoutine = false
+    @State private var loaded = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
@@ -31,8 +41,8 @@ struct WorkoutBuilderView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(mode == .plan ? "Plan a workout" : "Log a workout").overline()
-                    TextField("Workout", text: $title)
+                    Text(heading).overline()
+                    TextField(mode == .routine ? "Routine name" : "Workout", text: $title)
                         .font(Theme.Typography.title)
                         .focused($focused)
                 }
@@ -64,8 +74,15 @@ struct WorkoutBuilderView: View {
                 .background(Theme.Palette.background)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: load)
+        .sheet(isPresented: $reordering) { ReorderSheet(items: $items, names: byKey.mapValues(\.name)) }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            if items.count > 1 {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { reordering = true } label: { Label("Reorder", systemImage: "arrow.up.arrow.down") }
+                }
+            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") { focused = false }
@@ -80,25 +97,52 @@ struct WorkoutBuilderView: View {
         }
     }
 
+    private var heading: String {
+        switch mode {
+        case .plan: "Plan a workout"
+        case .log: "Log a workout"
+        case .routine: routine == nil ? "New routine" : "Edit routine"
+        }
+    }
+
     private var saveLabel: String {
         let what = setCount == 1 ? "1 set" : "\(setCount) sets"
         switch mode {
         case .plan: return setCount == 0 ? "Add to plan" : "Add to plan · \(what)"
         case .log: return setCount == 0 ? "Save workout" : "Save workout · \(what)"
+        case .routine: return setCount == 0 ? "Save routine" : "Save routine · \(what)"
         }
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        if let routine {
+            title = routine.name
+            items = routine.items
+            minutes = routine.plannedMinutes
+        } else {
+            title = startTitle
+            items = startItems.map { var i = $0; i.id = UUID(); return i }
+        }
+        if let startDate { date = max(startDate, JournalCalendar.calendar.startOfDay(for: .now)) }
     }
 
     private var detailsCard: some View {
         VStack(spacing: Theme.Spacing.s) {
-            if mode == .plan {
-                DatePicker("Day", selection: $date, in: Date.now..., displayedComponents: .date)
-            } else {
+            switch mode {
+            case .plan:
+                DatePicker("Day", selection: $date, in: JournalCalendar.calendar.startOfDay(for: .now)..., displayedComponents: .date)
+                Divider()
+            case .log:
                 DatePicker("Day", selection: $date, in: ...Date.now, displayedComponents: .date)
+                Divider()
+            case .routine:
+                EmptyView()
             }
-            Divider()
             Stepper(value: $minutes, in: 5...240, step: 5) {
                 HStack {
-                    Text(mode == .plan ? "Planned length" : "Length")
+                    Text(mode == .log ? "Length" : "Planned length")
                     Spacer()
                     Text("\(minutes) min").font(Theme.Typography.data)
                 }
@@ -115,6 +159,10 @@ struct WorkoutBuilderView: View {
                     .pickerStyle(.menu)
                     .labelsHidden()
                 }
+            }
+            if mode == .plan && routine == nil {
+                Divider()
+                Toggle("Also save as a routine", isOn: $alsoSaveRoutine)
             }
         }
         .tint(Theme.Palette.ink)
@@ -136,6 +184,20 @@ struct WorkoutBuilderView: View {
                     }
                 }
                 Spacer()
+                if mode != .log {
+                    let rest = item.wrappedValue.restSeconds ?? (kind == .strength ? 90 : 0)
+                    Button {
+                        item.wrappedValue.restSeconds = Self.nextRest(rest)
+                    } label: {
+                        Label(rest == 0 ? "No rest" : Load.duration(rest), systemImage: "timer")
+                            .font(Theme.Typography.dataSmall)
+                            .padding(.horizontal, Theme.Spacing.s)
+                            .frame(minHeight: 30)
+                            .background(Theme.Palette.sunken, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Rest \(rest) seconds. Tap to change")
+                }
                 Button {
                     items.removeAll { $0.id == item.wrappedValue.id }
                 } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)) }
@@ -217,20 +279,62 @@ struct WorkoutBuilderView: View {
             .background(Theme.Palette.sunken, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
     }
 
+    /// Rest choices the chip cycles through.
+    static let restSteps = [0, 45, 60, 90, 120, 150, 180]
+
+    static func nextRest(_ current: Int) -> Int {
+        restSteps.first { $0 > current } ?? restSteps[0]
+    }
+
     private func save() {
         focused = false
         do {
-            let session = switch mode {
-            case .plan: try journal.planWorkout(title: title, on: date, minutes: minutes, items: items)
-            case .log: try journal.logWorkout(title: title, on: date, minutes: minutes,
-                                              effort: effort == 0 ? nil : effort, items: items)
+            switch mode {
+            case .plan:
+                let session = try journal.planWorkout(title: title, on: date, minutes: minutes, items: items)
+                if alsoSaveRoutine { try journal.saveRoutine(name: title, items: items, minutes: minutes) }
+                try? context.save()
+                onSaved(session)
+            case .log:
+                let session = try journal.logWorkout(title: title, on: date, minutes: minutes,
+                                                     effort: effort == 0 ? nil : effort, items: items)
+                try? context.save()
+                onSaved(session)
+            case .routine:
+                try journal.saveRoutine(name: title, items: items, minutes: minutes, existing: routine)
+                try? context.save()
             }
-            try? context.save()
-            onSaved(session)
             dismiss()
         } catch {
             self.error = "Add at least one exercise with a set."
         }
+    }
+}
+
+/// Drag the exercises into a new order.
+struct ReorderSheet: View {
+    @Binding var items: [WorkoutDraftItem]
+    let names: [String: String]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(items) { item in
+                    HStack {
+                        Text(names[item.exerciseKey] ?? item.exerciseKey)
+                        Spacer()
+                        Text("\(item.sets.count) sets").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                    }
+                }
+                .onMove { items.move(fromOffsets: $0, toOffset: $1) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Reorder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

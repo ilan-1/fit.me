@@ -11,6 +11,8 @@ protocol CoachTabModel: AnyObject, Observable {
     var error: String? { get }
     /// What the coach is doing right now ("Checking your bench history"), while it works.
     var activity: String? { get }
+    /// What the coach did in the latest turn, in order ("Reading your plan", "Planning your week").
+    var steps: [String] { get }
     var intro: String { get }
     func send(_ raw: String, recovery: RecoverySnapshot) async
     func retry(recovery: RecoverySnapshot) async
@@ -25,6 +27,7 @@ protocol CoachTabModel: AnyObject, Observable {
 }
 
 extension CoachTabModel {
+    var steps: [String] { [] }
     func proposals(for message: CoachChatMessage) -> [CoachProposal] { [] }
     func applyProposal(_ p: CoachProposal, change: UUID?) {}
     func dismissProposal(_ p: CoachProposal) {}
@@ -57,6 +60,7 @@ final class CoachAgent: CoachTabModel {
     private(set) var isWaiting = false
     private(set) var error: String?
     private(set) var activity: String?
+    private(set) var steps: [String] = []
     /// The last turn's loop result (tool calls, tokens); nil after a safety reply or an error.
     private(set) var lastResult: ToolLoopResult?
     let intro = "Ask about your training, progress, recovery or consistency. I look things up in your journal and Apple Health before I answer."
@@ -154,6 +158,7 @@ final class CoachAgent: CoachTabModel {
 
         isWaiting = true
         activity = nil
+        steps = []
         defer { isWaiting = false; activity = nil }
         let mode = applyMode ?? .current
         let ledger = TurnLedger()
@@ -198,7 +203,9 @@ final class CoachAgent: CoachTabModel {
                         messages.append(CoachChatMessage(id: streamID, role: .coach, text: delta, at: now()))
                     }
                 case .toolCall(let call):
-                    activity = Self.activityLabel(call.name)
+                    let label = Self.activityLabel(call.name)
+                    activity = label
+                    if steps.last != label { steps.append(label) }
                 case .toolResult, .step:
                     break
                 case .finished(let result):

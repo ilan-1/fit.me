@@ -240,11 +240,16 @@ struct CoachRoadmapTools {
         var spec = NewGoalSpec(id: UUID(), statement: statement, kind: kind, reviewWeeks: review, replacesGoalID: current?.id)
         switch kind {
         case "lift":
-            guard let key = ng["exercise_key"]?.stringValue, journal.exercise(key: key) != nil else {
+            guard let key = ng["exercise_key"]?.stringValue, let ex = journal.exercise(key: key) else {
                 throw ToolInputError(message: "A lift goal needs a known exercise_key.")
             }
-            guard let load = ng["target_load_kg"]?.doubleValue, load > 0, let reps = ng["target_reps"]?.intValue, (1...20).contains(reps) else {
-                throw ToolInputError(message: "A lift goal needs target_load_kg and target_reps (1-20).")
+            // Body weight moves take the added load, so 0 is fine for them (for example 10 strict pull-ups).
+            let maxReps = ex.isBodyweight ? 50 : 20
+            guard let load = ng["target_load_kg"]?.doubleValue, load > 0 || (ex.isBodyweight && load == 0),
+                  let reps = ng["target_reps"]?.intValue, (1...maxReps).contains(reps) else {
+                throw ToolInputError(message: ex.isBodyweight
+                    ? "A body weight lift goal needs target_load_kg (the added load, 0 for none) and target_reps (1-50)."
+                    : "A lift goal needs target_load_kg above 0 and target_reps (1-20).")
             }
             spec.exerciseKey = key
             spec.targetLoadKg = load

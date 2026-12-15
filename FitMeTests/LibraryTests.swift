@@ -39,6 +39,38 @@ final class LibraryTests: XCTestCase {
         }
     }
 
+    func testLibraryHasCalisthenicsAndWeightedBodyweightMoves() {
+        let all = Dictionary(uniqueKeysWithValues: ExerciseCatalog.entries().map { ($0.key, $0) })
+        for key in ["push_up", "pike_push_up", "pull_up", "chin_up", "bodyweight_split_squat", "bodyweight_step_up",
+                    "weighted_pull_up", "weighted_chin_up", "parallel_bar_dip", "weighted_dip", "pistol_squat",
+                    "archer_push_up", "wall_handstand_push_up", "muscle_up", "l_sit", "shrimp_squat"] {
+            XCTAssertNotNil(all[key], key)
+        }
+        XCTAssertEqual(all["weighted_pull_up"]?.isBodyweight, true, "load is the added weight")
+    }
+
+    // MARK: Goals set by hand
+
+    func testHandSetLiftGoalReplacesTheActiveGoal() throws {
+        let first = try journal.setGoal(.consistency(weeksInARow: 8), weeks: 8)
+        let goal = try journal.setGoal(.lift(exerciseKey: "weighted_pull_up", loadKg: 20, reps: 5), weeks: 12)
+        XCTAssertEqual(journal.activeGoal()?.id, goal.id)
+        XCTAssertEqual(first.status, .replaced)
+        XCTAssertEqual(goal.kind, .lift)
+        XCTAssertEqual(goal.statement, "Weighted pull-up 20 kg × 5")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ChangeRecord>()).last?.journalAction, .setGoal)
+    }
+
+    func testHandSetBodyGoalNeedsAValueAndStoresTheChange() throws {
+        XCTAssertThrowsError(try journal.setGoal(.bodyFat(targetPercent: 15), weeks: 12))
+        let goal = try journal.setGoal(.bodyFat(targetPercent: 15), weeks: 12, currentBody: 19)
+        XCTAssertEqual(goal.bodyMetric, "body_fat")
+        XCTAssertEqual(goal.targetChange ?? 0, -4, accuracy: 0.001)
+        XCTAssertEqual(journal.latestBody(fat: true), 19)
+        let r = GoalRoadmap(context: context)
+        XCTAssertEqual(r.current(for: goal)?.value, 19, "the logged value counts without Apple Health")
+    }
+
     func testEnsureBackfillsMuscleOnOldRows() throws {
         let squat = try XCTUnwrap(journal.allExercises().first { $0.key == "goblet_squat" })
         squat.muscleRaw = ""
@@ -85,6 +117,53 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(s.orderedEntries.count, 1, "exercises with no sets are left out")
         XCTAssertEqual(s.allSets.map(\.targetReps), [10, 10, 8])
         XCTAssertTrue(s.allSets.allSatisfy { $0.status == .toDo })
+    }
+
+    // MARK: Routines
+
+    func testRoutineKeepsOrderAndRestAndSchedulesAPlannedSession() throws {
+        var press = item("db_bench_press", [(20, 10), (20, 10)])
+        press.restSeconds = 120
+        let squat = item("goblet_squat", [(16, 10)])
+        let routine = try journal.saveRoutine(name: "  Push day ", items: [squat, press, item("push_up", [])], minutes: 50)
+        XCTAssertEqual(routine.name, "Push day")
+        XCTAssertEqual(routine.items.map(\.exerciseKey), ["goblet_squat", "db_bench_press"], "order kept, empty items left out")
+        XCTAssertEqual(routine.setCount, 3)
+
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        let s = try journal.schedule(routine, on: tomorrow)
+        XCTAssertEqual(s.title, "Push day")
+        XCTAssertEqual(s.status, .planned)
+        XCTAssertEqual(s.plannedDurationMin, 50)
+        XCTAssertEqual(s.orderedEntries.map(\.restSeconds), [90, 120], "the default rest, then the routine's own")
+        XCTAssertEqual(routine.timesUsed, 1)
+
+        let again = try journal.saveRoutine(name: "Push", items: [press], minutes: 40, existing: routine)
+        XCTAssertEqual(again.id, routine.id)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Routine>()), 1)
+        let actions = try context.fetch(FetchDescriptor<ChangeRecord>()).compactMap(\.journalAction)
+        XCTAssertTrue(actions.contains(.saveRoutine))
+
+        journal.deleteRoutine(routine)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Routine>()), 0)
+        XCTAssertNotNil(try context.fetch(FetchDescriptor<Session>()).first, "planned sessions stay")
+    }
+
+    func testAFinishedWorkoutBecomesRoutineItemsAtWhatWasDone() throws {
+        let s = try journal.logWorkout(title: "Legs", on: .now, minutes: 40, effort: 7, items: [
+            item("goblet_squat", [(16, 10), (18, 8)]),
+        ])
+        let items = journal.routineItems(from: s)
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items[0].sets.map(\.loadKg), [16, 18])
+        XCTAssertEqual(items[0].sets.map(\.reps), [10, 8])
+        XCTAssertEqual(items[0].restSeconds, 90)
+    }
+
+    func testRestChipCyclesThroughTheSteps() {
+        XCTAssertEqual(WorkoutBuilderView.nextRest(90), 120)
+        XCTAssertEqual(WorkoutBuilderView.nextRest(180), 0)
+        XCTAssertEqual(WorkoutBuilderView.nextRest(0), 45)
     }
 
     func testLoggedWorkoutIsDoneAndCountsTowardTheWeek() throws {

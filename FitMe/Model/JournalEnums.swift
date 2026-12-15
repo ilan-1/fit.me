@@ -174,6 +174,11 @@ enum JournalAction: String, Codable {
     case importActivity = "import_activity"
     case undo = "undo"
     case createPlan = "create_plan"
+    case pauseSession = "pause_session"
+    case resumeSession = "resume_session"
+    case saveRoutine = "save_routine"
+    case deleteRoutine = "delete_routine"
+    case logBody = "log_body"
     case editProfile = "edit_profile"
     case moveSession = "move_session"
     case createExercise = "create_exercise"
@@ -184,6 +189,7 @@ enum JournalAction: String, Codable {
     case coachRemoveSets = "coach_remove_sets"
     case coachSetCheckpoint = "coach_set_checkpoint"
     case coachSetGoal = "coach_set_goal"
+    case setGoal = "set_goal"
     case coachPlanSession = "coach_plan_session"
 }
 

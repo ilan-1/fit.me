@@ -51,9 +51,10 @@ struct GoalRoadmap {
             return bestE1RM(key, from: cal.date(byAdding: .day, value: -28, to: today)!, to: now)
                 ?? bestE1RM(key, from: .distantPast, to: now)
         case "body_mass_kg":
-            return health?.bodyMassKg.map { ($0, "r:" + CoachReadTools.ymd.string(from: today)) }
+            // Apple Health first, else what the user logged in fit.me (or the profile weight).
+            return (health?.bodyMassKg ?? journal.latestBody(fat: false)).map { ($0, "r:" + CoachReadTools.ymd.string(from: today)) }
         case "body_fat_pct":
-            return health?.bodyFatPercent.map { ($0, "r:" + CoachReadTools.ymd.string(from: today)) }
+            return (health?.bodyFatPercent ?? journal.latestBody(fat: true)).map { ($0, "r:" + CoachReadTools.ymd.string(from: today)) }
         default:
             let start = cal.date(byAdding: .day, value: -28, to: today)!
             let done = journal.sessions(from: start, to: today).filter { $0.kind == .gym && $0.status.isFinished && !$0.isHidden }

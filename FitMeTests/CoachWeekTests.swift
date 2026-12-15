@@ -97,6 +97,15 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertEqual(CoachReadTools.ymd.string(from: p2), nextMonday)
     }
 
+    func testNewUserPlansThisWeekUntilFriday() {
+        let cal = JournalCalendar.calendar
+        let wednesday = cal.date(byAdding: .day, value: -3, to: now)!   // 9 December
+        let (_, p) = tools(ledger: TurnLedger(), at: wednesday).weeks()
+        XCTAssertEqual(CoachReadTools.ymd.string(from: p), "2026-12-07", "nothing trained yet: start this week")
+        let (_, p2) = tools(ledger: TurnLedger()).weeks()
+        XCTAssertEqual(CoachReadTools.ymd.string(from: p2), nextMonday, "Saturday is too late in the week")
+    }
+
     func testReviewCountsTheWeekAndGivesEngineTargets() async throws {
         CoachScenarioCatalog.trainingBlock(fixture(), weeks: 4)
         let ledger = TurnLedger()

@@ -52,26 +52,32 @@ struct ThemedRoot: View {
 @Observable
 final class AppChrome {
     var showSettings = false
-    var tab: MainTab = .today
+    var tab: MainTab = .home
     /// A message for the coach to send when the Coach tab opens (the weekly review button).
     var coachRequest: CoachRequest?
+    /// A day tapped on Home's calendar, for Plan to show.
+    var planDate: Date?
 }
 
-enum MainTab: Hashable { case today, plan, coach, progress }
+enum MainTab: Hashable { case home, coach, plan, progress }
 
 struct CoachRequest: Equatable {
     var id = UUID()
     var text: String
     var mode: CoachAgentPrompt.Mode
+
+    /// Opens the goal conversation: the coach asks what the user wants, then sets the goal.
+    static let setGoals = "Help me set my goal."
 }
 
-/// Onboarding until it has been accepted once (or the user chose the sample user), then the tabs.
+/// Onboarding until it has been finished once (or the user chose the sample user), then the tabs.
 struct RootView: View {
     @Query(filter: #Predicate<OnboardingRecord> { $0.completedAt != nil }) private var completed: [OnboardingRecord]
     @AppStorage(AppFlags.exploringSample) private var exploringSample = false
+    @AppStorage(AppFlags.redoingOnboarding) private var redoing = false
 
     var body: some View {
-        if completed.isEmpty && !exploringSample {
+        if (completed.isEmpty && !exploringSample) || redoing {
             OnboardingView()
         } else {
             MainTabs()
@@ -85,18 +91,24 @@ struct MainTabs: View {
     var body: some View {
         @Bindable var chrome = chrome
         TabView(selection: $chrome.tab) {
-            TodayView()
-                .tabItem { Label("Today", systemImage: "sun.max") }
-                .tag(MainTab.today)
-            PlanView()
-                .tabItem { Label("Plan", systemImage: "calendar") }
-                .tag(MainTab.plan)
+            HomeView()
+                .tabItem { tabLabel("Home", .home) }
+                .tag(MainTab.home)
             CoachTabView()
-                .tabItem { Label("Coach", systemImage: "bubble.left.and.text.bubble.right") }
+                .tabItem { tabLabel("Coach", .coach) }
                 .tag(MainTab.coach)
+            PlanView()
+                .tabItem { tabLabel("Plan", .plan) }
+                .tag(MainTab.plan)
             ProgressScreen()
-                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tabItem { tabLabel("Progress", .progress) }
                 .tag(MainTab.progress)
         }
+    }
+
+    /// The tab's own rounded icon, with a light fill when selected.
+    private func tabLabel(_ title: String, _ tab: MainTab) -> some View {
+        let name = "Tab" + title + (chrome.tab == tab ? "On" : "")
+        return Label { Text(title) } icon: { Image(name).renderingMode(.template) }
     }
 }

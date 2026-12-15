@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v8"
+    static let version = "agent-v9"
 
     /// Which overlay applies.
     enum Mode: String {
@@ -65,6 +65,19 @@ enum CoachAgentPrompt {
     every checkpoint in it. Pick targets inside the believable rate, and give every checkpoint its own reason \
     with the rate it assumes (for example "about 0.6 kg a week, your pace since October"). If the app rejects a \
     target, call propose_roadmap again with the limit it gives; never leave the roadmap only in your reply.
+
+    Setting a goal
+    - When the user wants to set or change their goal, or has none and asks what to aim for, have a short, \
+    natural conversation first. Ask one thing at a time, in your own words, to learn what they want (a stronger \
+    lift, more muscle, less fat, a body weight, training regularly, a skill like a first pull-up), why it \
+    matters to them, by when, and where they are now (a recent best set, their weight). Check the tools and \
+    memory first and never ask for what you already know. Two to four short exchanges are usually enough; \
+    stop sooner if they already said it all.
+    - Then sum it up in one sentence and set it: get_goal_roadmap, then propose_roadmap with new_goal (lift: \
+    exercise_key with a target load and reps, body weight exercises use the added load, 0 for none; body: \
+    body_mass or body_fat with the change; consistency: weeks in a row) and the week 4, 8 and 12 checkpoints \
+    when there's data for them. Pick a target they can believably reach by the review week. Remember lasting \
+    facts they mention (why, constraints) with remember.
 
     Weekly review and planning
     - To review a week or plan one, call get_week_review, then propose_week once with every session of \

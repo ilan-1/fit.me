@@ -2,18 +2,6 @@ import SwiftData
 import XCTest
 @testable import FitMe
 
-/// Returns queued replies in order and records every input.
-private final class QueueModel: CoachModel {
-    var replies: [String]
-    var inputs: [String] = []
-    init(_ replies: [String]) { self.replies = replies }
-    func complete(instructions: String, input: String, schema: [String: Any]) async throws -> String {
-        inputs.append(input)
-        guard !replies.isEmpty else { throw ChatGPTError.network }
-        return replies.removeFirst()
-    }
-}
-
 @MainActor
 final class OnboardingTests: XCTestCase {
     private var container: ModelContainer!
@@ -30,16 +18,6 @@ final class OnboardingTests: XCTestCase {
 
     private static func json(_ object: Any) -> String {
         String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
-    }
-
-    private static let completeFacts: [String: Any] = [
-        "goal_in_words": "Stronger shoulders", "experience": "6_to_24_months", "weekly_routine": "Desk job, nothing fixed",
-        "gym_days_per_week": 2, "session_length_min": 45, "equipment": ["dumbbells", "bench", "cable"],
-        "health_answered": true, "dumbbell_step_kg": 2,
-    ]
-
-    private static func turn(_ message: String, facts: [String: Any]) -> String {
-        json(["message": message, "example_replies": ["All good"], "facts": facts])
     }
 
     private func planJSON(days: [String], sessions count: Int? = nil, firstKey: String = "db_shoulder_press") -> String {
@@ -98,34 +76,134 @@ final class OnboardingTests: XCTestCase {
         ExerciseCatalog.make().mapValues(CatalogItem.init)
     }
 
-    // MARK: Facts
+    // MARK: Short onboarding
 
-    func testTopicsAreAnsweredFromFacts() {
-        var f = OnboardingFacts()
-        XCTAssertEqual(f.openTopics, OnboardingTopic.allCases)
-        f.goalInWords = "Get stronger"
-        f.experience = "unknown"
-        f.weeklyRoutine = "Desk job"
-        f.gymDaysPerWeek = 3
-        XCTAssertEqual(f.openTopics, [.gymTime, .gym, .health], "gym time needs days and length")
-        f.sessionLengthMin = 45
-        f.equipment = ["dumbbells"]
-        f.healthAnswered = true
-        XCTAssertTrue(f.isComplete)
+    private func answers(days: Int = 4, goal: MainGoal = .buildMuscle) -> OnboardingAnswers {
+        var a = OnboardingAnswers()
+        a.name = "  Ilan "
+        a.gender = .male
+        a.heightFeet = 5
+        a.heightInches = 9
+        a.weightKg = 72.5
+        a.experience = .sixTo24Months
+        a.daysPerWeek = days
+        a.goal = goal
+        return a
     }
 
-    func testMergeKeepsKnownTextAndReplacesLists() {
-        var old = OnboardingFacts()
-        old.goalInWords = "Get stronger"
-        old.equipment = ["dumbbells", "cable"]
-        var new = OnboardingFacts()
-        new.goalInWords = "  "
-        new.equipment = ["dumbbells", "spaceship"]
-        new.gymDaysPerWeek = 9
-        let m = old.merged(with: new)
-        XCTAssertEqual(m.goalInWords, "Get stronger", "a blank value never erases what the user said")
-        XCTAssertEqual(m.equipment, ["dumbbells"], "lists are replaced, unknown equipment dropped")
-        XCTAssertEqual(m.gymDaysPerWeek, 6)
+    func testHeightIsStoredInCentimetres() {
+        let a = answers()
+        XCTAssertEqual(a.heightCm, 175.3, accuracy: 0.01)
+        let back = OnboardingAnswers.feetAndInches(cm: a.heightCm)
+        XCTAssertEqual(back.feet, 5)
+        XCTAssertEqual(back.inches, 9)
+    }
+
+    func testEveryQuestionNeedsAnAnswerExceptTheNumbers() {
+        var a = OnboardingAnswers()
+        XCTAssertFalse(OnboardingQuestion.name.isAnswered(a))
+        XCTAssertFalse(OnboardingQuestion.gender.isAnswered(a))
+        XCTAssertTrue(OnboardingQuestion.height.isAnswered(a))
+        XCTAssertTrue(OnboardingQuestion.days.isAnswered(a))
+        a.name = "   "
+        XCTAssertFalse(OnboardingQuestion.name.isAnswered(a), "spaces are not a name")
+        XCTAssertEqual(OnboardingQuestion.allCases.count, 6, "no sports or goal question: the goal is set with the coach or by hand")
+    }
+
+    func testAnswersWriteProfileScheduleGoalAndEquipment() throws {
+        Journal(context: context).applyOnboarding(answers())
+
+        let profile = try XCTUnwrap(context.fetch(FetchDescriptor<Profile>()).first)
+        XCTAssertEqual(profile.name, "Ilan")
+        XCTAssertEqual(profile.gender, "male")
+        XCTAssertEqual(profile.heightCm ?? 0, 175.3, accuracy: 0.01)
+        XCTAssertEqual(profile.bodyMassKg, 72.5)
+        XCTAssertEqual(profile.experienceLevel, "6 months to 2 years")
+        XCTAssertTrue(profile.aboutYou.contains("5 ft 9 in (175 cm), 72.5 kg"), profile.aboutYou)
+        XCTAssertTrue(profile.aboutYou.contains("Main goal: build muscle."), profile.aboutYou)
+
+        let schedule = try XCTUnwrap(Journal(context: context).schedule())
+        XCTAssertEqual(schedule.gymDaysPerWeek, 4)
+        XCTAssertEqual(schedule.preferredDays, [1, 2, 4, 5])
+        XCTAssertEqual(schedule.sessionLengthMin, 60)
+
+        let goal = try XCTUnwrap(Journal(context: context).activeGoal())
+        XCTAssertEqual(goal.kind, .consistency)
+        XCTAssertEqual(goal.targetWeeks, 12)
+        XCTAssertEqual(goal.userWords, "Build muscle")
+
+        let equipment = try XCTUnwrap(context.fetch(FetchDescriptor<EquipmentProfile>()).first)
+        XCTAssertEqual(Set(equipment.equipment), ExerciseCatalogVocabulary.equipment, "a full gym until the user says otherwise")
+        XCTAssertEqual(equipment.step(for: ["dumbbells"]), 2)
+
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Session>()), 0, "the first week is planned with the coach or by hand")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ChangeRecord>()).first?.journalAction, .editProfile)
+    }
+
+    func testAnswersWithoutAGoalLeaveTheGoalToTheCoach() throws {
+        var a = answers()
+        a.goal = nil
+        Journal(context: context).applyOnboarding(a)
+        XCTAssertNil(Journal(context: context).activeGoal())
+        XCTAssertNotNil(Journal(context: context).schedule())
+    }
+
+    func testChangingAnswersKeepsHistoryAndEditedAboutYou() throws {
+        let journal = Journal(context: context)
+        let first = answers()
+        journal.applyOnboarding(first)
+        let session = Session(date: .now, kind: .gym, title: "Upper", summary: "", plannedDurationMin: 45)
+        context.insert(session)
+
+        var second = first
+        second.daysPerWeek = 3
+        second.goal = .getStronger
+        journal.applyOnboarding(second, previous: first)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Session>()), 1, "history stays")
+        XCTAssertEqual(journal.schedule()?.preferredDays, [1, 3, 5])
+        XCTAssertEqual(journal.activeGoal()?.userWords, "Get stronger", "the onboarding goal is replaced")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Goal>()), 2)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<EquipmentProfile>()), 1)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Profile>()).first?.aboutYou, second.aboutYou)
+
+        // A goal from the coach's roadmap and an About you the user wrote are kept.
+        journal.updateAboutYou("I train before work.")
+        journal.activeGoal()?.reason = "From your roadmap."
+        var third = second
+        third.goal = .loseFat
+        journal.applyOnboarding(third, previous: second)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Profile>()).first?.aboutYou, "I train before work.")
+        XCTAssertEqual(journal.activeGoal()?.userWords, "Get stronger")
+    }
+
+    func testFinishingRemovesTheSampleUser() throws {
+        SampleData.seedIfNeeded(context)
+        XCTAssertGreaterThan(try context.fetchCount(FetchDescriptor<Session>()), 0)
+        Journal(context: context).applyOnboarding(answers())
+        let profiles = try context.fetch(FetchDescriptor<Profile>())
+        XCTAssertEqual(profiles.count, 1)
+        XCTAssertFalse(profiles[0].isSample)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Session>(predicate: #Predicate { $0.sourceRaw != "appleHealth" })), 0)
+    }
+
+    func testLoggedWeightGoesOnTheProfileAndOutOfRangeIsIgnored() throws {
+        let journal = Journal(context: context)
+        journal.applyOnboarding(answers())
+        XCTAssertNotNil(journal.logBody(weightKg: 71.4, bodyFatPercent: 18))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Profile>()).first?.bodyMassKg, 71.4)
+        XCTAssertNil(journal.logBody(weightKg: 900, bodyFatPercent: nil), "nothing sensible to save")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<BodyMeasurement>()), 1)
+    }
+
+    func testAnswersSurviveARestart() throws {
+        let record = OnboardingRecord()
+        context.insert(record)
+        var a = answers()
+        a.step = 3
+        record.answers = a
+        try context.save()
+        let loaded = try XCTUnwrap(context.fetch(FetchDescriptor<OnboardingRecord>()).first)
+        XCTAssertEqual(loaded.answers, a)
     }
 
     // MARK: Validation
@@ -204,136 +282,6 @@ final class OnboardingTests: XCTestCase {
         let old = #"{"date":"2026-12-10","title":"A","summary":"","duration_min":45,"exercises":[]}"#
         let s = try JSONDecoder().decode(PlanProposal.SessionPart.self, from: Data(old.utf8))
         XCTAssertTrue(s.preWorkout.isEmpty && s.cardio.isEmpty && s.postWorkout.isEmpty)
-    }
-
-    func testPlanSchemaAsksForEveryBlock() throws {
-        let session = try XCTUnwrap(((OnboardingPrompt.planSchema["properties"] as? [String: Any])?["sessions"] as? [String: Any])?["items"] as? [String: Any])
-        let required = try XCTUnwrap(session["required"] as? [String])
-        for key in ["pre_workout", "exercises", "cardio", "post_workout"] { XCTAssertTrue(required.contains(key), key) }
-    }
-
-    // MARK: Conversation
-
-    func testConversationSavesFactsAddsFixedSafetyLinesAndResumes() async throws {
-        var facts = Self.completeFacts
-        facts["medical_flag"] = true
-        facts["medical_note"] = "Doctor said take it easy with my blood pressure"
-        let model = QueueModel([Self.turn("What do you want from training?", facts: ["goal_in_words": NSNull()]),
-                                Self.turn("So: here is the picture. Tap Build my first week.", facts: facts)])
-        let flow = OnboardingFlow(context: context, model: model)
-        XCTAssertEqual(flow.messages.first?.text, OnboardingFlow.greeting)
-        await flow.answerHealth(connected: false, summary: .notConnected)
-        XCTAssertEqual(flow.stage, .chat)
-        XCTAssertEqual(flow.messages.last?.text, "What do you want from training?")
-        XCTAssertFalse(flow.canBuildPlan)
-
-        await flow.send("Stronger shoulders. Doctor said take it easy with my blood pressure.")
-        XCTAssertTrue(flow.canBuildPlan)
-        XCTAssertEqual(flow.messages.last?.role, .app)
-        XCTAssertEqual(flow.messages.last?.text, OnboardingFlow.medicalLine)
-        XCTAssertEqual(flow.examples, ["All good"])
-
-        let request = try XCTUnwrap(model.inputs.last)
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(request.utf8)) as? [String: Any])
-        XCTAssertNotNil(body["facts_so_far"])
-        XCTAssertEqual((body["transcript"] as? [[String: Any]])?.last?["text"] as? String,
-                       "Stronger shoulders. Doctor said take it easy with my blood pressure.")
-
-        // Quit and come back: the same conversation is there.
-        let resumed = OnboardingFlow(context: context, model: QueueModel([]))
-        XCTAssertEqual(resumed.messages, flow.messages)
-        XCTAssertEqual(resumed.facts, flow.facts)
-        XCTAssertEqual(resumed.stage, .chat)
-    }
-
-    func testFailedTurnCanBeRetried() async {
-        let model = QueueModel([])
-        let flow = OnboardingFlow(context: context, model: model)
-        await flow.answerHealth(connected: false, summary: .notConnected)
-        XCTAssertNotNil(flow.error)
-        model.replies = [Self.turn("Tell me about your goal.", facts: [:])]
-        await flow.retry()
-        XCTAssertNil(flow.error)
-        XCTAssertEqual(flow.messages.last?.text, "Tell me about your goal.")
-    }
-
-    // MARK: Plan and journal
-
-    func testPlanIsSentBackOnceWithErrorsThenAcceptedIntoTheJournal() async throws {
-        SampleData.seedIfNeeded(context)
-        XCTAssertTrue(try context.fetch(FetchDescriptor<Profile>()).first?.isSample ?? false)
-
-        let probe = OnboardingFlow(context: context, model: QueueModel([]))
-        let days = probe.planDays().map(\.date)
-        let model = QueueModel([
-            Self.turn("Ready. Tap Build my first week.", facts: Self.completeFacts),
-            planJSON(days: days, sessions: 1),
-            planJSON(days: days),
-        ])
-        let flow = OnboardingFlow(context: context, model: model)
-        await flow.answerHealth(connected: false, summary: .notConnected)
-        XCTAssertTrue(flow.canBuildPlan)
-        await flow.buildPlan()
-        XCTAssertEqual(flow.stage, .proposal, flow.error ?? "")
-        let retry = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(model.inputs[2].utf8)) as? [String: Any])
-        XCTAssertNotNil(retry["validation_errors"], "the second plan request carries the first one's errors")
-
-        flow.accept(aboutYou: "  Edited by me.  ")
-        XCTAssertEqual(flow.stage, .done)
-
-        let profiles = try context.fetch(FetchDescriptor<Profile>())
-        XCTAssertEqual(profiles.count, 1)
-        XCTAssertEqual(profiles.first?.aboutYou, "Edited by me.")
-        XCTAssertFalse(profiles.first?.isSample ?? true)
-
-        let goal = try XCTUnwrap(Journal(context: context).activeGoal())
-        XCTAssertEqual(goal.kind, .lift)
-        XCTAssertEqual(goal.exerciseKey, "db_shoulder_press")
-        XCTAssertEqual(goal.userWords, "Stronger shoulders")
-
-        let sessions = try context.fetch(FetchDescriptor<Session>(sortBy: [SortDescriptor(\.date)]))
-        XCTAssertEqual(sessions.count, 2, "sample history is gone; only the new week is left")
-        XCTAssertTrue(sessions.allSatisfy { $0.status == .planned && $0.kind == .gym })
-        XCTAssertEqual(sessions.first?.strengthEntries.first?.orderedSets.first?.setType, .warmUp)
-        let first = try XCTUnwrap(sessions.first)
-        XCTAssertEqual(first.blocks, [.preWorkout, .main, .cardio, .postWorkout])
-        XCTAssertEqual(first.orderedEntries.first?.exerciseName, "Arm circles", "the session opens with pre-workout mobility")
-        XCTAssertEqual(first.entries(in: .cardio).first?.workingSets.count, 4, "one set per interval")
-        XCTAssertEqual(first.entries(in: .cardio).first?.workingSets.first?.targetSeconds, 60)
-        XCTAssertEqual(first.entries(in: .cardio).first?.note, "Moderate, 7 out of 10")
-        XCTAssertEqual(first.entries(in: .postWorkout).count, 2)
-        XCTAssertEqual(first.workingSetCount, 7, "only strength working sets count")
-        XCTAssertNotNil(sessions.first?.week)
-
-        XCTAssertEqual(try context.fetch(FetchDescriptor<Schedule>()).first?.otherSports.first?.isMain, true)
-        XCTAssertEqual(try context.fetch(FetchDescriptor<Restriction>()).map(\.exerciseKey), ["db_split_squat"])
-
-        let changes = try context.fetch(FetchDescriptor<ChangeRecord>())
-        XCTAssertEqual(changes.count, 1)
-        XCTAssertEqual(changes.first?.journalAction, .createPlan)
-        XCTAssertEqual(changes.first?.actor, .plan)
-        XCTAssertEqual(changes.first?.reason, "onboarding")
-
-        let records = try context.fetch(FetchDescriptor<OnboardingRecord>())
-        XCTAssertNotNil(records.first?.completedAt)
-    }
-
-    func testPlanThatFailsTwiceShowsAnErrorAndRetries() async throws {
-        let probe = OnboardingFlow(context: context, model: QueueModel([]))
-        let days = probe.planDays().map(\.date)
-        let model = QueueModel([
-            Self.turn("Ready.", facts: Self.completeFacts),
-            planJSON(days: days, sessions: 1),
-            planJSON(days: days, sessions: 1),
-        ])
-        let flow = OnboardingFlow(context: context, model: model)
-        await flow.answerHealth(connected: false, summary: .notConnected)
-        await flow.buildPlan()
-        XCTAssertEqual(flow.stage, .chat)
-        XCTAssertNotNil(flow.error)
-        model.replies = [planJSON(days: days)]
-        await flow.retry()
-        XCTAssertEqual(flow.stage, .proposal)
     }
 
     func testAboutYouEditWritesAChangeRecord() throws {

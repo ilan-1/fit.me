@@ -31,6 +31,56 @@ final class JournalTests: XCTestCase {
         try context.fetch(FetchDescriptor<ChangeRecord>(sortBy: [SortDescriptor(\.at)]))
     }
 
+    func testPausedTimeIsLeftOutOfTheDuration() throws {
+        var t = Date(timeIntervalSince1970: 1_800_000_000)
+        journal.now = { t }
+        journal.start(session)
+        t += 10 * 60
+        journal.pause(session)
+        XCTAssertTrue(session.isPaused)
+        XCTAssertEqual(session.activeSeconds(at: t + 300), 600, "the clock stops while paused")
+        t += 5 * 60
+        journal.resume(session)
+        XCTAssertFalse(session.isPaused)
+        XCTAssertEqual(session.pausedSeconds, 300)
+        t += 20 * 60
+        journal.pause(session)
+        t += 2 * 60
+        journal.finish(session, effort: 7)
+        XCTAssertEqual(session.durationMin, 30, "40 minutes from start, 7 of them paused, rounds down to whole minutes")
+        XCTAssertNil(session.pausedAt)
+        let actions = try changes().compactMap(\.journalAction)
+        XCTAssertTrue(actions.contains(.pauseSession) && actions.contains(.resumeSession))
+    }
+
+    func testHomeNoteSaysWhatIsNextWithoutTheModel() throws {
+        let tomorrow = JournalCalendar.calendar.date(byAdding: .day, value: 1, to: .now)!
+        let next = Session(date: tomorrow, kind: .gym, title: "Lower")
+        context.insert(next)
+        let rest = HomeNoteFacts.make(session: nil, next: next, recovery: RecoverySnapshot(sleepHours: 5), context: context)
+        XCTAssertEqual(rest.moment, .rest)
+        XCTAssertFalse(rest.asksModel)
+        XCTAssertTrue(rest.localNote.hasPrefix("Rest today. Next up is Lower on"), rest.localNote)
+        XCTAssertTrue(rest.localNote.contains("sleep"), rest.localNote)
+
+        let before = HomeNoteFacts.make(session: session, next: next, recovery: RecoverySnapshot(), context: context)
+        XCTAssertEqual(before.moment, .before)
+        XCTAssertTrue(before.asksModel)
+        XCTAssertTrue(before.localNote.contains("Dumbbell shoulder press") || before.localNote.contains("Upper"), before.localNote)
+        XCTAssertEqual(before.lifts.count, 1)
+
+        for set in entry.workingSets { journal.log(set, loadKg: 20, reps: 10) }
+        journal.finish(session, effort: 7)
+        let after = HomeNoteFacts.make(session: session, next: next, recovery: RecoverySnapshot(), context: context)
+        XCTAssertEqual(after.moment, .after)
+        XCTAssertTrue(after.localNote.hasPrefix("Done: 3 sets"), after.localNote)
+        XCTAssertTrue(after.localNote.contains("600 kg"), after.localNote)
+        XCTAssertNotEqual(after.cacheKey, before.cacheKey, "one note before and one after")
+
+        XCTAssertEqual(HomeNoteFacts.parse(#"{"note":"  Add 2 kg on the press.  "}"#), "Add 2 kg on the press.")
+        XCTAssertNil(HomeNoteFacts.parse("{}"))
+    }
+
     func testSetsAreOrderedWarmUpsFirst() {
         XCTAssertEqual(entry.orderedSets.map(\.label), ["W1", "1", "2", "3"])
     }

@@ -11,7 +11,7 @@ enum WorkoutCoachLine {
         guard let next = entry.nextSet else { return nil }
         if next.isTimed {
             let what = entry.block == .cardio ? "Next: \(Load.duration(next.targetSeconds))" : "Next: hold \(Load.duration(next.targetSeconds))"
-            return entry.note.isEmpty ? what + "." : "\(what). \(entry.note)"
+            return what + "."
         }
         if next.setType == .warmUp {
             return "Next: warm-up \(next.label) · \(Load.set(next.targetLoadKg, next.targetReps)), easy and quick."

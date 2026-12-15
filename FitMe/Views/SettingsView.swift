@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @Query private var profiles: [Profile]
     @AppStorage(AppFlags.exploringSample) private var exploringSample = false
+    @AppStorage(AppFlags.redoingOnboarding) private var redoingOnboarding = false
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.monoLab.rawValue
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system.rawValue
     @AppStorage(CoachTone.storageKey) private var tone = CoachTone.direct.rawValue
@@ -19,31 +20,28 @@ struct SettingsView: View {
     @AppStorage(CoachAgent.enabledKey) private var agentCoach = true
     @AppStorage(CoachApplyMode.storageKey) private var applyMode = CoachApplyMode.askFirst.rawValue
     @AppStorage(AppClock.offsetKey) private var dayOffset = 0
-    @State private var confirmRedo = false
     @State private var confirmErase = false
     @State private var exportURL: URL?
+    /// Developer tools stay hidden until the version line is tapped five times (debug builds only).
+    @AppStorage("settings.showDeveloper") private var showDeveloper = false
+    @State private var versionTaps = 0
 
     var body: some View {
         NavigationStack {
             Form {
-                appearanceSection
                 coachSection
-                workoutSection
                 youSection
+                workoutSection
+                appearanceSection
                 healthSection
                 dataSection
                 #if DEBUG
-                developerSection
+                if showDeveloper { developerSection }
                 #endif
                 aboutSection
             }
             .scrollContentBackground(.hidden)
             .background(Theme.Palette.background)
-            .confirmationDialog("Redo onboarding?", isPresented: $confirmRedo, titleVisibility: .visible) {
-                Button("Redo onboarding", role: .destructive) { redoOnboarding() }
-            } message: {
-                Text("When you accept the new plan, it replaces your goal, schedule, About you and workout history. Apple Health activities are kept.")
-            }
             .confirmationDialog("Erase your training data?", isPresented: $confirmErase, titleVisibility: .visible) {
                 Button("Erase training data", role: .destructive) { eraseData() }
             } message: {
@@ -80,7 +78,7 @@ struct SettingsView: View {
             .padding(.vertical, Theme.Spacing.xs)
             .listRowBackground(Theme.Palette.card)
         } header: {
-            header("Appearance")
+            header("App")
         } footer: {
             Text("System follows your iPhone's light and dark setting.").eyebrow()
         }
@@ -172,7 +170,7 @@ struct SettingsView: View {
             .tint(Theme.Palette.signal)
             .listRowBackground(Theme.Palette.card)
         } header: {
-            header("Workout")
+            header("Workouts")
         }
     }
 
@@ -199,7 +197,8 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(Theme.Palette.signalText)
                 } else {
-                    Button("Redo onboarding", role: .destructive) { confirmRedo = true }
+                    Button("Change your onboarding answers") { redoOnboarding() }
+                        .foregroundStyle(Theme.Palette.ink)
                 }
             }
             .listRowBackground(Theme.Palette.card)
@@ -253,7 +252,7 @@ struct SettingsView: View {
             }
             .listRowBackground(Theme.Palette.card)
         } header: {
-            header("Data")
+            header("Your data")
         } footer: {
             Text("Your journal lives on this iPhone. The export has one row per set.").eyebrow()
         }
@@ -299,6 +298,13 @@ struct SettingsView: View {
             LabeledContent("Version") {
                 Text(Self.version).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                #if DEBUG
+                versionTaps += 1
+                if versionTaps >= 5 { showDeveloper.toggle(); versionTaps = 0 }
+                #endif
+            }
             .listRowBackground(Theme.Palette.card)
         } header: {
             header("About")
@@ -318,9 +324,9 @@ struct SettingsView: View {
 
     // MARK: Actions
 
+    /// Shows the onboarding questions again, filled in. History and the plan stay.
     private func redoOnboarding() {
-        for record in (try? context.fetch(FetchDescriptor<OnboardingRecord>())) ?? [] { context.delete(record) }
-        try? context.save()
+        redoingOnboarding = true
         dismiss()
     }
 

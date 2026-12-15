@@ -46,17 +46,25 @@ struct WorkoutView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            exerciseNav
-            ScrollView {
-                VStack(spacing: Theme.Spacing.m) {
-                    if let entry { exerciseCard(entry) }
-                    WorkoutCoachCard(agent: agent, session: session, current: entry, send: askCoach,
-                                     onOpen: { coachSheet = true },
-                                     onFinish: { startFinish(.notDone, note: $0) },
-                                     onStopExercise: stopCurrentExercise)
+            setsBar
+            // One exercise per page: swipe left for the next, right for the previous.
+            TabView(selection: $current) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
+                    ScrollView {
+                        VStack(spacing: Theme.Spacing.m) {
+                            exerciseCard(e)
+                            logCard(e)
+                        }
+                        .padding(.horizontal, Theme.Spacing.l)
+                        .padding(.vertical, Theme.Spacing.m)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                    .tag(i)
                 }
-                .padding(Theme.Spacing.l)
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .onChange(of: current) { syncInputs() }
         }
         .background(Theme.Palette.background)
         .sensoryFeedback(.success, trigger: loggedCount) { _, _ in haptics }
@@ -69,6 +77,7 @@ struct WorkoutView: View {
             setUpCoach()
             syncInputs()
         }
+        .task { await checkCoachModel() }
         .onChange(of: current) { link?.currentEntryID = entry?.id }
         .onChange(of: agent?.changeTick) { coachChanged() }
         .sheet(isPresented: $coachSheet) {
@@ -91,14 +100,27 @@ struct WorkoutView: View {
         HStack(spacing: Theme.Spacing.m) {
             Button { onClose(false) } label: { Image(systemName: "chevron.left").font(.title3.weight(.semibold)) }
                 .frame(width: Theme.minTap, height: Theme.minTap)
-                .accessibilityLabel("Back to Today")
+                .accessibilityLabel("Back to Home")
             VStack(alignment: .leading, spacing: 0) {
                 Text(session.title).font(Theme.Typography.bodyStrong)
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text("\(Self.clock(ctx.date.timeIntervalSince(session.startedAt ?? ctx.date))) elapsed").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                    Text(session.isPaused ? "Paused · \(Self.clock(session.activeSeconds(at: ctx.date)))"
+                         : "\(Self.clock(session.activeSeconds(at: ctx.date))) elapsed")
+                        .font(Theme.Typography.dataSmall)
+                        .foregroundStyle(session.isPaused ? Theme.Palette.signalText : Theme.Palette.mute)
                 }
             }
             Spacer()
+            Button {
+                if session.isPaused { journal.resume(session) } else { journal.pause(session) }
+                try? context.save()
+            } label: {
+                Image(systemName: session.isPaused ? "play.fill" : "pause.fill")
+                    .frame(width: Theme.minTap, height: Theme.minTap)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
+            }
+            .foregroundStyle(Theme.Palette.ink)
+            .accessibilityLabel(session.isPaused ? "Resume workout" : "Pause workout")
             Button("Finish") { startFinish() }
                 .font(Theme.Typography.bodyStrong)
                 .foregroundStyle(Theme.Palette.ink)
@@ -111,64 +133,91 @@ struct WorkoutView: View {
         .background(Theme.Palette.card)
     }
 
-    private var exerciseNav: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.s) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                    Button {
-                        current = i
-                        syncInputs()
-                    } label: {
-                        HStack(spacing: 4) {
-                            if e.isComplete {
-                                Image(systemName: "checkmark")
-                            } else if e.block != .main {
-                                Image(systemName: Self.icon(e.block))
-                            }
-                            Text("\(i + 1). \(e.exerciseName)")
-                        }
-                        .font(Theme.Typography.caption)
-                        .padding(.horizontal, Theme.Spacing.m)
-                        .frame(minHeight: 34)
-                        .foregroundStyle(i == current ? Theme.Palette.onAccent : Theme.Palette.ink)
-                        .background(i == current ? Theme.Palette.accent : Theme.Palette.card,
-                                    in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control)
-                            .strokeBorder(Theme.Palette.line, lineWidth: i == current ? 0 : 1))
-                    }
+    /// Sets done out of all sets in the session, as one bar.
+    private var setsBar: some View {
+        let all = entries.flatMap(\.workingSets)
+        let done = all.filter { $0.status != .toDo }.count
+        return HStack(spacing: Theme.Spacing.m) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.Palette.sunken)
+                    Capsule().fill(Theme.Palette.signal)
+                        .frame(width: all.isEmpty ? 0 : geo.size.width * CGFloat(done) / CGFloat(all.count))
                 }
             }
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.s)
+            .frame(height: 6)
+            Text("\(done)/\(all.count) sets").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
         }
+        .padding(.horizontal, Theme.Spacing.l)
+        .padding(.vertical, Theme.Spacing.s)
+        .background(Theme.Palette.card)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(done) of \(all.count) sets done")
     }
 
     // MARK: Exercise
 
+    /// The exercise on top: where you are, target, last time and the coach for this exercise.
     private func exerciseCard(_ entry: ExerciseEntry) -> some View {
         let exercise = entry.performedExercise
-        let next = entry.nextSet
         let shown = entry.workingSets.first { $0.status == .toDo } ?? entry.workingSets.last
         let blockEntries = entries.filter { $0.block == entry.block }
         let place = (blockEntries.firstIndex { $0.id == entry.id } ?? 0) + 1
-        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("\(entry.block.label) · \(place) of \(blockEntries.count)\(entry.isSwapped ? " · swapped from \(entry.plannedExercise?.name ?? "")" : "")")
-                .eyebrow()
-            Text(entry.exerciseName).font(Theme.Typography.title)
-            if let cue = exercise?.cue, !cue.isEmpty {
-                Text(cue).foregroundStyle(Theme.Palette.mute)
+        let index = entries.firstIndex { $0.id == entry.id } ?? 0
+        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            HStack(spacing: 6) {
+                Image(systemName: Self.icon(entry.block)).foregroundStyle(Theme.Palette.signalText)
+                Text("\(entry.block.label) · \(place) of \(blockEntries.count)\(entry.isSwapped ? " · swapped" : "")")
+                Spacer()
+                exerciseMenu(index)
             }
+            .font(Theme.Typography.caption)
+            .foregroundStyle(Theme.Palette.mute)
+            Text(entry.exerciseName).font(Theme.Typography.title).lineLimit(2).minimumScaleFactor(0.8)
             if !entry.note.isEmpty {
-                Label(entry.note, systemImage: "quote.bubble").font(Theme.Typography.body)
+                Label(entry.note, systemImage: "quote.bubble").font(Theme.Typography.caption).lineLimit(2)
+            } else if let cue = exercise?.cue, !cue.isEmpty {
+                Text(cue).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute).lineLimit(2)
             }
-            HStack(alignment: .top, spacing: Theme.Spacing.m) {
+            HStack(alignment: .top, spacing: Theme.Spacing.s) {
                 infoBox("Target", shown.map { entry.workingSets.count > 1 ? "\(entry.workingSets.count) × \($0.targetText)" : $0.targetText } ?? "–")
                 infoBox("Last time", exercise.flatMap { journal.lastTime(exerciseKey: $0.key, before: session.date) } ?? "First time")
             }
             if let line = WorkoutCoachLine.text(for: entry, journal: journal, changeReason: todaysChangeReason(entry)) {
                 WorkoutCoachLineView(text: line, onTap: agent == nil ? nil : { coachSheet = true })
             }
+            WorkoutCoachStrip(agent: agent, session: session, current: entry, send: askCoach,
+                              onOpen: { coachSheet = true },
+                              onFinish: { startFinish(.notDone, note: $0) },
+                              onStopExercise: stopCurrentExercise)
+        }
+        .card()
+    }
 
+    /// "3 / 9" that opens a list of every exercise, to jump without swiping.
+    private func exerciseMenu(_ index: Int) -> some View {
+        Menu {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
+                Button { withAnimation { current = i } } label: {
+                    Label("\(i + 1). \(e.exerciseName)", systemImage: e.isComplete ? "checkmark" : Self.icon(e.block))
+                }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text("\(index + 1) / \(entries.count)").font(Theme.Typography.dataSmall)
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+            .foregroundStyle(Theme.Palette.ink)
+            .frame(minHeight: 28)
+        }
+        .accessibilityLabel("Exercise \(index + 1) of \(entries.count). Jump to another")
+    }
+
+    /// The sets, the inputs and Log set.
+    private func logCard(_ entry: ExerciseEntry) -> some View {
+        let exercise = entry.performedExercise
+        let next = entry.nextSet
+        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(spacing: 0) {
                 ForEach(entry.orderedSets, id: \.id) { set in
                     SetRow(set: set, isNext: set.id == next?.id)
@@ -230,8 +279,7 @@ struct WorkoutView: View {
                 .foregroundStyle(Theme.Palette.mute)
             } else if let nextIndex = nextIncompleteIndex {
                 Button("Next exercise: \(entries[nextIndex].exerciseName)") {
-                    current = nextIndex
-                    syncInputs()
+                    withAnimation { current = nextIndex }
                 }
                 .buttonStyle(PrimaryButtonStyle())
             } else {
@@ -322,6 +370,8 @@ struct WorkoutView: View {
     }
 
     private func log(_ set: WorkoutSet, in entry: ExerciseEntry) {
+        // Logging a set means training again.
+        if session.isPaused { journal.resume(session) }
         if set.isTimed {
             journal.log(set, loadKg: 0, reps: 0, seconds: seconds, distanceKm: distanceKm)
         } else {
@@ -367,6 +417,16 @@ struct WorkoutView: View {
         }
         guard agent == nil, account.isSignedIn, CoachAgent.isAvailable(for: account.activeModel) else { return }
         agent = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "workout"), health: health)
+    }
+
+    /// The model check normally runs when the Coach tab opens; a workout started first runs it
+    /// here, so the in-workout coach turns on without a visit to the Coach tab.
+    private func checkCoachModel() async {
+        let slug = account.activeModel
+        let on = UserDefaults.standard.object(forKey: CoachAgent.enabledKey) as? Bool ?? true
+        guard agent == nil, account.isSignedIn, on, ToolSupportProbe.cached(for: slug) == .unknown else { return }
+        await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, mode: "probe", model: slug), slug: slug)
+        setUpCoach()
     }
 
     private func askCoach(_ text: String) {
