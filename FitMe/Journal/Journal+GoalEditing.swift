@@ -28,11 +28,17 @@ extension Journal {
         return rows.lazy.compactMap(\.weightKg).first ?? (try? context.fetch(FetchDescriptor<Profile>()).first)?.bodyMassKg
     }
 
-    /// Sets a new active goal from the user's own choice; the old one is kept in history as replaced.
-    /// Body goals need a current value (log one first); `now` overrides it, and is logged.
+    /// Adds a goal from the user's own choice (up to five), or puts it in place of `replacing`, which is
+    /// kept in history as replaced. Body goals need a current value (log one first); `currentBody`
+    /// gives it, and is logged.
     @discardableResult
-    func setGoal(_ target: GoalTarget, weeks: Int, statement: String? = nil, currentBody: Double? = nil) throws -> Goal {
+    func setGoal(_ target: GoalTarget, weeks: Int, statement: String? = nil, currentBody: Double? = nil,
+                 replacing: Goal? = nil) throws -> Goal {
         guard (2...52).contains(weeks) else { throw GoalInputError(message: "Pick 2 to 52 weeks.") }
+        let active = activeGoals()
+        if replacing == nil, active.count >= Self.maxGoals {
+            throw GoalInputError(message: "You have \(Self.maxGoals) goals. Remove or change one first.")
+        }
         let cal = JournalCalendar.calendar
         let today = cal.startOfDay(for: now())
         let goal = Goal(statement: "", startDate: today, reviewDate: cal.date(byAdding: .day, value: 7 * weeks, to: today)!)
@@ -72,13 +78,34 @@ extension Journal {
         goal.reason = "Set by you."
 
         var before: [String: String] = [:]
-        if let old = activeGoal() {
+        if let old = replacing, old.status == .active {
             before = ["goal": old.id.uuidString, "status": old.statusRaw]
             old.status = .replaced
+            goal.rank = old.rank
+        } else {
+            goal.rank = (active.map(\.rank).max() ?? -1) + 1
         }
         context.insert(goal)
         record(.setGoal, actor: .user, targets: [goal.id], session: nil, before: before,
                after: ["goal": goal.id.uuidString, "statement": text], scope: .todayAndFuture, reason: "Set a goal")
         return goal
+    }
+
+    /// Takes a goal off the list; it stays in history.
+    func removeGoal(_ goal: Goal) {
+        guard goal.status == .active else { return }
+        goal.status = .removed
+        record(.removeGoal, actor: .user, targets: [goal.id], session: nil, before: ["status": GoalStatus.active.rawValue],
+               after: ["status": GoalStatus.removed.rawValue, "statement": goal.statement], scope: .todayAndFuture,
+               reason: "Removed a goal")
+    }
+
+    /// Makes a goal the main one: first on Home, and the one the roadmap and weekly plans follow.
+    func makeMainGoal(_ goal: Goal) {
+        let active = activeGoals()
+        guard goal.status == .active, active.first?.id != goal.id else { return }
+        goal.rank = (active.map(\.rank).min() ?? 0) - 1
+        record(.mainGoal, actor: .user, targets: [goal.id], session: nil, after: ["statement": goal.statement],
+               scope: .todayAndFuture, reason: "Made it the main goal")
     }
 }

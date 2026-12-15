@@ -19,7 +19,7 @@ struct HomeView: View {
     @State private var workout: Presented<Session>?
     @State private var recap: Presented<Session>?
     @State private var tool: WorkoutTool?
-    @State private var showGoal = false
+    @State private var openGoal: GoalChoice?
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var today: Date { cal.startOfDay(for: AppClock.now) }
@@ -30,6 +30,8 @@ struct HomeView: View {
     private var gymToday: Session? { todays.first { !$0.status.isFinished } ?? todays.last }
     private var nextPlanned: Session? { gym.first { $0.date > today && $0.status == .planned } }
     private var dueReminders: [CoachReminder] { reminders.filter { $0.day <= today } }
+    /// Main goal first, as the journal orders them.
+    private var orderedGoals: [Goal] { goals.sorted { ($0.rank, $0.startDate) < ($1.rank, $1.startDate) } }
 
     var body: some View {
         NavigationStack {
@@ -57,7 +59,7 @@ struct HomeView: View {
                     todayCard
                     RecoveryRow()
                     HStack(alignment: .top, spacing: Theme.Spacing.s) {
-                        GoalTile(goal: goals.first, streak: streak) { showGoal = true }
+                        GoalTile(goals: orderedGoals, streak: streak) { openGoal = GoalChoice(goal: $0) }
                         CoachTile(hasGoal: !goals.isEmpty, session: gymToday, next: nextPlanned, hasPlan: hasUpcomingPlan)
                     }
                     .frame(height: 158)
@@ -80,7 +82,7 @@ struct HomeView: View {
             NavigationStack { RecapView(session: item.value, showsDone: true) }
         }
         .workoutTools($tool)
-        .sheet(isPresented: $showGoal) { GoalSheet(goal: goals.first, streak: streak) }
+        .sheet(item: $openGoal) { choice in GoalSheet(goal: choice.goal, streak: streak) }
         .task { await syncHealth() }
     }
 
@@ -434,4 +436,10 @@ struct CoachAvatar: View {
             }
             .accessibilityLabel("Coach")
     }
+}
+
+/// Which goal sheet to open: a goal, or a new one.
+struct GoalChoice: Identifiable {
+    let goal: Goal?
+    var id: String { goal?.id.uuidString ?? "new" }
 }

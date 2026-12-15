@@ -63,7 +63,7 @@ final class Exercise {
     }
 }
 
-/// The overall goal agreed in onboarding. Reached goals stay in history.
+/// A goal the user works toward; up to five are active at once. Reached and replaced goals stay in history.
 @Model
 final class Goal {
     @Attribute(.unique) var id: UUID
@@ -87,6 +87,9 @@ final class Goal {
     var userWords: String = ""
     /// Shapes exercise choice; only the primary target drives progression.
     var secondary: String = ""
+    /// Order among the active goals (up to five): the lowest is the main goal, the one the roadmap
+    /// checkpoints and weekly planning follow.
+    var rank: Int = 0
 
     init(
         id: UUID = UUID(),

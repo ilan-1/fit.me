@@ -3,50 +3,88 @@ import SwiftUI
 
 // MARK: - Goal tile
 
-/// Bottom left of Home: the goal with its progress, or a prompt to set one. Tap for the goal sheet.
+/// Bottom left of Home: the goals (up to five), one page each, swiped sideways, with an "Add a goal"
+/// page while there's room. Tap a goal for its sheet.
 struct GoalTile: View {
     @Environment(\.modelContext) private var context
-    let goal: Goal?
+    let goals: [Goal]
     let streak: Int
-    let onOpen: () -> Void
+    let onOpen: (Goal?) -> Void
+    @State private var page = 0
 
     var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Goal").overline()
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.Palette.mute)
-                }
-                if let goal {
-                    Text(GoalProgress.title(goal))
-                        .font(Theme.Typography.heading)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.8)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    let p = GoalProgress.of(goal, streak: streak, context: context)
-                    Text(p.caption).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    ProgressBar(fraction: p.fraction)
-                } else {
-                    Text("No goal yet").font(Theme.Typography.heading)
-                    Text("Set one with your coach, or yourself.")
-                        .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Label("Set a goal", systemImage: "plus")
-                        .font(Theme.Typography.caption.weight(.semibold))
+        let pages = goals.count + (goals.count < Journal.maxGoals ? 1 : 0)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(goals.count > 1 ? "Goals" : "Goal").overline()
+                Spacer()
+                if pages > 1 {
+                    HStack(spacing: 4) {
+                        ForEach(0..<pages, id: \.self) { i in
+                            Circle()
+                                .fill(i == page ? Theme.Palette.ink : Theme.Palette.line)
+                                .frame(width: 5, height: 5)
+                        }
+                    }
+                    .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(Theme.Palette.ink)
-            .padding(Theme.Spacing.m)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
+            TabView(selection: $page) {
+                ForEach(Array(goals.enumerated()), id: \.element.id) { i, goal in
+                    Button { onOpen(goal) } label: { goalPage(goal, main: i == 0 && goals.count > 1) }
+                        .buttonStyle(.plain)
+                        .tag(i)
+                }
+                if goals.count < Journal.maxGoals {
+                    Button { onOpen(nil) } label: { addPage }
+                        .buttonStyle(.plain)
+                        .tag(goals.count)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens your goal")
+        .foregroundStyle(Theme.Palette.ink)
+        .padding(Theme.Spacing.m)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
+        .onChange(of: goals.count) { page = min(page, max(0, goals.count)) }
+    }
+
+    private func goalPage(_ goal: Goal, main: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if main {
+                Text("Main").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.signalText)
+            }
+            Text(GoalProgress.title(goal))
+                .font(Theme.Typography.heading)
+                .lineLimit(main ? 2 : 3)
+                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            let p = GoalProgress.of(goal, streak: streak, context: context)
+            Text(p.caption).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).lineLimit(1)
+                .minimumScaleFactor(0.8)
+            ProgressBar(fraction: p.fraction)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens this goal")
+    }
+
+    private var addPage: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(goals.isEmpty ? "No goal yet" : "Add a goal").font(Theme.Typography.heading)
+            Text(goals.isEmpty ? "Set one with your coach, or yourself." : "Up to \(Journal.maxGoals). Swipe to see each one.")
+                .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Label(goals.isEmpty ? "Set a goal" : "Add a goal", systemImage: "plus")
+                .font(Theme.Typography.caption.weight(.semibold))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -224,7 +262,8 @@ struct TileButtonStyle: ButtonStyle {
 
 // MARK: - Goal sheet
 
-/// The goal: what it is, why, how far along, and two ways to change it (with the coach, or by hand).
+/// One goal: what it is, why, how far along, and what to do with it (change with the coach or by
+/// hand, make it the main goal, remove it). With no goal: add one, with the coach or by hand.
 struct GoalSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -233,6 +272,11 @@ struct GoalSheet: View {
     let goal: Goal?
     let streak: Int
     @State private var editing = false
+    @State private var confirmRemove = false
+
+    private var journal: Journal { Journal(context: context) }
+    private var isMain: Bool { goal.map { journal.activeGoal()?.id == $0.id } ?? false }
+    private var count: Int { journal.activeGoals().count }
 
     var body: some View {
         NavigationStack {
@@ -240,6 +284,7 @@ struct GoalSheet: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     if let goal {
                         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                            if isMain && count > 1 { Pill(text: "Main goal") }
                             Text(GoalProgress.title(goal)).font(Theme.Typography.title)
                             if !goal.reason.isEmpty, goal.reason != Journal.onboardingGoalReason {
                                 Text(goal.reason).font(Theme.Typography.body).foregroundStyle(Theme.Palette.mute)
@@ -252,7 +297,7 @@ struct GoalSheet: View {
                         }
                         .card()
                     } else {
-                        Text("A goal gives your weeks a direction: a lift, a body weight or body fat, or simply training regularly.")
+                        Text("A goal gives your weeks a direction: a lift, a body weight or body fat, or simply training regularly. You can have up to \(Journal.maxGoals); the first is your main goal.")
                             .font(Theme.Typography.body).foregroundStyle(Theme.Palette.mute)
                     }
 
@@ -260,15 +305,31 @@ struct GoalSheet: View {
                         Button {
                             dismiss()
                             chrome.tab = .coach
-                            chrome.coachRequest = CoachRequest(text: goal == nil ? CoachRequest.setGoals : "I want to change my goal.",
-                                                               mode: .chat)
+                            let text = goal.map { "I want to change my goal: \($0.statement)." }
+                                ?? (count == 0 ? CoachRequest.setGoals : "Help me add another goal.")
+                            chrome.coachRequest = CoachRequest(text: text, mode: .chat)
                         } label: {
-                            Label(goal == nil ? "Set it with the coach" : "Change it with the coach", systemImage: "sparkles")
+                            Label(goal == nil ? (count == 0 ? "Set it with the coach" : "Add one with the coach") : "Change it with the coach",
+                                  systemImage: "sparkles")
                         }
                         .buttonStyle(PrimaryButtonStyle.signal)
                         .disabled(!account.isSignedIn)
                         Button(goal == nil ? "Set it myself" : "Change it myself") { editing = true }
                             .buttonStyle(GhostButtonStyle())
+                        if let goal {
+                            if !isMain {
+                                Button("Make it my main goal") {
+                                    journal.makeMainGoal(goal)
+                                    try? context.save()
+                                    dismiss()
+                                }
+                                .buttonStyle(GhostButtonStyle())
+                            }
+                            Button("Remove goal", role: .destructive) { confirmRemove = true }
+                                .font(Theme.Typography.bodyStrong)
+                                .foregroundStyle(Theme.Palette.danger)
+                                .frame(minHeight: Theme.minTap)
+                        }
                         if !account.isSignedIn {
                             Text("Sign in with ChatGPT on the Coach tab to set goals with the coach.")
                                 .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
@@ -278,11 +339,20 @@ struct GoalSheet: View {
                 .padding(Theme.Spacing.l)
             }
             .background(Theme.Palette.background)
-            .navigationTitle("Goal")
+            .navigationTitle(goal == nil ? "New goal" : "Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(isPresented: $editing) {
-                GoalEditorView { dismiss() }
+                GoalEditorView(replacing: goal) { dismiss() }
+            }
+            .confirmationDialog("Remove this goal?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                Button("Remove goal", role: .destructive) {
+                    if let goal { journal.removeGoal(goal) }
+                    try? context.save()
+                    dismiss()
+                }
+            } message: {
+                Text("It stays in your history.")
             }
         }
     }
@@ -299,6 +369,8 @@ struct GoalEditorView: View {
     }
 
     @Environment(\.modelContext) private var context
+    /// The goal this one takes over, or nil to add a goal.
+    var replacing: Goal?
     let onSaved: () -> Void
 
     @State private var kind: Kind = .lift
@@ -385,7 +457,7 @@ struct GoalEditorView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.Palette.background)
-        .navigationTitle("Set a goal")
+        .navigationTitle(replacing == nil ? "Set a goal" : "Change goal")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(kind == .lift && exercise == nil) }
@@ -431,7 +503,7 @@ struct GoalEditorView: View {
             target = .consistency(weeksInARow: weeksInARow)
         }
         do {
-            try journal.setGoal(target, weeks: weeks, statement: name, currentBody: current)
+            try journal.setGoal(target, weeks: weeks, statement: name, currentBody: current, replacing: replacing)
             try? context.save()
             onSaved()
         } catch let e as Journal.GoalInputError {

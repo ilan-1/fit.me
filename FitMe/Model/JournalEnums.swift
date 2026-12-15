@@ -153,6 +153,8 @@ enum GoalStatus: String, Codable {
     case active
     case reached
     case replaced
+    /// The user took it off their list.
+    case removed
 }
 
 /// Action names shared by change records and coach actions.
@@ -190,6 +192,8 @@ enum JournalAction: String, Codable {
     case coachSetCheckpoint = "coach_set_checkpoint"
     case coachSetGoal = "coach_set_goal"
     case setGoal = "set_goal"
+    case removeGoal = "remove_goal"
+    case mainGoal = "main_goal"
     case coachPlanSession = "coach_plan_session"
 }
 

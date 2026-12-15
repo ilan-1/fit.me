@@ -18,6 +18,7 @@ struct ProgressScreen: View {
     @State private var section: Section = .training
     @State private var averaged = false
     @State private var logging = false
+    @State private var openGoal: GoalChoice?
 
     enum Section: String, CaseIterable { case training = "Training", body = "Body and trends" }
 
@@ -77,46 +78,53 @@ struct ProgressScreen: View {
         .card()
     }
 
-    @ViewBuilder
+    /// Every active goal (up to five), the main one first, each with its progress. Tap one to open it.
     private var goalCard: some View {
-        if let goal = journal.activeGoal() {
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Pill(text: "Goal · review \(goal.reviewDate.formatted(.dateTime.day().month()))")
-                if goal.kind == .lift, let key = goal.exerciseKey, let name = exercises.first(where: { $0.key == key })?.name,
-                   let load = goal.targetLoadKg, let reps = goal.targetReps {
-                    // Name and target on their own lines, so the target never wraps mid-number.
-                    Text(name).font(Theme.Typography.heading)
-                    Text("Target \(Load.set(load, reps))").font(Theme.Typography.data).foregroundStyle(Theme.Palette.mute)
-                } else {
-                    Text(goal.statement).font(Theme.Typography.heading)
-                }
-                if !goal.reason.isEmpty { Text(goal.reason).eyebrow() }
-                switch goal.kind {
-                case .lift:
-                    if let key = goal.exerciseKey, let load = goal.targetLoadKg, let reps = goal.targetReps {
-                        let best = Metrics.goalProgress(samples, exerciseKey: key, targetLoadKg: load, targetReps: reps)
-                        GoalMeter(done: best, total: reps,
-                                  caption: load == 0 ? "reps, best set" : "reps at \(Load.kg(load)), best set")
-                    }
-                case .consistency:
-                    if let weeks = goal.targetWeeks {
-                        let target = schedules.first?.weeklySessionTarget ?? 0
-                        let streak = Metrics.streak(sessionsDonePerWeek: journal.sessionsDonePerWeek(weeks: 26, now: AppClock.now),
-                                                    weeklyTarget: target)
-                        GoalMeter(done: min(streak, weeks), total: weeks, caption: "weeks in a row")
-                    }
-                case .body:
-                    if goal.bodyMetric == "body_fat" {
-                        Text(health.recovery.bodyFatPercent.map { "Now \(Int($0.rounded()))% body fat, from Apple Health" }
-                             ?? "Log body fat in Apple Health to track this goal.").eyebrow()
-                    } else {
-                        Text(health.recovery.bodyMassKg.map { "Now \(Load.kg($0)), from Apple Health" }
-                             ?? "Log your weight in Apple Health to track this goal.").eyebrow()
-                    }
+        let goals = journal.activeGoals()
+        let target = schedules.first?.weeklySessionTarget ?? 0
+        let streak = Metrics.streak(sessionsDonePerWeek: journal.sessionsDonePerWeek(weeks: 26, now: AppClock.now), weeklyTarget: target)
+        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            HStack {
+                Text(goals.count > 1 ? "Goals" : "Goal").overline()
+                Spacer()
+                if goals.count < Journal.maxGoals {
+                    Button { openGoal = GoalChoice(goal: nil) } label: { Label("Add", systemImage: "plus") }
+                        .font(Theme.Typography.caption.weight(.semibold))
+                        .foregroundStyle(Theme.Palette.ink)
                 }
             }
-            .card()
+            if goals.isEmpty {
+                Text("No goal yet. Set one with the coach or yourself.").eyebrow()
+            }
+            ForEach(Array(goals.enumerated()), id: \.element.id) { i, goal in
+                Button { openGoal = GoalChoice(goal: goal) } label: {
+                    let p = GoalProgress.of(goal, streak: streak, context: context)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                            Text(GoalProgress.title(goal)).font(Theme.Typography.bodyStrong).lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            if i == 0, goals.count > 1 { Pill(text: "Main") }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.Palette.mute)
+                        }
+                        ProgressBar(fraction: p.fraction)
+                        HStack {
+                            Text(p.caption).font(Theme.Typography.dataSmall)
+                            Spacer()
+                            Text("review \(goal.reviewDate.formatted(.dateTime.day().month()))")
+                                .font(Theme.Typography.caption)
+                        }
+                        .foregroundStyle(Theme.Palette.mute)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.Palette.ink)
+                if i < goals.count - 1 { Divider() }
+            }
         }
+        .card()
+        .sheet(item: $openGoal) { choice in GoalSheet(goal: choice.goal, streak: streak) }
     }
 
     private var volumeCard: some View {

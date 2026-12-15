@@ -46,7 +46,7 @@ final class CoachRoadmapTests: XCTestCase {
     }
 
     private func args(_ points: [(Int, Double)], ref: String, newGoal: JSONValue = .null) -> JSONValue {
-        ["summary": "Bench roadmap", "new_goal": newGoal,
+        ["summary": "Bench roadmap", "new_goals": newGoal == .null ? [] : [newGoal],
          "checkpoints": .array(points.map { ["week": .number(Double($0.0)), "target": .number($0.1), "reason": reason(ref)] })]
     }
 
@@ -189,7 +189,7 @@ final class CoachRoadmapTests: XCTestCase {
         let (out, ref) = read(t, ledger)
         XCTAssertEqual(out["goal"]?["goal_reached"], true)
         let newGoal: JSONValue = [
-            "statement": "Bench press 85 kg × 5", "kind": "lift", "exercise_key": "barbell_bench_press",
+            "statement": "Bench press 85 kg × 5", "kind": "lift", "replaces": .string(ref), "exercise_key": "barbell_bench_press",
             "target_load_kg": 85, "target_reps": 5, "body_metric": .null, "target_change": .null, "target_weeks": .null,
             "review_weeks": 12, "current_reached": true, "reason": reason(ref),
         ]
@@ -215,13 +215,37 @@ final class CoachRoadmapTests: XCTestCase {
         let t = tools(ledger: ledger)
         let (_, ref) = read(t, ledger)
         let newGoal: JSONValue = [
-            "statement": "Bench press 90 kg × 5", "kind": "lift", "exercise_key": "barbell_bench_press",
+            "statement": "Bench press 90 kg × 5", "kind": "lift", "replaces": .string(ref), "exercise_key": "barbell_bench_press",
             "target_load_kg": 90, "target_reps": 5, "body_metric": .null, "target_change": .null, "target_weeks": .null,
             "review_weeks": 12, "current_reached": true, "reason": reason(ref),
         ]
         let result = try t.propose(args([], ref: ref, newGoal: newGoal))
         XCTAssertEqual(result["status"]?.stringValue, "nothing_valid")
         XCTAssertTrue(result.jsonText.contains("isn't reached yet"))
+    }
+
+    func testCoachAddsGoalsUpToFiveAndKeepsTheMainGoalsCheckpoints() throws {
+        let main = seed()
+        let ledger = TurnLedger()
+        let t = tools(.automatically, ledger: ledger)
+        let (out, ref) = read(t, ledger)
+        XCTAssertEqual(out["goal_slots_left"], 4)
+        func consistency(_ weeks: Int) -> JSONValue {
+            ["statement": .string("Train \(weeks) weeks in a row"), "kind": "consistency", "replaces": .null, "exercise_key": .null,
+             "target_load_kg": .null, "target_reps": .null, "body_metric": .null, "target_change": .null,
+             "target_weeks": .number(Double(weeks)), "review_weeks": 12, "current_reached": false, "reason": reason(ref)]
+        }
+        let five: JSONValue = ["summary": "More goals", "new_goals": .array([4, 6, 8, 10, 12].map(consistency)), "checkpoints": []]
+        let result = try t.propose(five)
+        XCTAssertEqual(result["accepted"]?.arrayValue?.count, 4, result.jsonText)
+        XCTAssertTrue(result.jsonText.contains("already 5 goals"), result.jsonText)
+        let journal = Journal(context: context, now: { self.now })
+        XCTAssertEqual(journal.activeGoals().count, 5)
+        XCTAssertEqual(journal.activeGoal()?.id, main.id, "added goals come after the main goal")
+
+        let (again, _) = read(t, ledger)
+        XCTAssertEqual(again["other_goals"]?.arrayValue?.count, 4)
+        XCTAssertEqual(again["goal_slots_left"], 0)
     }
 
     // MARK: Tool unlocking

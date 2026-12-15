@@ -184,7 +184,7 @@ struct CoachReadTools {
                 let best = Metrics.goalProgress(journal.samples(before: now().addingTimeInterval(1)), exerciseKey: key, targetLoadKg: load, targetReps: reps)
                 progress = .string("\(best) of \(reps) reps at \(Load.kg(load))")
             }
-            goal = ["ref": .string("goal:" + Self.ymd.string(from: g.startDate)), "statement": .string(g.statement),
+            goal = ["ref": .string(Journal.goalRef(g)), "statement": .string(g.statement),
                     "kind": .string(g.kindRaw), "exercise_key": str(g.exerciseKey), "target_load_kg": num(g.targetLoadKg),
                     "target_reps": int(g.targetReps), "body_metric": str(g.bodyMetric), "target_change": num(g.targetChange),
                     "start_date": day(g.startDate), "review_date": day(g.reviewDate), "why": str(g.reason.isEmpty ? nil : g.reason),
@@ -202,6 +202,7 @@ struct CoachReadTools {
             "medical_note": str(p?.medicalFlag == true ? p?.medicalNote : nil),
             "member_since": joined.map(day) ?? (p.map { day($0.createdAt) } ?? .null),
             "goal": goal,
+            "other_goals": .array(journal.activeGoals().dropFirst().map { JSONValue.string($0.statement) }),
             "schedule": schedule.map { s -> JSONValue in
                 ["gym_days_per_week": int(s.gymDaysPerWeek), "preferred_days": .array(s.preferredDays.map(dayName)),
                  "session_length_min": int(s.sessionLengthMin),
