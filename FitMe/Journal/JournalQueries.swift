@@ -107,11 +107,29 @@ extension Journal {
         allSessions().filter { $0.date < date }.flatMap(\.samples)
     }
 
+    /// The main goal: the first of the active goals.
     func activeGoal() -> Goal? {
+        activeGoals().first
+    }
+
+    /// Up to five active goals, the main one first.
+    func activeGoals() -> [Goal] {
         let active = GoalStatus.active.rawValue
-        var d = FetchDescriptor<Goal>(predicate: #Predicate { $0.statusRaw == active })
-        d.fetchLimit = 1
-        return try? context.fetch(d).first
+        let d = FetchDescriptor<Goal>(predicate: #Predicate { $0.statusRaw == active },
+                                      sortBy: [SortDescriptor(\.rank), SortDescriptor(\.startDate)])
+        return (try? context.fetch(d)) ?? []
+    }
+
+    /// How many goals can be active at once.
+    static let maxGoals = 5
+
+    /// A goal's ref for the coach's tools: unique even for two goals set the same day.
+    static func goalRef(_ g: Goal) -> String {
+        "goal:" + String(g.id.uuidString.prefix(8)).lowercased()
+    }
+
+    func goal(ref: String) -> Goal? {
+        activeGoals().first { Self.goalRef($0) == ref.lowercased() }
     }
 
     func schedule() -> Schedule? {

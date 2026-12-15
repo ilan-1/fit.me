@@ -25,7 +25,7 @@ struct CoachRoadmapTools {
         [
             AgentTool(spec: ToolSpec(
                 name: "get_goal_roadmap",
-                description: "The active goal's roadmap: its metric, current value, end value, the week 4, 8 and 12 checkpoints with reasons, whether the user is on track, ahead or behind, and the believable weekly rate for this user. Call before talking about goal progress or proposing a roadmap.",
+                description: "The goals: the main goal's roadmap (metric, current value, end value, the week 4, 8 and 12 checkpoints with reasons, on track, ahead or behind, the believable weekly rate) and the user's other goals (up to 5 in all) with their progress. Call before talking about goals or proposing goals or a roadmap.",
                 parameters: ["type": "object", "additionalProperties": false, "required": [], "properties": [:]])) { _ in
                 let out = get().jsonText
                 ledger.add(out)
@@ -41,8 +41,20 @@ struct CoachRoadmapTools {
     // MARK: get_goal_roadmap
 
     func get() -> JSONValue {
-        guard let g = journal.activeGoal() else {
-            return ["goal": .null, "note": "No active goal. Propose one with propose_roadmap (new_goal) if the user wants one."]
+        let all = journal.activeGoals()
+        let slots = JSONValue.number(Double(Journal.maxGoals - all.count))
+        guard let g = all.first else {
+            return ["goal": .null, "other_goals": [], "goal_slots_left": slots,
+                    "note": "No goals yet. Propose up to 5 with propose_roadmap (new_goals) once you know what the user wants."]
+        }
+        let perWeek = journal.sessionsDonePerWeek(weeks: 26, now: now())
+        let streak = Metrics.streak(sessionsDonePerWeek: perWeek, weeklyTarget: journal.schedule()?.weeklySessionTarget ?? 0)
+        let others: [JSONValue] = all.dropFirst().map { o in
+            [
+                "ref": .string(Journal.goalRef(o)), "statement": .string(o.statement), "kind": .string(o.kindRaw),
+                "progress": .string(GoalProgress.of(o, streak: streak, context: context).caption),
+                "review_date": .string(CoachReadTools.ymd.string(from: o.reviewDate)),
+            ]
         }
         let r = roadmap
         let m = r.metric(for: g)
@@ -56,7 +68,7 @@ struct CoachRoadmapTools {
         let limit = r.maxWeeklyChange(m)
         return [
             "goal": [
-                "ref": .string("goal:" + CoachReadTools.ymd.string(from: g.startDate)),
+                "ref": .string(Journal.goalRef(g)), "main": true,
                 "statement": .string(g.statement), "kind": .string(g.kindRaw),
                 "metric": .string(m.key), "metric_label": .string(m.label),
                 "current": fmt(current?.value), "current_value": current.map { .number($0.value) } ?? .null,
@@ -86,26 +98,31 @@ struct CoachRoadmapTools {
                                              ? String(format: "%.1f%% of the current value", limit * 100)
                                              : GoalRoadmap.format(limit, m)),
             ],
-            "note": cps.isEmpty ? .string("No roadmap yet. Propose weeks 4, 8 and 12 with propose_roadmap.") : .null,
+            "other_goals": .array(others),
+            "goal_slots_left": slots,
+            "note": cps.isEmpty ? .string("No roadmap yet for the main goal. Propose weeks 4, 8 and 12 with propose_roadmap.") : .null,
         ]
     }
 
     // MARK: propose_roadmap
 
     static let proposeDescription = """
-    Propose roadmap checkpoints (weeks 4, 8, 12) for the active goal, and/or a new goal (when the current one is \
-    reached or the user wants another; its checkpoints then follow it). Each needs a reason with evidence refs \
-    from this turn. The app checks direction, order and a believable weekly rate, then shows a card or applies it.
+    Propose new goals (up to 5 active in all: each adds a goal, or replaces one by its ref when it was reached or \
+    the user wants it changed) and/or roadmap checkpoints (weeks 4, 8, 12) for the main goal (the first goal; a \
+    new goal replacing it, or the first new goal when there are none yet, becomes the main one and takes the \
+    checkpoints). Each needs a reason with evidence refs from this turn. The app checks direction, order and a \
+    believable weekly rate, then shows a card or applies it.
     """
 
     static var proposeSchema: JSONValue {
         let reason = CoachPlanTools.proposeSchema["properties"]?["changes"]?["items"]?["properties"]?["reason"] ?? .null
         let nullableString: JSONValue = ["type": ["string", "null"]]
         let newGoal: JSONValue = [
-            "type": ["object", "null"], "additionalProperties": false,
-            "required": ["statement", "kind", "exercise_key", "target_load_kg", "target_reps", "body_metric", "target_change",
+            "type": "object", "additionalProperties": false,
+            "required": ["statement", "kind", "replaces", "exercise_key", "target_load_kg", "target_reps", "body_metric", "target_change",
                          "target_weeks", "review_weeks", "current_reached", "reason"],
             "properties": [
+                "replaces": ["type": ["string", "null"], "description": "Ref of the goal this one replaces, or null to add it."],
                 "statement": ["type": "string"],
                 "kind": ["type": "string", "enum": ["lift", "body", "consistency"]],
                 "exercise_key": nullableString,
@@ -115,7 +132,7 @@ struct CoachRoadmapTools {
                 "target_change": ["type": ["number", "null"]],
                 "target_weeks": ["type": ["integer", "null"]],
                 "review_weeks": ["type": "integer"],
-                "current_reached": ["type": "boolean", "description": "True when the current goal was reached."],
+                "current_reached": ["type": "boolean", "description": "True when the goal it replaces was reached."],
                 "reason": reason,
             ],
         ]
@@ -123,8 +140,9 @@ struct CoachRoadmapTools {
             "type": "object", "additionalProperties": false, "required": ["week", "target", "reason"],
             "properties": ["week": ["type": "integer", "enum": [4, 8, 12]], "target": ["type": "number"], "reason": reason],
         ]
-        return ["type": "object", "additionalProperties": false, "required": ["summary", "new_goal", "checkpoints"],
-                "properties": ["summary": ["type": "string"], "new_goal": newGoal,
+        return ["type": "object", "additionalProperties": false, "required": ["summary", "new_goals", "checkpoints"],
+                "properties": ["summary": ["type": "string"],
+                               "new_goals": ["type": "array", "items": newGoal],
                                "checkpoints": ["type": "array", "items": checkpoint]]]
     }
 
@@ -132,20 +150,38 @@ struct CoachRoadmapTools {
         var valid: [ProposedChange] = []
         var rejected: [JSONValue] = []
         let r = roadmap
-        let current = journal.activeGoal()
+        let active = journal.activeGoals()
+        let current = active.first
 
-        // The goal the checkpoints are for: a proposed new one, or the active one.
+        // The goal the checkpoints are for: the main goal, or a new goal that replaces it (or the first
+        // new goal when there are none yet).
         var goalForCheckpoints: Goal? = current
         var newGoalID: UUID?
-        if case .object = args["new_goal"] ?? .null, let ng = args["new_goal"] {
+        var count = active.count
+        var replaced = Set<UUID>()
+        for (i, ng) in (args["new_goals"]?.arrayValue ?? []).enumerated() {
+            let item = JSONValue.string("new_goals[\(i)]")
             do {
-                let (change, temp) = try validateGoal(ng, replacing: current)
+                var target: Goal?
+                if let ref = ng["replaces"]?.stringValue, !ref.isEmpty {
+                    guard let g = journal.goal(ref: ref) else {
+                        throw ToolInputError(message: "replaces \(ref) isn't one of the active goals; use a ref from get_goal_roadmap or null to add.")
+                    }
+                    guard replaced.insert(g.id).inserted else { throw ToolInputError(message: "\(ref) is already replaced in this call.") }
+                    target = g
+                } else if count >= Journal.maxGoals {
+                    throw ToolInputError(message: "The user already has \(Journal.maxGoals) goals; replace one (replaces) instead of adding.")
+                }
+                let (change, temp) = try validateGoal(ng, replacing: target)
                 valid.append(change)
-                goalForCheckpoints = temp
-                newGoalID = change.newGoal?.id
+                if target == nil { count += 1 }
+                let becomesMain = (target != nil && target?.id == current?.id) || (current == nil && newGoalID == nil)
+                if becomesMain {
+                    goalForCheckpoints = temp
+                    newGoalID = change.newGoal?.id
+                }
             } catch let e as ToolInputError {
-                rejected.append(["item": "new_goal", "why": .string(e.message)])
-                goalForCheckpoints = nil
+                rejected.append(["item": item, "why": .string(e.message)])
             }
         }
 
@@ -204,8 +240,8 @@ struct CoachRoadmapTools {
                     rejected.append(["item": .string("week \(item["week"]?.intValue ?? 0)"), "why": .string(e.message)])
                 }
             }
-        } else if goalForCheckpoints == nil, !raw.isEmpty, newGoalID == nil {
-            rejected.append(["item": "checkpoints", "why": "No active goal to set checkpoints for."])
+        } else if goalForCheckpoints == nil, !raw.isEmpty {
+            rejected.append(["item": "checkpoints", "why": "No main goal to set checkpoints for."])
         }
 
         guard !valid.isEmpty else {
@@ -234,7 +270,7 @@ struct CoachRoadmapTools {
     func validateGoal(_ ng: JSONValue, replacing current: Goal?) throws -> (ProposedChange, Goal) {
         let reason = try plan.validateReason(ng["reason"])
         let statement = (ng["statement"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard statement.count >= 4 else { throw ToolInputError(message: "new_goal.statement is required.") }
+        guard statement.count >= 4 else { throw ToolInputError(message: "statement is required.") }
         let kind = ng["kind"]?.stringValue ?? "lift"
         let review = min(16, max(4, ng["review_weeks"]?.intValue ?? 12))
         var spec = NewGoalSpec(id: UUID(), statement: statement, kind: kind, reviewWeeks: review, replacesGoalID: current?.id)
@@ -284,7 +320,7 @@ struct CoachRoadmapTools {
         let change = ProposedChange(
             op: .setGoal, sessionID: spec.id, sessionRef: "goal:new", exerciseName: "Goal",
             newGoal: spec, reachedCurrent: reached,
-            from: current?.statement ?? "none", to: statement, direction: .same, reason: reason)
+            from: current?.statement ?? "new goal", to: statement, direction: .same, reason: reason)
         return (change, temp)
     }
 }

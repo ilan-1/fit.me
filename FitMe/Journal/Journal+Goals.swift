@@ -37,10 +37,15 @@ extension Journal {
         case .setGoal:
             guard let spec = c.newGoal, fetchGoal(spec.id) == nil else { return nil }
             var before: [String: String] = [:]
+            let active = activeGoals()
+            var rank = (active.map(\.rank).max() ?? -1) + 1
             if let oldID = spec.replacesGoalID, let old = fetchGoal(oldID) {
                 guard old.status == .active else { return nil }
                 before = ["goal": old.id.uuidString, "status": old.statusRaw]
                 old.status = (c.reachedCurrent ?? false) ? .reached : .replaced
+                rank = old.rank
+            } else if active.count >= Self.maxGoals {
+                return nil   // full: the coach has to replace one
             }
             let cal = JournalCalendar.calendar
             let today = cal.startOfDay(for: now())
@@ -52,6 +57,7 @@ extension Journal {
             goal.targetChange = spec.targetChange
             goal.targetWeeks = spec.targetWeeks
             goal.reason = c.reason.text
+            goal.rank = rank
             context.insert(goal)
             return insertRecord(.coachSetGoal, actor: .coach, targets: [goal.id] + (spec.replacesGoalID.map { [$0] } ?? []),
                                 session: nil, before: before, after: ["goal": goal.id.uuidString, "statement": spec.statement],

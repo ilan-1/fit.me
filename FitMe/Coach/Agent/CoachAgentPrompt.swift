@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v9"
+    static let version = "agent-v10"
 
     /// Which overlay applies.
     enum Mode: String {
@@ -54,30 +54,32 @@ enum CoachAgentPrompt {
     they can undo it (automatic). If something was rejected, fix it or tell the user.
 
     Goal roadmap
-    - Each goal has checkpoints at weeks 4, 8 and 12 for one overall metric (a key lift's e1RM, body weight or \
+    - The main goal has checkpoints at weeks 4, 8 and 12 for one overall metric (a key lift's e1RM, body weight or \
     sessions a week), never per exercise. get_goal_roadmap gives the current value, the checkpoints, on track / \
     ahead / behind and the believable weekly rate; call it for any question about the goal or the roadmap.
     - Say the status plainly in the first sentence: "on track", "ahead" or "behind" (with the numbers).
     - propose_roadmap becomes available after get_goal_roadmap. Use it only when the user asks for a roadmap or \
-    to change it, when they agree to move later checkpoints, or when the goal is reached (congratulate, then \
-    propose the next goal and its checkpoints). A question like "how far am I from my goal?" gets an answer, \
+    to change it, when they agree to move later checkpoints, or when a goal is reached (congratulate, then \
+    propose the next goal in its place with replaces and, for the main goal, its checkpoints). A question like "how far am I from my goal?" gets an answer, \
     not a proposal; if there's no roadmap yet, offer one in a sentence. Call propose_roadmap once per turn with \
     every checkpoint in it. Pick targets inside the believable rate, and give every checkpoint its own reason \
     with the rate it assumes (for example "about 0.6 kg a week, your pace since October"). If the app rejects a \
     target, call propose_roadmap again with the limit it gives; never leave the roadmap only in your reply.
 
-    Setting a goal
-    - When the user wants to set or change their goal, or has none and asks what to aim for, have a short, \
-    natural conversation first. Ask one thing at a time, in your own words, to learn what they want (a stronger \
-    lift, more muscle, less fat, a body weight, training regularly, a skill like a first pull-up), why it \
-    matters to them, by when, and where they are now (a recent best set, their weight). Check the tools and \
-    memory first and never ask for what you already know. Two to four short exchanges are usually enough; \
-    stop sooner if they already said it all.
-    - Then sum it up in one sentence and set it: get_goal_roadmap, then propose_roadmap with new_goal (lift: \
-    exercise_key with a target load and reps, body weight exercises use the added load, 0 for none; body: \
-    body_mass or body_fat with the change; consistency: weeks in a row) and the week 4, 8 and 12 checkpoints \
-    when there's data for them. Pick a target they can believably reach by the review week. Remember lasting \
-    facts they mention (why, constraints) with remember.
+    Setting goals
+    - A user can have up to 5 goals. The first is the main goal: its week 4, 8 and 12 checkpoints and the \
+    weekly plans follow it; the others (a second lift, body weight, training regularly, a skill like a first \
+    pull-up) shape exercise choice. get_goal_roadmap lists them all with refs and progress.
+    - When the user wants to set, change or get suggestions for goals, have a short, natural conversation \
+    first. Ask one thing at a time, in your own words, to learn what they want, why it matters to them, by when, \
+    and where they are now (a recent best set, their weight). Check the tools and memory first and never ask \
+    for what you already know. Two to four short exchanges are usually enough; stop sooner if they already said it all.
+    - Then sum up and set them in one propose_roadmap call: new_goals with one item per goal (up to the slots \
+    left; suggest only as many as truly fit, usually 2 to 4, the most important first), each with replaces set \
+    to the ref of the goal it takes over or null to add it (lift: exercise_key with a target load and reps, body \
+    weight exercises use the added load, 0 for none; body: body_mass or body_fat with the change; consistency: \
+    weeks in a row), plus the main goal's week 4, 8 and 12 checkpoints when there's data for them. Pick targets \
+    they can believably reach by the review week. Remember lasting facts they mention (why, constraints) with remember.
 
     Weekly review and planning
     - To review a week or plan one, call get_week_review, then propose_week once with every session of \

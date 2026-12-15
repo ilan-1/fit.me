@@ -51,14 +51,24 @@ final class LibraryTests: XCTestCase {
 
     // MARK: Goals set by hand
 
-    func testHandSetLiftGoalReplacesTheActiveGoal() throws {
+    func testHandSetGoalsAddUpToFiveAndCanBeReplacedRemovedAndReordered() throws {
         let first = try journal.setGoal(.consistency(weeksInARow: 8), weeks: 8)
         let goal = try journal.setGoal(.lift(exerciseKey: "weighted_pull_up", loadKg: 20, reps: 5), weeks: 12)
-        XCTAssertEqual(journal.activeGoal()?.id, goal.id)
-        XCTAssertEqual(first.status, .replaced)
-        XCTAssertEqual(goal.kind, .lift)
+        XCTAssertEqual(journal.activeGoals().map(\.id), [first.id, goal.id], "added after the main goal")
         XCTAssertEqual(goal.statement, "Weighted pull-up 20 kg × 5")
-        XCTAssertEqual(try context.fetch(FetchDescriptor<ChangeRecord>()).last?.journalAction, .setGoal)
+        for w in [4, 6, 10] { try journal.setGoal(.consistency(weeksInARow: w), weeks: 12) }
+        XCTAssertThrowsError(try journal.setGoal(.consistency(weeksInARow: 3), weeks: 12), "five at most")
+
+        let swapped = try journal.setGoal(.lift(exerciseKey: "weighted_dip", loadKg: 30, reps: 5), weeks: 12, replacing: goal)
+        XCTAssertEqual(goal.status, .replaced)
+        XCTAssertEqual(journal.activeGoals()[1].id, swapped.id, "takes the replaced goal's place")
+
+        journal.makeMainGoal(swapped)
+        XCTAssertEqual(journal.activeGoal()?.id, swapped.id)
+        journal.removeGoal(swapped)
+        XCTAssertEqual(journal.activeGoal()?.id, first.id)
+        XCTAssertEqual(journal.activeGoals().count, 4)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<ChangeRecord>()).contains { $0.journalAction == .removeGoal })
     }
 
     func testHandSetBodyGoalNeedsAValueAndStoresTheChange() throws {

@@ -232,7 +232,7 @@ struct RoadmapStrip: View {
     @State private var showWhy = false
 
     var body: some View {
-        if let goal = goals.first {
+        if let goal = goals.min(by: { ($0.rank, $0.startDate) < ($1.rank, $1.startDate) }) {
             let roadmap = GoalRoadmap(context: context, now: AppClock.now, health: healthService.recovery)
             let m = roadmap.metric(for: goal)
             let cps = all.filter { $0.goalID == goal.id }
