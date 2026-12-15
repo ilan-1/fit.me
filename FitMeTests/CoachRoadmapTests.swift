@@ -238,7 +238,7 @@ final class CoachRoadmapTests: XCTestCase {
         let five: JSONValue = ["summary": "More goals", "new_goals": .array([4, 6, 8, 10, 12].map(consistency)), "checkpoints": []]
         let result = try t.propose(five)
         XCTAssertEqual(result["accepted"]?.arrayValue?.count, 4, result.jsonText)
-        XCTAssertTrue(result.jsonText.contains("already 5 goals"), result.jsonText)
+        XCTAssertTrue(result.jsonText.contains("already has 5 goals"), result.jsonText)
         let journal = Journal(context: context, now: { self.now })
         XCTAssertEqual(journal.activeGoals().count, 5)
         XCTAssertEqual(journal.activeGoal()?.id, main.id, "added goals come after the main goal")

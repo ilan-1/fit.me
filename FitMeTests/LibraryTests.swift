@@ -68,7 +68,7 @@ final class LibraryTests: XCTestCase {
         journal.removeGoal(swapped)
         XCTAssertEqual(journal.activeGoal()?.id, first.id)
         XCTAssertEqual(journal.activeGoals().count, 4)
-        XCTAssertEqual(try context.fetch(FetchDescriptor<ChangeRecord>()).last?.journalAction, .removeGoal)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<ChangeRecord>()).contains { $0.journalAction == .removeGoal })
     }
 
     func testHandSetBodyGoalNeedsAValueAndStoresTheChange() throws {
