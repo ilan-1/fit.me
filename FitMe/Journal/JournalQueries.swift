@@ -26,11 +26,19 @@ extension Session {
     var workingSetCount: Int { strengthWorkingSets.count }
     private var strengthWorkingSets: [WorkoutSet] { strengthEntries.flatMap(\.workingSets) }
 
-    /// Counts toward the weekly target: any finished gym session or logged activity.
+    /// Something was trained: a strength or cardio set is done. Warm-up sets and stretches alone
+    /// aren't a workout, unless the session has nothing else. A workout kept without sets counts.
+    var hasTraining: Bool {
+        let core = entries.filter { $0.block == .main || $0.block == .cardio }.flatMap(\.workingSets)
+        let counted = core.isEmpty ? allSets : core
+        return counted.isEmpty || counted.contains { $0.status == .done }
+    }
+
+    /// Counts toward the weekly target: a finished gym session with something done, or a logged activity.
     var countsTowardWeek: Bool {
         guard !isHidden else { return false }
         switch kind {
-        case .gym: return status.isFinished
+        case .gym: return status.isFinished && hasTraining
         case .activity: return status.isFinished
         case .rest: return false
         }
@@ -78,7 +86,7 @@ extension Journal {
     /// Done sets of an exercise from sessions before `date`, newest session first.
     func history(exerciseKey: String, before date: Date, sessions limit: Int = 3) -> [[WorkoutSet]] {
         let earlier = allSessions()
-            .filter { $0.date < date && $0.kind == .gym && $0.status.isFinished }
+            .filter { $0.date < date && $0.kind == .gym && $0.status.isFinished && !$0.isHidden }
             .reversed()
         var out: [[WorkoutSet]] = []
         for session in earlier {
@@ -104,7 +112,7 @@ extension Journal {
 
     /// Set samples from every session before `date`.
     func samples(before date: Date) -> [Metrics.SetSample] {
-        allSessions().filter { $0.date < date }.flatMap(\.samples)
+        allSessions().filter { $0.date < date && !$0.isHidden }.flatMap(\.samples)
     }
 
     /// The main goal: the first of the active goals.

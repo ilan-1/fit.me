@@ -10,9 +10,9 @@ struct WorkoutCoachLineView: View {
     var body: some View {
         Button { onTap?() } label: {
             HStack(alignment: .top, spacing: Theme.Spacing.s) {
-                Circle().fill(Theme.Palette.signal).frame(width: 8, height: 8).padding(.top, 6)
+                Circle().fill(Theme.Palette.signal).frame(width: 8, height: 8).padding(.top, 4)
                 Text(text)
-                    .font(Theme.Typography.body)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Palette.ink)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -21,7 +21,8 @@ struct WorkoutCoachLineView: View {
                     Image(systemName: "bubble.left").foregroundStyle(Theme.Palette.mute)
                 }
             }
-            .padding(Theme.Spacing.m)
+            .padding(.horizontal, Theme.Spacing.m)
+            .padding(.vertical, Theme.Spacing.s)
             .background(Theme.Palette.signalSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         }
         .buttonStyle(.plain)
@@ -38,11 +39,14 @@ struct SetCheckInRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack {
-                Text("Set \(set.label) · reps left in the tank?").eyebrow()
-                Spacer()
+            HStack(spacing: Theme.Spacing.m) {
+                Text("Set \(set.label): reps left?").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                word("Too heavy") { onPick(0, true) }
+                word("Too easy") { onPick(4, false) }
                 Button { onDismiss() } label: { Image(systemName: "xmark").font(.caption) }
-                    .frame(width: 32, height: 32)
+                    .frame(width: 28, height: 32)
                     .accessibilityLabel("Skip check-in")
             }
             HStack(spacing: Theme.Spacing.xs) {
@@ -51,20 +55,25 @@ struct SetCheckInRow: View {
                         .accessibilityLabel("\(n) reps in reserve")
                 }
             }
-            HStack(spacing: Theme.Spacing.xs) {
-                chip("Too heavy") { onPick(0, true) }
-                chip("Too easy") { onPick(4, false) }
-            }
         }
-        .padding(Theme.Spacing.m)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
         .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+    }
+
+    private func word(_ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(Theme.Typography.caption.weight(.semibold)).lineLimit(1).fixedSize()
+                .frame(minHeight: 32)
+        }
+        .foregroundStyle(Theme.Palette.ink)
     }
 
     private func chip(_ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
                 .font(Theme.Typography.bodyStrong)
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 38)
                 .foregroundStyle(Theme.Palette.ink)
                 .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))

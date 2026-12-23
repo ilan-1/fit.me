@@ -119,7 +119,7 @@ struct WorkoutBuilderView: View {
         loaded = true
         if let routine {
             title = routine.name
-            items = routine.items
+            items = journal.items(of: routine)
             minutes = routine.plannedMinutes
         } else {
             title = startTitle
@@ -179,8 +179,8 @@ struct WorkoutBuilderView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(exercise?.name ?? "Exercise").font(Theme.Typography.bodyStrong)
                     if let exercise {
-                        Text((kind == .strength ? exercise.muscleGroup.label : kind.defaultBlock.label)
-                             + (exercise.isPerSide ? " · per side" : "")).eyebrow()
+                        blockMenu(item, kind: kind,
+                                  detail: (kind == .strength ? " · \(exercise.muscleGroup.label)" : "") + (exercise.isPerSide ? " · per side" : ""))
                     }
                 }
                 Spacer()
@@ -260,6 +260,23 @@ struct WorkoutBuilderView: View {
             .frame(minHeight: Theme.minTap)
         }
         .card()
+    }
+
+    /// The part of the workout this exercise is in; tap to move it, for example a bike to the warm-up.
+    private func blockMenu(_ item: Binding<WorkoutDraftItem>, kind: ExerciseKind, detail: String) -> some View {
+        let block = item.wrappedValue.block ?? kind.defaultBlock
+        return Menu {
+            Picker("Part of the workout", selection: Binding(get: { block }, set: { item.wrappedValue.block = $0 })) {
+                ForEach(SessionBlock.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(block.label + detail)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .eyebrow()
+        }
+        .accessibilityLabel("\(block.label)\(detail). Change the part of the workout")
     }
 
     /// "W1", "W2" for warm-ups, then 1, 2, 3 for the rest.

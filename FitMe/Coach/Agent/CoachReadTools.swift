@@ -177,6 +177,12 @@ struct CoachReadTools {
         let dayNames = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
         func dayName(_ i: Int) -> JSONValue { .string(dayNames.indices.contains(i) ? dayNames[i] : "\(i)") }
 
+        // The user's name is never sent: not as a field, and not inside their own text.
+        func text(_ s: String?) -> String? {
+            guard let p, let s, !s.isEmpty else { return nil }
+            return p.withoutName(s)
+        }
+
         var goal: JSONValue = .null
         if let g = journal.activeGoal() {
             var progress: JSONValue = .null
@@ -192,14 +198,13 @@ struct CoachReadTools {
         }
         return [
             "ref": "profile",
-            "name": str(p?.name.isEmpty == false ? p?.name : nil),
             "gender": str(p?.gender.isEmpty == false ? p?.gender : nil),
             "height_cm": num(p?.heightCm, 1),
-            "about_you": str(p?.aboutYou),
+            "about_you": str(text(p?.aboutYou)),
             "experience": str(p?.experienceLevel),
-            "preferences": str(p?.preferences.isEmpty == false ? p?.preferences : nil),
-            "past_bests": str(p?.pastBests.isEmpty == false ? p?.pastBests : nil),
-            "medical_note": str(p?.medicalFlag == true ? p?.medicalNote : nil),
+            "preferences": str(text(p?.preferences)),
+            "past_bests": str(text(p?.pastBests)),
+            "medical_note": str(p?.medicalFlag == true ? p.map { $0.withoutName($0.medicalNote) } : nil),
             "member_since": joined.map(day) ?? (p.map { day($0.createdAt) } ?? .null),
             "goal": goal,
             "other_goals": .array(journal.activeGoals().dropFirst().map { JSONValue.string($0.statement) }),
@@ -295,8 +300,13 @@ struct CoachReadTools {
             "at": .string(Self.ymd.string(from: c.at)), "by": .string(c.actorRaw), "action": .string(c.action),
         ]
         if !c.reason.isEmpty { o["reason"] = .string(c.reason) }
-        if !c.before.isEmpty { o["before"] = .object(c.before.mapValues { .string($0) }) }
-        if !c.after.isEmpty { o["after"] = .object(c.after.mapValues { .string($0) }) }
+        // An About you edit holds the text itself, which can have the user's name in it.
+        let p = c.before["aboutYou"] == nil && c.after["aboutYou"] == nil ? nil : (try? context.fetch(FetchDescriptor<Profile>()))?.first
+        func clean(_ fields: [String: String]) -> JSONValue {
+            .object(fields.mapValues { v in .string(p?.withoutName(v) ?? v) })
+        }
+        if !c.before.isEmpty { o["before"] = clean(c.before) }
+        if !c.after.isEmpty { o["after"] = clean(c.after) }
         return .object(o)
     }
 

@@ -10,7 +10,7 @@ struct ProgressScreen: View {
     @Environment(HealthService.self) private var health
     @Environment(ChatGPTAccount.self) private var account
     @Environment(AppChrome.self) private var chrome
-    @Query(sort: \Session.date) private var sessions: [Session]
+    @Query(filter: #Predicate<Session> { !$0.isHidden }, sort: \Session.date) private var sessions: [Session]
     @Query private var exercises: [Exercise]
     @Query private var schedules: [Schedule]
     @Query(sort: \BodyMeasurement.date) private var measurements: [BodyMeasurement]

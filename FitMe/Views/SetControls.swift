@@ -171,6 +171,54 @@ struct SetRow: View {
     }
 }
 
+/// One set on the workout screen, small enough for two in a row: its number, the target or what was
+/// done, and a tick. The plan is in the editor, a tap away once the set is logged.
+struct SetCell: View {
+    let set: WorkoutSet
+    var isNext = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(set.label)
+                .font(Theme.Typography.dataSmall)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 24, height: 24)
+                .foregroundStyle(isNext ? Theme.Palette.onAccent : Theme.Palette.mute)
+                .background(isNext ? Theme.Palette.accent : Theme.Palette.card, in: Circle())
+            Text(set.status == .done ? set.actualText : set.targetText)
+                .font(Theme.Typography.data.weight(isNext ? .bold : .medium))
+                .strikethrough(set.status == .skipped)
+                .foregroundStyle(set.status == .skipped ? Theme.Palette.mute : Theme.Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            if set.status == .done {
+                Image(systemName: set.isBelowTarget ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(set.isBelowTarget ? Theme.Palette.hot : Theme.Palette.accent)
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(minHeight: 36)
+        .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+        .overlay {
+            if isNext { RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.ink) }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        let name = set.setType == .warmUp ? "Warm-up set \(set.index)" : "Set \(set.index)"
+        switch set.status {
+        case .done: return "\(name), done, \(set.actualText)\(set.isBelowTarget ? ", below target" : "")"
+        case .skipped: return "\(name), skipped"
+        case .toDo: return "\(name), \(set.targetText)\(isNext ? ", next" : "")"
+        }
+    }
+}
+
 /// Edit a logged set, on any day. Every save is a change record.
 struct SetEditor: View {
     @Environment(\.modelContext) private var context

@@ -33,6 +33,40 @@ struct Journal {
         record(.resumeSession, actor: .user, targets: [session.id], session: session, scope: .today)
     }
 
+    /// Puts a workout that was opened but not done back in the plan: its sets are open again,
+    /// the clock is cleared, and it counts for nothing.
+    func discard(_ session: Session) {
+        guard session.status == .inProgress else { return }
+        let before = ["status": session.statusRaw]
+        for set in session.allSets {
+            set.status = .toDo
+            set.actualLoadKg = nil
+            set.actualReps = nil
+            set.actualSeconds = nil
+            set.actualDistanceKm = nil
+            set.repsInReserve = nil
+            set.skipReason = nil
+            set.loggedVia = nil
+            set.loggedAt = nil
+        }
+        session.status = .planned
+        session.startedAt = nil
+        session.pausedAt = nil
+        session.pausedSeconds = 0
+        record(.discardSession, actor: .user, targets: [session.id], session: session,
+               before: before, after: ["status": session.statusRaw], scope: .today)
+    }
+
+    /// Takes a planned or logged workout out of the plan, history, records and totals. It is hidden,
+    /// not erased, like a session the coach replaces.
+    func deleteSession(_ session: Session) {
+        guard !session.isHidden else { return }
+        session.isHidden = true
+        record(.deleteSession, actor: .user, targets: [session.id], session: session,
+               before: ["title": session.title, "status": session.statusRaw, "sets": String(session.doneSetCount)],
+               scope: .none)
+    }
+
     /// Ends a session. Sets still to do are skipped with `reason`; if any working set
     /// was left the session is marked ended early.
     func finish(_ session: Session, effort: Int?, skipRemainingAs reason: SkipReason = .notDone, note: String = "") {

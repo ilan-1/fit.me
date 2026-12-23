@@ -118,10 +118,11 @@ extension UIColor {
 struct CardModifier: ViewModifier {
     var fill: Color = Theme.Palette.card
     var bordered = true
+    var padding = Theme.Spacing.l
 
     func body(content: Content) -> some View {
         content
-            .padding(Theme.Spacing.l)
+            .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             .overlay {
@@ -134,7 +135,7 @@ struct CardModifier: ViewModifier {
 }
 
 extension View {
-    func card() -> some View { modifier(CardModifier()) }
+    func card(padding: CGFloat = Theme.Spacing.l) -> some View { modifier(CardModifier(padding: padding)) }
     func heroCard() -> some View { modifier(CardModifier(fill: Theme.Palette.hero, bordered: false)) }
     func eyebrow() -> some View { font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute) }
     /// Uppercase section label, the Mono Lab overline.

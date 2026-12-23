@@ -125,17 +125,18 @@ extension Journal {
                scope: .none, reason: text, coachRequestID: coachRequestID)
     }
 
-    /// Moves a planned session to another day, keeping its time of day. Only planned
-    /// sessions move; done, missed or in-progress ones stay where they happened.
+    /// Moves a planned session to another day, keeping its time of day. Done and in-progress
+    /// sessions stay where they happened. The user can also move a missed one, which plans it again.
     @discardableResult
     func moveSession(_ session: Session, to day: Date, actor: ChangeActor, reason: String, coachRequestID: UUID? = nil) -> Bool {
-        guard session.status == .planned else { return false }
+        guard session.status == .planned || (session.status == .missed && actor == .user) else { return false }
         let cal = JournalCalendar.calendar
         let target = cal.startOfDay(for: day)
         guard target >= cal.startOfDay(for: now()) else { return false }
         let offset = session.date.timeIntervalSince(cal.startOfDay(for: session.date))
         let before = ISO8601DateFormatter().string(from: session.date)
         session.date = target.addingTimeInterval(offset)
+        session.status = .planned
         record(.moveSession, actor: actor, targets: [session.id], session: session,
                before: ["date": before], after: ["date": ISO8601DateFormatter().string(from: session.date)],
                scope: .none, reason: reason, coachRequestID: coachRequestID)

@@ -18,8 +18,8 @@ struct PlanView: View {
 
     private var cal: Calendar { JournalCalendar.calendar }
     private var weekStart: Date { JournalCalendar.weekStart(for: AppClock.now) }
-    /// Apple Health workouts stay out of Plan for now; the coach still reads them.
-    private var sessions: [Session] { allSessions.filter { $0.source != .appleHealth } }
+    /// Apple Health workouts stay out of Plan for now; the coach still reads them. Deleted ones are hidden.
+    private var sessions: [Session] { allSessions.filter { $0.source != .appleHealth && !$0.isHidden } }
 
     var body: some View {
         NavigationStack(path: $path) {

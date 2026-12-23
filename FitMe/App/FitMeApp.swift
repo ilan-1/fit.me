@@ -9,6 +9,7 @@ struct FitMeApp: App {
 
     init() {
         Theme.registerFonts()
+        RestAlert.shared.register()
         let schema = Schema(JournalSchema.models)
         do {
             container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema))
