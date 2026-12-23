@@ -98,18 +98,16 @@ struct WorkoutView: View {
         .sensoryFeedback(.success, trigger: loggedCount) { _, _ in haptics }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            RestAlert.shared.workoutOnScreen = false
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = keepAwake
-            RestAlert.shared.workoutOnScreen = true
+            if let restEnd { RestAlert.shared.countDown(to: restEnd) }
             journal.start(session)
             try? context.save()
             setUpCoach()
             if holdEnd == nil { syncInputs() }
             keepPlace()
         }
-        .task(id: restEnd) { await alertWhenRestEnds() }
         .onChange(of: restEnd) { keepPlace() }
         .onChange(of: holdEnd) { keepPlace() }
         .task { await checkCoachModel() }
@@ -372,19 +370,29 @@ struct WorkoutView: View {
     private func restBar(_ end: Date) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let left = max(0, end.timeIntervalSince(ctx.date))
+            let over = left <= 0
             HStack(spacing: Theme.Spacing.m) {
-                Text(left > 0 ? Self.clock(left) : "Rest done")
+                if RestAlert.shared.isBlocked {
+                    Button { openNotificationSettings() } label: { Image(systemName: "bell.slash") }
+                        .frame(minHeight: Theme.minTap)
+                        .accessibilityLabel("Notifications are off, so a locked phone stays silent. Open Settings")
+                }
+                Text(over ? "Rest is over" : Self.clock(left))
                     .font(Theme.Typography.dataStrong)
+                    .lineLimit(1)
+                    .fixedSize()
                 ProgressView(value: restLength > 0 ? left / restLength : 0)
                     .tint(Theme.Palette.accent)
+                    .opacity(over ? 0 : 1)
                 Button("+15 s") { rest(until: max(end, .now).addingTimeInterval(15), length: restLength + 15) }
                     .frame(minHeight: Theme.minTap)
-                Button("Skip") { rest(until: nil) }
+                Button(over ? "OK" : "Skip") { rest(until: nil) }
                     .frame(minHeight: Theme.minTap)
             }
             .font(Theme.Typography.caption)
+            .foregroundStyle(over ? Theme.Palette.onSignal : Theme.Palette.ink)
             .padding(.horizontal, Theme.Spacing.m)
-            .background(Theme.Palette.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .background(over ? Theme.Palette.signal : Theme.Palette.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         }
     }
 
@@ -478,18 +486,6 @@ struct WorkoutView: View {
     private var upNext: String? {
         guard let e = entry?.isComplete == false ? entry : nextIncompleteIndex.map({ entries[$0] }), let set = e.nextSet else { return nil }
         return "Next: \(e.exerciseName) · set \(set.label) · \(set.targetText)"
-    }
-
-    /// Waits for the rest on screen to end, then sounds the alert. With the app in the background
-    /// the notification does it instead.
-    private func alertWhenRestEnds() async {
-        guard let end = restEnd else { return }
-        let wait = end.timeIntervalSinceNow
-        guard wait > 0 else { return }
-        try? await Task.sleep(for: .seconds(wait))
-        guard !Task.isCancelled, end.timeIntervalSinceNow > -2,
-              UIApplication.shared.applicationState == .active else { return }
-        RestAlert.shared.play()
     }
 
     private func keepPlace() {
