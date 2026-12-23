@@ -80,7 +80,11 @@ struct WorkoutView: View {
                         // On a small iPhone the sets can run past the fold: keep the next one in view.
                         .onChange(of: e.nextSet?.id) { _, next in
                             guard let next else { return }
-                            Task { withAnimation { proxy.scrollTo(next) } }
+                            Task {
+                                // "Reps left?" comes in with the same tap and would cancel the scroll: let it land first.
+                                try? await Task.sleep(for: .milliseconds(150))
+                                withAnimation { proxy.scrollTo(next) }
+                            }
                         }
                     }
                     .tag(i)
@@ -261,11 +265,20 @@ struct WorkoutView: View {
     /// Every set, two in a row; tap one already logged to correct it.
     private func setsCard(_ entry: ExerciseEntry) -> some View {
         let next = entry.nextSet
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
-            ForEach(entry.orderedSets, id: \.id) { set in
-                SetCell(set: set, isNext: set.id == next?.id)
-                    .onTapGesture { if set.status != .toDo { editing = Presented(set) } }
-                    .accessibilityAddTraits(set.status != .toDo ? .isButton : [])
+        let sets = entry.orderedSets
+        // Not lazy: scrolling to a row that is not built yet moves the pager sideways instead of the list.
+        return Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+            ForEach(Array(stride(from: 0, to: sets.count, by: 2)), id: \.self) { row in
+                GridRow {
+                    ForEach(sets[row..<min(row + 2, sets.count)], id: \.id) { set in
+                        SetCell(set: set, isNext: set.id == next?.id)
+                            .onTapGesture { if set.status != .toDo { editing = Presented(set) } }
+                            .accessibilityAddTraits(set.status != .toDo ? .isButton : [])
+                    }
+                    if row + 1 == sets.count {
+                        Color.clear.gridCellUnsizedAxes(.vertical)
+                    }
+                }
             }
         }
         .card(padding: Theme.Spacing.s)
