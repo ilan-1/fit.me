@@ -85,9 +85,14 @@ final class RestAlert: NSObject, UNUserNotificationCenterDelegate {
             guard Self.alertsInApp(late: -end.timeIntervalSinceNow, inBackground: UIApplication.shared.applicationState == .background)
             else { return }
             buzz()
-            try? await Task.sleep(for: .milliseconds(700))
-            if Task.isCancelled { return }
-            if presentedAt.map({ $0 > end.addingTimeInterval(-2) }) != true { playChime() }
+            // The first sound after launch can hold the main thread for seconds, and the notification
+            // with it, so it gets several chances to come before the chime stands in for it.
+            for _ in 0..<(isBlocked ? 1 : 6) {
+                try? await Task.sleep(for: .milliseconds(500))
+                if Task.isCancelled { return }
+                if let presentedAt, presentedAt > end.addingTimeInterval(-2) { return }
+            }
+            playChime()
         }
     }
 
