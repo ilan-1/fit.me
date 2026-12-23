@@ -98,18 +98,16 @@ struct WorkoutView: View {
         .sensoryFeedback(.success, trigger: loggedCount) { _, _ in haptics }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            RestAlert.shared.workoutOnScreen = false
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = keepAwake
-            RestAlert.shared.workoutOnScreen = true
+            if let restEnd { RestAlert.shared.countDown(to: restEnd) }
             journal.start(session)
             try? context.save()
             setUpCoach()
             if holdEnd == nil { syncInputs() }
             keepPlace()
         }
-        .task(id: restEnd) { await alertWhenRestEnds() }
         .onChange(of: restEnd) { keepPlace() }
         .onChange(of: holdEnd) { keepPlace() }
         .task { await checkCoachModel() }
@@ -488,18 +486,6 @@ struct WorkoutView: View {
     private var upNext: String? {
         guard let e = entry?.isComplete == false ? entry : nextIncompleteIndex.map({ entries[$0] }), let set = e.nextSet else { return nil }
         return "Next: \(e.exerciseName) · set \(set.label) · \(set.targetText)"
-    }
-
-    /// Waits for the rest on screen to end, then sounds the alert. With the app in the background
-    /// the notification does it instead.
-    private func alertWhenRestEnds() async {
-        guard let end = restEnd else { return }
-        let wait = end.timeIntervalSinceNow
-        guard wait > 0 else { return }
-        try? await Task.sleep(for: .seconds(wait))
-        guard !Task.isCancelled, end.timeIntervalSinceNow > -2,
-              UIApplication.shared.applicationState != .background else { return }
-        RestAlert.shared.play()
     }
 
     private func keepPlace() {

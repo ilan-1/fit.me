@@ -181,7 +181,7 @@ struct SettingsView: View {
         } header: {
             header("Workouts")
         } footer: {
-            Text("With Fit.me open, the rest alert buzzes and chimes at your media volume; on silent, the chime plays only in headphones. With the phone locked or another app open it is a notification, which needs notifications allowed and can be held back by a Focus.").eyebrow()
+            Text("When rest ends you get a notification with a chime, with Fit.me open or closed, and three buzzes while it is open. A Focus can hold the notification back.").eyebrow()
         }
         .task { await RestAlert.shared.refreshPermission() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in

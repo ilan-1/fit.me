@@ -197,4 +197,31 @@ final class TopFiveFixesTests: XCTestCase {
         journal.applyOnboarding(after, previous: before)
         XCTAssertEqual(profile.aboutYou, after.aboutYou)
     }
+
+    // MARK: Rest alert
+
+    func testRestAlertSoundsInAppUnlessTheAppWasAway() {
+        XCTAssertTrue(RestAlert.alertsInApp(late: 0.05, inBackground: false))
+        XCTAssertTrue(RestAlert.alertsInApp(late: 3, inBackground: false), "a late wake still alerts")
+        XCTAssertFalse(RestAlert.alertsInApp(late: 0, inBackground: true))
+        XCTAssertFalse(RestAlert.alertsInApp(late: 60, inBackground: false), "the app was suspended when rest ended")
+    }
+
+    func testRestCountdownMovesAndCancels() {
+        let alert = RestAlert.shared
+        let end = Date.now.addingTimeInterval(60)
+        alert.countDown(to: end)
+        XCTAssertEqual(alert.countingTo, end)
+        let later = end.addingTimeInterval(15)
+        alert.countDown(to: later)
+        XCTAssertEqual(alert.countingTo, later)
+        alert.cancel()
+        XCTAssertNil(alert.countingTo)
+        alert.countDown(to: .now.addingTimeInterval(-1))
+        XCTAssertNil(alert.countingTo)
+    }
+
+    func testRestChimeIsInTheApp() {
+        XCTAssertNotNil(Bundle.main.url(forResource: "RestOver", withExtension: "wav"))
+    }
 }

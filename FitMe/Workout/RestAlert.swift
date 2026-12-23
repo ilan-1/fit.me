@@ -4,9 +4,9 @@ import Observation
 import UIKit
 import UserNotifications
 
-/// Says when rest is over. With the app open it is a chime and three strong buzzes, plus a banner
-/// when notifications are allowed. With the phone locked or in another app it is the notification
-/// alone, scheduled when the rest starts.
+/// Says when rest is over, with the app open or closed. A notification is scheduled when the rest
+/// starts, and shows and sounds everywhere, the workout screen included. With the app open a
+/// countdown of its own adds three strong buzzes, and the chime if the notification didn't come.
 @MainActor
 @Observable
 final class RestAlert: NSObject, UNUserNotificationCenterDelegate {
@@ -17,11 +17,14 @@ final class RestAlert: NSObject, UNUserNotificationCenterDelegate {
     /// The user said no to notifications, so a locked phone stays silent. Shown where rest is.
     private(set) var isBlocked = false
 
-    /// The workout screen is showing and sounds the alert itself, so the banner comes without sound.
-    @ObservationIgnored var workoutOnScreen = false
     /// The rest the latest schedule was for, so a cancelled one isn't added after the permission prompt.
     @ObservationIgnored private var current: UUID?
     @ObservationIgnored private var player: AVAudioPlayer?
+    /// The end of the rest being counted down with the app open.
+    @ObservationIgnored private(set) var countingTo: Date?
+    @ObservationIgnored private var countdown: Task<Void, Never>?
+    /// When the notification last came up with the app open; it brings its own sound.
+    @ObservationIgnored private var presentedAt: Date?
 
     static var isOn: Bool { UserDefaults.standard.object(forKey: WorkoutPrefs.restAlertKey) as? Bool ?? true }
 
@@ -36,6 +39,7 @@ final class RestAlert: NSObject, UNUserNotificationCenterDelegate {
     /// for permission to notify.
     func schedule(at end: Date, next: String?) {
         guard Self.isOn else { return cancel() }
+        countDown(to: end)
         let token = UUID()
         current = token
         Task {
@@ -58,16 +62,47 @@ final class RestAlert: NSObject, UNUserNotificationCenterDelegate {
 
     func cancel() {
         current = nil
+        countdown?.cancel()
+        countingTo = nil
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.id])
         center.removeDeliveredNotifications(withIdentifiers: [Self.id])
     }
 
-    /// The alert with the app open. The buzz is the phone's full vibration: the light tap used
-    /// before is easy to miss with the phone on a bench.
+    /// Counts down to the end of a rest and alerts, on whichever screen of the app is open. Also
+    /// picks up a rest still running after iOS closed the app.
+    func countDown(to end: Date) {
+        guard Self.isOn, end > .now, countingTo != end else { return }
+        countdown?.cancel()
+        countingTo = end
+        countdown = Task {
+            // Short steps with a tight tolerance: one long sleep may be woken seconds late to save power.
+            while end.timeIntervalSinceNow > 0 {
+                try? await Task.sleep(for: .seconds(min(1, max(0.01, end.timeIntervalSinceNow))), tolerance: .milliseconds(50))
+                if Task.isCancelled { return }
+            }
+            countingTo = nil
+            guard Self.alertsInApp(late: -end.timeIntervalSinceNow, inBackground: UIApplication.shared.applicationState == .background)
+            else { return }
+            buzz()
+            try? await Task.sleep(for: .milliseconds(700))
+            if Task.isCancelled { return }
+            if presentedAt.map({ $0 > end.addingTimeInterval(-2) }) != true { playChime() }
+        }
+    }
+
+    /// A step that wakes much later than asked means the app was suspended when the rest ended, so
+    /// the notification has already said it.
+    nonisolated static func alertsInApp(late: TimeInterval, inBackground: Bool) -> Bool { !inBackground && late < 5 }
+
+    /// The buzz and the chime at once, for trying them in Settings.
     func play() {
-        guard Self.isOn else { return }
+        buzz()
         playChime()
+    }
+
+    /// The phone's full vibration, three times: a light tap is easy to miss with the phone on a bench.
+    private func buzz() {
         Task {
             for _ in 0..<3 {
                 AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
@@ -102,7 +137,10 @@ final class RestAlert: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
-        DispatchQueue.main.async { done(RestAlert.shared.workoutOnScreen ? [.banner] : [.banner, .sound]) }
+        DispatchQueue.main.async {
+            RestAlert.shared.presentedAt = .now
+            done([.banner, .list, .sound])
+        }
     }
 }
 
