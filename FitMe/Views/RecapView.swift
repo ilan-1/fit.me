@@ -102,7 +102,7 @@ struct RecapView: View {
                     .opacity(0.9)
             }
             HStack {
-                stat("\(session.durationMin ?? 0)", "min")
+                stat(session.durationMin.map(String.init) ?? "–", "min")
                 stat("\(done)/\(total)", "sets")
                 if cardioDone > 0 {
                     stat("\(cardioDone)", "min cardio")

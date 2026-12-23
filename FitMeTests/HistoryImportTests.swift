@@ -75,6 +75,9 @@ final class HistoryImportTests: XCTestCase {
         XCTAssertEqual(curls.map(\.actualReps), [8, 6])
         XCTAssertEqual(curls.map(\.actualLoadKg), [20, 20])
         XCTAssertEqual(curls.last?.repsInReserve, 0)
+        XCTAssertTrue(sessions.filter { $0.status == .done }.allSatisfy { $0.source == .plan },
+                      "imported history is shown like workouts done in the app, not as logged by hand")
+        XCTAssertEqual(Set(curls.map(\.loggedVia)), [.setCard])
 
         let plan = try XCTUnwrap(sessions.first { $0.status == .planned })
         XCTAssertEqual(plan.blocks, [.main, .cardio])

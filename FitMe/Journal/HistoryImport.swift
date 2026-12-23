@@ -145,7 +145,7 @@ struct HistoryImport: Codable, Equatable {
             if plannedAdded > 0 {
                 l.append("\(plannedAdded) planned sessions" + (plannedReplaced > 0 ? " (replaced \(plannedReplaced))" : ""))
             }
-            if bodyReadings > 0 { l.append("\(bodyReadings) body readings") }
+            if bodyReadings > 0 { l.append(bodyReadings == 1 ? "1 body reading" : "\(bodyReadings) body readings") }
             if memoryFacts > 0 { l.append("\(memoryFacts) notes for the coach") }
             if routines > 0 { l.append("\(routines) routines") }
             if sessionsSkipped > 0 { l.append("\(sessionsSkipped) sessions already there, skipped") }
@@ -377,9 +377,11 @@ extension Journal {
             report.plannedReplaced += untouched.count
         }
 
+        // Imported history is what happened: it is stored and shown like a workout done in the app,
+        // not as one logged by hand afterwards.
         let session = Session(date: date, kind: kind, title: title.isEmpty ? "Workout" : title,
                               summary: part.summary ?? "", activityType: part.activityType, status: status,
-                              source: .manual, plannedDurationMin: part.plannedDurationMin ?? part.durationMin ?? 60)
+                              source: .plan, plannedDurationMin: part.plannedDurationMin ?? part.durationMin ?? 60)
         context.insert(session)
         if status.isFinished {
             session.durationMin = part.durationMin
@@ -412,8 +414,8 @@ extension Journal {
                     set.actualReps = seconds > 0 ? nil : s.actualReps
                     set.actualSeconds = seconds > 0 ? s.actualSeconds : nil
                     set.repsInReserve = type == .working ? s.rir.map { min(max($0, 0), 4) } : nil
-                    set.loggedVia = .manual
-                    set.loggedAt = now()
+                    set.loggedVia = .setCard
+                    set.loggedAt = date
                 case "skipped":
                     set.status = .skipped
                     set.skipReason = .notDone

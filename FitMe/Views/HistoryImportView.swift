@@ -135,7 +135,7 @@ struct HistoryImportView: View {
         if let g = f.goal { l.append("Goal: \(g.statement)") }
         l.append("\(sessions.count - planned) past sessions, \(sets) logged sets")
         if planned > 0 { l.append("\(planned) planned sessions") }
-        if let b = f.body, !b.isEmpty { l.append("\(b.count) body readings") }
+        if let b = f.body, !b.isEmpty { l.append(b.count == 1 ? "1 body reading" : "\(b.count) body readings") }
         if let m = f.memory, !m.isEmpty { l.append("\(m.count) notes for the coach") }
         if let r = f.routines, !r.isEmpty { l.append("\(r.count) routines") }
         return l
