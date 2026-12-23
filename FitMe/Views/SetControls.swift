@@ -13,20 +13,18 @@ struct StepperBox: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.xs) {
             Text(title).eyebrow()
-            HStack {
+            HStack(spacing: 0) {
                 Button(action: decrement) { Image(systemName: "minus") }
                     .frame(width: Theme.minTap, height: Theme.minTap)
                     .disabled(!canDecrement)
                     .accessibilityLabel("Less \(title.lowercased())")
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(value)
-                        .font(Theme.Typography.numeric)
-                        .contentTransition(.numericText())
-                    if let unit { Text(unit).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute) }
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
+                // One text, so "+12.5 kg" shrinks as a whole on a small iPhone instead of being cut off.
+                (Text(value).font(Theme.Typography.numeric)
+                    + Text(unit.map { " \($0)" } ?? "").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute))
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity)
                 Button(action: increment) { Image(systemName: "plus") }
                     .frame(width: Theme.minTap, height: Theme.minTap)
                     .accessibilityLabel("More \(title.lowercased())")
