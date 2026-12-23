@@ -259,7 +259,7 @@ extension Journal {
         record(.importHistory, actor: .user, targets: targets, session: nil,
                after: ["sessions": String(report.sessionsAdded), "planned": String(report.plannedAdded),
                        "sets": String(report.setsAdded)],
-               scope: .todayAndFuture, reason: "Imported training history")
+               scope: .todayAndFuture)
         return report
     }
 
