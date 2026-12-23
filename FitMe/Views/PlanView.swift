@@ -226,7 +226,9 @@ struct PlanView: View {
     private func subtitle(_ s: Session) -> String {
         switch s.status {
         case .done, .endedEarly:
-            if s.kind == .gym { return "Done · \(s.doneSetCount) of \(s.workingSetCount) sets" }
+            if s.kind == .gym {
+                return s.workingSetCount == 0 ? "Done · sets not recorded" : "Done · \(s.doneSetCount) of \(s.workingSetCount) sets"
+            }
             return "\(s.durationMin ?? s.plannedDurationMin) min\(s.source == .appleHealth ? " · Apple Health" : "")"
         case .inProgress: return "In progress"
         case .missed: return "Missed"

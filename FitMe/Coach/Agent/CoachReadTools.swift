@@ -545,7 +545,9 @@ struct CoachReadTools {
         let (from, to) = try range(args, maxDays: 120)
         let limit = min(50, max(1, args["limit"]?.intValue ?? 20))
         let d = FetchDescriptor<ChangeRecord>(predicate: #Predicate { $0.at >= from && $0.at < to }, sortBy: [SortDescriptor(\.at, order: .reverse)])
-        let rows = ((try? context.fetch(d)) ?? []).prefix(limit).map(changeRow)
+        // Loading training history is bookkeeping, not a change to the plan or a workout: the sessions
+        // themselves are the record of what happened.
+        let rows = ((try? context.fetch(d)) ?? []).filter { $0.journalAction != .importHistory }.prefix(limit).map(changeRow)
         return ["changes": .array(Array(rows))]
     }
 

@@ -252,6 +252,9 @@ struct SettingsView: View {
                 if let url = exportURL {
                     ShareLink(item: url) { Label("Export workouts (CSV)", systemImage: "square.and.arrow.up") }
                 }
+                NavigationLink { HistoryImportView() } label: {
+                    Label("Import training history", systemImage: "square.and.arrow.down")
+                }
                 Button("Erase training data", role: .destructive) { confirmErase = true }
             }
             .listRowBackground(Theme.Palette.card)
