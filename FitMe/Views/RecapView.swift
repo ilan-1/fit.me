@@ -90,9 +90,14 @@ struct RecapView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Pill(text: session.title, tint: Theme.Palette.onHero.opacity(0.16), foreground: Theme.Palette.onHero)
             Text(session.status == .planned ? "Not started"
+                 : total == 0 ? "Workout done"
                  : partial ? "Shorter workout, still counts" : "Workout complete")
                 .font(Theme.Typography.title)
-            if session.status != .planned {
+            if session.status != .planned && total == 0 {
+                // Imported or logged without sets: say so, and show the notes it came with.
+                Text(session.summary.isEmpty ? "Done, without sets recorded." : "Done, without sets recorded. \(session.summary)")
+                    .opacity(0.9)
+            } else if session.status != .planned {
                 Text(partial ? "You did \(done) of \(total) sets and every one is saved." : "Every planned set, done.")
                     .opacity(0.9)
             }
