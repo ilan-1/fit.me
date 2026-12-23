@@ -13,20 +13,18 @@ struct StepperBox: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.xs) {
             Text(title).eyebrow()
-            HStack {
+            HStack(spacing: 0) {
                 Button(action: decrement) { Image(systemName: "minus") }
                     .frame(width: Theme.minTap, height: Theme.minTap)
                     .disabled(!canDecrement)
                     .accessibilityLabel("Less \(title.lowercased())")
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(value)
-                        .font(Theme.Typography.numeric)
-                        .contentTransition(.numericText())
-                    if let unit { Text(unit).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute) }
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
+                // One text, so "+12.5 kg" shrinks as a whole on a small iPhone instead of being cut off.
+                (Text(value).font(Theme.Typography.numeric)
+                    + Text(unit.map { " \($0)" } ?? "").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute))
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity)
                 Button(action: increment) { Image(systemName: "plus") }
                     .frame(width: Theme.minTap, height: Theme.minTap)
                     .accessibilityLabel("More \(title.lowercased())")
@@ -43,11 +41,20 @@ struct LoadRepsInputs: View {
     @Binding var load: Double
     @Binding var reps: Int
     let step: Double
-    let isBodyweight: Bool
+    let exercise: Exercise?
+
+    /// Stretches and warm-up moves are never loaded.
+    private var isLoadable: Bool { exercise?.kind ?? .strength == .strength }
+    private var isBodyweight: Bool { exercise?.isBodyweight ?? false }
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            if isBodyweight {
+            if isBodyweight && isLoadable {
+                // Pull-ups, dips: body weight, plus what hangs from the belt.
+                StepperBox(title: "Added weight", value: load > 0 ? "+\(Load.number(load))" : "BW", unit: load > 0 ? "kg" : nil,
+                           canDecrement: load > 0,
+                           decrement: { load = max(0, load - step) }, increment: { load += step })
+            } else if isBodyweight {
                 VStack(spacing: Theme.Spacing.xs) {
                     Text("Weight").eyebrow()
                     Text("BW").font(Theme.Typography.numeric).frame(minHeight: Theme.minTap)
@@ -267,7 +274,7 @@ struct SetEditor: View {
                 } else {
                     LoadRepsInputs(load: $load, reps: $reps,
                                    step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
-                                   isBodyweight: exercise?.isBodyweight ?? false)
+                                   exercise: exercise)
                 }
                 if set.setType == .working && set.entry?.isStrength == true { RIRPicker(value: $rir) }
                 Button("Save") {

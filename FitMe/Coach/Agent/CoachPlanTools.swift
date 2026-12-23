@@ -248,7 +248,9 @@ struct CoachPlanTools {
         var reps = c["reps"]?.intValue
         var snapNote: String?
         if let l = load {
-            if ex.isBodyweight && l > 0 { throw ToolInputError(message: "\(ex.name) is bodyweight; use reps, not load.") }
+            // Added weight can only be changed where the user already trains with it.
+            let addsWeight = currentLoad > 0 || (advisor.exposures(of: ex.key).first?.load ?? 0) > 0
+            if ex.isBodyweight && l > 0 && !addsWeight { throw ToolInputError(message: "\(ex.name) is bodyweight; use reps, not load.") }
             guard l >= 0, l <= 500 else { throw ToolInputError(message: "load_kg out of range.") }
             let s = (l / step).rounded() * step
             if abs(s - l) > 0.001 { snapNote = "\(Load.kg(l)) snapped to \(Load.kg(s)) (step \(Load.kg(step)))." }

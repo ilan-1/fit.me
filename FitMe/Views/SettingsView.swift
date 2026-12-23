@@ -46,7 +46,7 @@ struct SettingsView: View {
             .confirmationDialog("Erase your training data?", isPresented: $confirmErase, titleVisibility: .visible) {
                 Button("Erase training data", role: .destructive) { eraseData() }
             } message: {
-                Text("Deletes your plan, goal, About you and every logged workout from this iPhone, then starts onboarding again. Apple Health is not touched. This can't be undone.")
+                Text("Deletes your plan, routines, goal, About you, body weights, coach chat and every logged workout from this iPhone, then starts onboarding again. Apple Health is not touched. This can't be undone.")
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -338,13 +338,8 @@ struct SettingsView: View {
     }
 
     private func eraseData() {
-        Journal(context: context).clearForOnboarding()
-        for record in (try? context.fetch(FetchDescriptor<OnboardingRecord>())) ?? [] { context.delete(record) }
-        CoachThreadStore(context: context).clear()
-        for p in (try? context.fetch(FetchDescriptor<CoachProposal>())) ?? [] { context.delete(p) }
-        for c in (try? context.fetch(FetchDescriptor<GoalCheckpoint>())) ?? [] { context.delete(c) }
-        for f in (try? context.fetch(FetchDescriptor<CoachMemoryFact>())) ?? [] { context.delete(f) }
-        try? context.save()
+        Journal(context: context).eraseTrainingData()
+        if let exportURL { try? FileManager.default.removeItem(at: exportURL) }
         exploringSample = false
         dismiss()
     }
@@ -397,16 +392,21 @@ struct ThemeSwatchButton: View {
 /// Writes every logged set to a CSV file for sharing.
 @MainActor
 enum TrainingExport {
+    /// The day of a workout as the user saw it, in the phone's time zone (the ISO style alone uses UTC,
+    /// which puts midnight in India on the day before).
+    static func day(_ date: Date, timeZone: TimeZone = .current) -> String {
+        date.formatted(Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day())
+    }
+
     static func write(context: ModelContext) -> URL? {
         let sessions = (try? context.fetch(FetchDescriptor<Session>(sortBy: [SortDescriptor(\.date)]))) ?? []
         var lines = ["date,session,block,exercise,set,type,status,load_kg,reps,reps_in_reserve,seconds,distance_km"]
-        let day = Date.ISO8601FormatStyle().year().month().day()
         for s in sessions where s.kind == .gym && !s.isHidden {
             for entry in s.orderedEntries {
                 for set in entry.orderedSets {
                     let done = set.status == .done
                     lines.append([
-                        s.date.formatted(day), csv(s.title), entry.block.rawValue, csv(entry.exerciseName), set.label,
+                        day(s.date), csv(s.title), entry.block.rawValue, csv(entry.exerciseName), set.label,
                         set.setType == .working ? "working" : "warm-up", set.status.rawValue,
                         done ? Load.number(set.actualLoadKg ?? 0) : Load.number(set.targetLoadKg),
                         done ? "\(set.actualReps ?? 0)" : "\(set.targetReps)",

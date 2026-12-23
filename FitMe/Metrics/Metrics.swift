@@ -31,14 +31,14 @@ enum Metrics {
 
     struct Volume: Equatable {
         var kg: Double = 0
-        /// Bodyweight exercises count reps only.
+        /// Sets without a load count reps only. Added weight on a bodyweight exercise counts in kg.
         var bodyweightReps: Int = 0
     }
 
     /// Sum of load × reps over working sets that are done. One-arm exercises count both sides.
     static func volume(_ sets: [SetSample]) -> Volume {
         sets.filter(\.counts).reduce(into: Volume()) { total, s in
-            if s.isBodyweight || s.loadKg == 0 {
+            if s.loadKg == 0 {
                 total.bodyweightReps += s.reps * (s.isPerSide ? 2 : 1)
             } else {
                 total.kg += s.loadKg * Double(s.reps) * (s.isPerSide ? 2 : 1)
@@ -53,38 +53,54 @@ enum Metrics {
         var date: Date
         var loadKg: Double
         var reps: Int
-        /// e1RM in kg, or reps for bodyweight exercises.
+        /// e1RM in kg, or reps for a set without a load.
         var value: Double
+        /// The load is added to body weight, so `value` ranks sets but isn't a true 1-rep max.
+        var isBodyweight = false
     }
 
-    /// Score used for records: e1RM, or reps for bodyweight.
+    /// Score used for records: e1RM, or reps without a load. Added weight on a bodyweight exercise is
+    /// scored like a load, at any number of reps. Compare sets with `ranks`: reps and kg don't mix.
     static func score(_ s: SetSample) -> Double? {
-        s.isBodyweight || s.loadKg == 0 ? Double(s.reps) : epley(loadKg: s.loadKg, reps: s.reps)
+        if s.loadKg == 0 { return Double(s.reps) }
+        if s.isBodyweight { return s.reps > 0 ? s.loadKg * (1 + Double(s.reps) / 30) : nil }
+        return epley(loadKg: s.loadKg, reps: s.reps)
+    }
+
+    /// Whether set `a` is better than `b`: a loaded set beats one without a load, then the score decides.
+    static func ranks(_ a: SetSample, above b: SetSample) -> Bool {
+        if (a.loadKg > 0) != (b.loadKg > 0) { return a.loadKg > 0 }
+        return (score(a) ?? 0) > (score(b) ?? 0)
     }
 
     /// Best set per exercise across all history.
     static func bests(_ sets: [SetSample]) -> [String: Record] {
-        var out: [String: Record] = [:]
-        for s in sets where s.counts {
-            guard let v = score(s) else { continue }
-            if v > (out[s.exerciseKey]?.value ?? -1) {
-                out[s.exerciseKey] = Record(exerciseKey: s.exerciseKey, date: s.date, loadKg: s.loadKg, reps: s.reps, value: v)
-            }
+        var best: [String: SetSample] = [:]
+        for s in sets where s.counts && score(s) != nil {
+            if best[s.exerciseKey].map({ ranks(s, above: $0) }) ?? true { best[s.exerciseKey] = s }
         }
-        return out
+        return best.mapValues {
+            Record(exerciseKey: $0.exerciseKey, date: $0.date, loadKg: $0.loadKg, reps: $0.reps, value: score($0) ?? 0,
+                   isBodyweight: $0.isBodyweight)
+        }
     }
 
     /// Sets in `new` that beat the best from `history` (the set before this session).
-    /// Returns the best new record per exercise.
+    /// Returns the best new record per exercise. On a bodyweight exercise, most reps without added weight
+    /// is still a record after training it with weight.
     static func newRecords(history: [SetSample], new: [SetSample]) -> [Record] {
-        let previous = bests(history)
-        let candidates = bests(new)
-        return candidates.values
-            .filter { rec in
-                guard let prev = previous[rec.exerciseKey] else { return false } // first time is not a record
+        func beaten(_ history: [SetSample], _ new: [SetSample]) -> [String: Record] {
+            let previous = bests(history)
+            return bests(new).filter { key, rec in
+                guard let prev = previous[key] else { return false } // first time is not a record
+                if (rec.loadKg > 0) != (prev.loadKg > 0) { return rec.loadKg > 0 }
                 return rec.value > prev.value + 0.05
             }
-            .sorted { $0.exerciseKey < $1.exerciseKey }
+        }
+        let unloaded: (SetSample) -> Bool = { $0.isBodyweight && $0.loadKg == 0 }
+        return beaten(history, new)
+            .merging(beaten(history.filter(unloaded), new.filter(unloaded))) { best, _ in best }
+            .values.sorted { $0.exerciseKey < $1.exerciseKey }
     }
 
     // MARK: Goal progress

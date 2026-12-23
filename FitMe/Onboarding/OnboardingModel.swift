@@ -115,6 +115,31 @@ struct OnboardingAnswers: Codable, Equatable {
         return (total / 12, total % 12)
     }
 
+    /// The answers to show when changing them later: what the app knows now, which can be newer than
+    /// what was typed at setup (a logged weight, an import, a schedule from the coach). `last`, the answers
+    /// of the last finished onboarding, fills in what the profile doesn't have.
+    static func current(profile: Profile, schedule: Schedule?, last: OnboardingAnswers?) -> OnboardingAnswers {
+        var a = last ?? OnboardingAnswers()
+        a.step = 0
+        if !profile.name.isEmpty { a.name = profile.name }
+        if let gender = Gender(rawValue: profile.gender) { a.gender = gender }
+        if let cm = profile.heightCm { (a.heightFeet, a.heightInches) = feetAndInches(cm: cm) }
+        if let kg = profile.bodyMassKg { a.weightKg = kg }
+        if let experience = TrainingExperience.allCases.first(where: { $0.label == profile.experienceLevel }) { a.experience = experience }
+        if let schedule { a.daysPerWeek = schedule.gymDaysPerWeek }
+        return a
+    }
+
+    /// Whether every answer is the same, whichever question the user is on.
+    func sameAnswers(as other: OnboardingAnswers) -> Bool {
+        var a = self, b = other
+        a.name = trimmedName
+        b.name = other.trimmedName
+        a.step = 0
+        b.step = 0
+        return a == b
+    }
+
     /// The About you text the coach starts from. It leaves out the name, which is never sent.
     var aboutYou: String {
         var parts: [String] = []

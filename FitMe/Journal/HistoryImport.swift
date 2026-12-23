@@ -275,8 +275,6 @@ extension Journal {
         wipe(CoachProposal.self)
         wipe(GoalCheckpoint.self)
         wipe(CoachMemoryFact.self)
-        wipe(Routine.self)
-        wipe(BodyMeasurement.self)
     }
 
     private func validate(_ file: HistoryImport, catalog: [String: Exercise]) throws {

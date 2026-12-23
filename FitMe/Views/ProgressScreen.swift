@@ -361,7 +361,7 @@ struct ProgressScreen: View {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(Load.set(r.loadKg, r.reps)).font(Theme.Typography.dataStrong)
-                        if r.loadKg > 0 { Text("e1RM \(Load.kg(r.value))").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute) }
+                        if r.loadKg > 0 && !r.isBodyweight { Text("e1RM \(Load.kg(r.value))").font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute) }
                     }
                 }
             }

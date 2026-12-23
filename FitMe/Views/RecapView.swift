@@ -180,12 +180,11 @@ struct RecapView: View {
 
     private func recordRow(_ r: Metrics.Record) -> some View {
         let name = session.orderedEntries.first { $0.performedExercise?.key == r.exerciseKey }?.exerciseName ?? r.exerciseKey
-        let bodyweight = r.loadKg == 0
         return HStack(spacing: Theme.Spacing.m) {
             Image(systemName: "star.fill").foregroundStyle(Theme.Palette.signal)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(Theme.Typography.bodyStrong)
-                Text(bodyweight ? "\(r.reps) reps"
+                Text(r.loadKg == 0 || r.isBodyweight ? Load.set(r.loadKg, r.reps)
                      : "\(Load.set(r.loadKg, r.reps)) · e1RM \(Load.kg(r.value))")
                     .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
             }

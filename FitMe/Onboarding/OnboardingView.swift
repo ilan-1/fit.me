@@ -15,7 +15,10 @@ struct OnboardingView: View {
 
     @State private var stage: Stage = .welcome
     @State private var answers = OnboardingAnswers()
+    /// What the last finished onboarding saved.
     @State private var previous: OnboardingAnswers?
+    /// What the questions were filled in with when changing answers later.
+    @State private var shown: OnboardingAnswers?
     @State private var record: OnboardingRecord?
 
     var body: some View {
@@ -64,18 +67,18 @@ struct OnboardingView: View {
             record = r
         }
         var a = record?.answers ?? OnboardingAnswers()
-        if record?.answersData == nil, let previous {
+        if let profile = try? context.fetch(FetchDescriptor<Profile>()).first, !profile.isSample {
+            // Changing answers: always from what the app knows now, never from a half-finished earlier
+            // try, whose values can be out of date.
+            a = OnboardingAnswers.current(profile: profile, schedule: Journal(context: context).schedule(), last: previous)
+            shown = a
+        } else if record?.answersData == nil, let previous {
             a = previous
             a.step = 0
-        } else if record?.answersData == nil, let profile = try? context.fetch(FetchDescriptor<Profile>()).first, !profile.isSample {
-            // Redoing onboarding after the coach interview: start from what the profile has.
-            a.name = profile.name
-            if let cm = profile.heightCm { (a.heightFeet, a.heightInches) = OnboardingAnswers.feetAndInches(cm: cm) }
-            if let kg = profile.bodyMassKg { a.weightKg = kg }
         }
         answers = a
         // Signed in already, or halfway through: straight to the questions.
-        if account.isSignedIn || a.step > 0 || previous != nil { stage = .questions }
+        if account.isSignedIn || a.step > 0 || previous != nil || shown != nil { stage = .questions }
     }
 
     private func save() {
@@ -90,9 +93,14 @@ struct OnboardingView: View {
     private func finish(_ choice: Choice) {
         guard let record else { return }
         let journal = Journal(context: context)
-        journal.applyOnboarding(answers, previous: previous)
-        record.answers = answers
-        record.completedAt = journal.now()
+        if redoing, let shown, answers.sameAnswers(as: shown) {
+            // Nothing changed: the last finished onboarding stands.
+            context.delete(record)
+        } else {
+            journal.applyOnboarding(answers, previous: previous, shown: shown)
+            record.answers = answers
+            record.completedAt = journal.now()
+        }
         exploringSample = false
         redoing = false
         try? context.save()

@@ -5,7 +5,7 @@ import SwiftData
 /// recap can say "planned 10 kg × 10, did 10 kg × 7".
 ///
 /// Load is the total weight moved: two 10 kg dumbbells are logged as 20 kg.
-/// Bodyweight exercises store 0 kg.
+/// Bodyweight exercises store the added weight only: 0 kg without any.
 @Model
 final class WorkoutSet {
     @Attribute(.unique) var id: UUID
@@ -111,6 +111,14 @@ final class WorkoutSet {
         }
         guard status == .done, let load = actualLoadKg, let reps = actualReps else { return false }
         return reps < targetReps || load < targetLoadKg
+    }
+
+    /// The load to start the inputs at: the target, or for a body weight exercise planned without added
+    /// weight, what the last working set added, so it isn't dialled in again for every set.
+    var startingLoadKg: Double {
+        guard targetLoadKg == 0, setType == .working, !isTimed, let entry, entry.isStrength,
+              entry.performedExercise?.isBodyweight == true else { return targetLoadKg }
+        return entry.workingSets.last { $0.status == .done }?.actualLoadKg ?? 0
     }
 
     var targetsRevised: Bool {

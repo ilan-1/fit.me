@@ -51,7 +51,8 @@ struct CoachWorkoutTools {
 
     static let logDescription = """
     Save sets the user says they just did in today's workout. Saves at once (the user can Undo). exercise_key and \
-    set_label from the workout block; load_kg null = that set's target load; rir null if not said ("nothing left" = 0); \
+    set_label from the workout block; load_kg null = that set's target load, and for body weight \
+    exercises only the added weight, never the user's own weight; rir null if not said ("nothing left" = 0); \
     seconds only for timed sets. An already logged set is corrected.
     """
 
@@ -126,8 +127,8 @@ struct CoachWorkoutTools {
         guard let reps = item["reps"]?.intValue, (0...100).contains(reps) else {
             throw ToolInputError(message: "reps is required (0 to 100) for \(entry.exerciseName).")
         }
-        var load = item["load_kg"]?.doubleValue ?? set.targetLoadKg
-        if ex?.isBodyweight == true { load = 0 }
+        // Stretches and warm-up moves are never loaded; pull-ups and dips can have weight added.
+        let load = ex?.isBodyweight == true && ex?.kind != .strength ? 0 : item["load_kg"]?.doubleValue ?? set.targetLoadKg
         guard load >= 0, load <= 500 else { throw ToolInputError(message: "load_kg out of range.") }
         let rir = item["rir"]?.intValue.map { min(max($0, 0), 4) }
         if set.status == .done {
