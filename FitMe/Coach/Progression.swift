@@ -119,6 +119,8 @@ enum Progression {
                               evidence: [], principle: "autoregulation/first-exposure")
         }
 
+        // With added weight, a body weight exercise progresses like any loaded lift.
+        let isUnloaded = c.isBodyweight && last.load == 0
         let baseReps = c.planned?.reps ?? baseTarget(history)
         var evidence = [last.ref]
         let lastLine = describe(last)
@@ -134,8 +136,8 @@ enum Progression {
         // Back after a break: come in lighter.
         let days = JournalCalendar.calendar.dateComponents([.day], from: last.date, to: c.now).day ?? 0
         if days >= breakDays {
-            let load = c.isBodyweight ? 0 : roundDown(last.load * 0.9, step: c.stepKg, below: last.load)
-            let reps = c.isBodyweight ? max(1, Int(Double(last.minReps) * 0.8)) : baseReps
+            let load = isUnloaded ? 0 : roundDown(last.load * 0.9, step: c.stepKg, below: last.load)
+            let reps = isUnloaded ? max(1, Int(Double(last.minReps) * 0.8)) : baseReps
             return Suggestion(loadKg: load, reps: reps, sets: plannedSets, code: .reduce, direction: .down,
                               text: "It's been \(days / 7) weeks since you last did this, so come back about 10% lighter.",
                               evidence: evidence, principle: "detraining/return-after-break")
@@ -144,7 +146,7 @@ enum Progression {
         // Misses: how many sessions in a row fell short at this load or heavier.
         let misses = consecutiveMisses(history)
         if misses >= 4 {
-            let load = c.isBodyweight ? 0 : roundDown(last.load * 0.85, step: c.stepKg, below: last.load)
+            let load = isUnloaded ? 0 : roundDown(last.load * 0.85, step: c.stepKg, below: last.load)
             evidence = history.prefix(misses).map(\.ref)
             return Suggestion(loadKg: load, reps: baseReps, sets: max(2, plannedSets - 1), code: .deload, direction: .down,
                               text: "\(misses) sessions in a row short of target: take a lighter deload session, then build back up.",
@@ -152,7 +154,7 @@ enum Progression {
         }
         if misses >= 2 {
             evidence = history.prefix(misses).map(\.ref)
-            if c.isBodyweight {
+            if isUnloaded {
                 return Suggestion(loadKg: 0, reps: max(1, baseReps - 2), sets: plannedSets, code: .reduce, direction: .down,
                                   text: "Short of target twice in a row, so aim 2 reps lower and build back up.",
                                   evidence: evidence, principle: "progressive-overload/reset-after-two-misses")
@@ -163,7 +165,7 @@ enum Progression {
                               evidence: evidence, principle: "progressive-overload/reset-after-two-misses")
         }
         if misses == 1 {
-            if last.shortfall >= 0.25 && !c.isBodyweight {
+            if last.shortfall >= 0.25 && !isUnloaded {
                 let load = max(0, last.load - c.stepKg)
                 return Suggestion(loadKg: load, reps: baseReps, sets: plannedSets, code: .reduce, direction: .down,
                                   text: "Last time fell well short (\(lastLine)), so go one step lighter.",
@@ -230,7 +232,7 @@ enum Progression {
     /// Add load, or reps first when one load step is a big jump.
     private static func step(_ last: Exposure, baseReps: Int, sets: Int, steps: Int, context c: Context,
                              why: String, principle: String) -> Suggestion {
-        if c.isBodyweight || last.load == 0 {
+        if last.load == 0 {
             let reps = min(bodyweightRepCap, last.minReps + steps)
             if reps <= last.minReps {
                 return Suggestion(loadKg: 0, reps: reps, sets: sets, code: .repeat, direction: .same,

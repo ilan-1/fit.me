@@ -43,11 +43,20 @@ struct LoadRepsInputs: View {
     @Binding var load: Double
     @Binding var reps: Int
     let step: Double
-    let isBodyweight: Bool
+    let exercise: Exercise?
+
+    /// Stretches and warm-up moves are never loaded.
+    private var isLoadable: Bool { exercise?.kind ?? .strength == .strength }
+    private var isBodyweight: Bool { exercise?.isBodyweight ?? false }
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            if isBodyweight {
+            if isBodyweight && isLoadable {
+                // Pull-ups, dips: body weight, plus what hangs from the belt.
+                StepperBox(title: "Added weight", value: load > 0 ? "+\(Load.number(load))" : "BW", unit: load > 0 ? "kg" : nil,
+                           canDecrement: load > 0,
+                           decrement: { load = max(0, load - step) }, increment: { load += step })
+            } else if isBodyweight {
                 VStack(spacing: Theme.Spacing.xs) {
                     Text("Weight").eyebrow()
                     Text("BW").font(Theme.Typography.numeric).frame(minHeight: Theme.minTap)
@@ -267,7 +276,7 @@ struct SetEditor: View {
                 } else {
                     LoadRepsInputs(load: $load, reps: $reps,
                                    step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
-                                   isBodyweight: exercise?.isBodyweight ?? false)
+                                   exercise: exercise)
                 }
                 if set.setType == .working && set.entry?.isStrength == true { RIRPicker(value: $rir) }
                 Button("Save") {

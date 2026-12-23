@@ -328,7 +328,7 @@ struct CoachReadTools {
             guard !entries.isEmpty else { continue }
             let sets = entries.flatMap(\.orderedSets)
             let samples = sets.compactMap(\.sample).filter(\.counts)
-            let top = samples.max { (Metrics.score($0) ?? 0) < (Metrics.score($1) ?? 0) }
+            let top = samples.max { Metrics.ranks($1, above: $0) }
             let working = entries.flatMap(\.workingSets)
             let hit = !working.isEmpty && working.allSatisfy { w in
                 w.status == .done && (w.actualReps ?? 0) >= w.targetReps && (w.actualLoadKg ?? w.targetLoadKg) >= w.targetLoadKg - 0.01
@@ -402,7 +402,7 @@ struct CoachReadTools {
                 switch metric {
                 case "volume": return Metrics.volume(samples).kg
                 case "top_set": return samples.map(\.loadKg).max()
-                default: return samples.compactMap(Metrics.score).max()
+                default: return samples.max { Metrics.ranks($1, above: $0) }.flatMap(Metrics.score)
                 }
             }
             if metric == "top_set" { note = "Heaviest working set load per week, kg." }

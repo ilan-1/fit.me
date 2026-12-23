@@ -29,7 +29,7 @@ enum WorkoutCoachLine {
             return line + " First time: note how many reps you had left."
         }
         let diff = next.targetLoadKg - lastTop
-        if ex.isBodyweight || abs(diff) < 0.001 {
+        if abs(diff) < 0.001 {
             line += " Same load as last time."
         } else if diff > 0 {
             line += " Up \(Load.kg(diff)) from last time."
@@ -55,7 +55,7 @@ struct WorkoutNudge: Equatable, Identifiable {
 
     /// Rules, after a working set of a strength lift is logged or checked in:
     /// - beat or hit the target with 3 or more reps in reserve (or "too easy"): remaining sets one
-    ///   load step up (bodyweight: 2 more reps), unless a pain restriction or poor readiness holds it;
+    ///   load step up (bodyweight without added weight: 2 more reps), unless a pain restriction or poor readiness holds it;
     /// - 2 or more reps short of the target, or "too heavy" with reps short: remaining sets one step down;
     /// - otherwise nothing: normal sets get no chatter.
     /// Only sets still to do at the same target as the logged set change.
@@ -63,6 +63,8 @@ struct WorkoutNudge: Equatable, Identifiable {
         guard let entry = set.entry, entry.isStrength, !set.isTimed, set.setType == .working, set.status == .done,
               let reps = set.actualReps, let ex = entry.performedExercise else { return nil }
         let load = set.actualLoadKg ?? set.targetLoadKg
+        // With added weight, a body weight exercise changes in kg like any loaded lift.
+        let isUnloaded = ex.isBodyweight && load == 0
         let open = entry.workingSets.filter { $0.status == .toDo }
         guard !open.isEmpty else { return nil }
         let rir = set.repsInReserve
@@ -71,7 +73,7 @@ struct WorkoutNudge: Equatable, Identifiable {
         let rest = n == 1 ? "last set" : "remaining \(n) sets"
 
         if shortBy >= 2 || (tooHeavy && shortBy >= 1) {
-            if ex.isBodyweight {
+            if isUnloaded {
                 let newReps = max(1, reps)
                 guard newReps < (open.first?.targetReps ?? 0) else { return nil }
                 return WorkoutNudge(entryID: entry.id, setIDs: open.map(\.id), loadKg: 0, reps: newReps, direction: .down,
@@ -79,7 +81,7 @@ struct WorkoutNudge: Equatable, Identifiable {
                                     reason: "Set \(set.label) was \(shortBy) reps short")
             }
             let newLoad = max(0, ((load - step) / step).rounded() * step)
-            guard newLoad < (open.first?.targetLoadKg ?? 0) - 0.001, newLoad > 0 else { return nil }
+            guard newLoad < (open.first?.targetLoadKg ?? 0) - 0.001, newLoad > 0 || ex.isBodyweight else { return nil }
             return WorkoutNudge(entryID: entry.id, setIDs: open.map(\.id), loadKg: newLoad, reps: set.targetReps, direction: .down,
                                 text: "\(shortBy) short on set \(set.label). \(Load.set(newLoad, set.targetReps)) for the \(rest) keeps you near 1 in reserve?",
                                 reason: "Set \(set.label) was \(shortBy) reps short at \(Load.kg(load))")
@@ -89,7 +91,7 @@ struct WorkoutNudge: Equatable, Identifiable {
             return nil
         }
         if shortBy <= 0, let rir, rir >= 3, !holdIncrease {
-            if ex.isBodyweight {
+            if isUnloaded {
                 let newReps = set.targetReps + 2
                 return WorkoutNudge(entryID: entry.id, setIDs: open.map(\.id), loadKg: 0, reps: newReps, direction: .up,
                                     text: "Set \(set.label) felt easy (\(rir) in reserve). Go for \(newReps) reps on the \(rest)?",

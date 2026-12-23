@@ -7,7 +7,15 @@ extension Journal {
     /// a full-gym equipment profile. No sessions: the first week is planned with the coach, or by hand.
     /// A sample user is removed first. Run again from Settings, it updates the profile and schedule and
     /// keeps history; the goal is replaced only while it is still the onboarding one.
-    func applyOnboarding(_ a: OnboardingAnswers, previous: OnboardingAnswers? = nil) {
+    ///
+    /// `previous` is what the last finished onboarding saved. `shown` is what the questions were filled in
+    /// with this time: an answer that is still the same is left alone, so nothing newer or more exact
+    /// (183 cm is shown as 6 ft 0 in) is overwritten.
+    func applyOnboarding(_ a: OnboardingAnswers, previous: OnboardingAnswers? = nil, shown: OnboardingAnswers? = nil) {
+        if let shown, a.sameAnswers(as: shown) { return }
+        func changed<T: Equatable>(_ answer: KeyPath<OnboardingAnswers, T>) -> Bool {
+            shown.map { $0[keyPath: answer] != a[keyPath: answer] } ?? true
+        }
         if (try? context.fetch(FetchDescriptor<Profile>()))?.first?.isSample == true {
             clearForOnboarding()
             try? context.save()
@@ -26,15 +34,15 @@ extension Journal {
             profile = Profile(aboutYou: a.aboutYou, experienceLevel: "", createdAt: now())
             context.insert(profile)
         }
-        profile.name = a.trimmedName
-        profile.gender = a.gender?.rawValue ?? ""
-        profile.heightCm = a.heightCm
-        profile.bodyMassKg = a.weightKg
-        profile.experienceLevel = a.experience?.label ?? ""
+        if changed(\.trimmedName) { profile.name = a.trimmedName }
+        if changed(\.gender) { profile.gender = a.gender?.rawValue ?? "" }
+        if changed(\.heightCm) { profile.heightCm = a.heightCm }
+        if changed(\.weightKg) { profile.bodyMassKg = a.weightKg }
+        if changed(\.experience) { profile.experienceLevel = a.experience?.label ?? "" }
 
         let days = min(max(a.daysPerWeek, 1), 6)
         if let s = schedule() {
-            if s.gymDaysPerWeek != days {
+            if changed(\.daysPerWeek), s.gymDaysPerWeek != days {
                 s.gymDaysPerWeek = days
                 s.preferredDays = OnboardingAnswers.defaultDays(days)
             }
@@ -51,7 +59,7 @@ extension Journal {
         }
 
         var targets: [UUID] = []
-        if let goal = a.goal {
+        if let goal = a.goal, changed(\.goal) || (changed(\.daysPerWeek) && activeGoal() != nil) {
             let current = activeGoal()
             if current == nil || current?.reason == Self.onboardingGoalReason {
                 if let current { current.status = .replaced }
@@ -124,8 +132,24 @@ extension Journal {
         }
     }
 
-    /// Removes everything but the exercise catalog, Apple Health activities and the
-    /// onboarding record, so onboarding starts from a clean journal.
+    /// Erase training data in Settings: the whole journal, the coach's conversation, proposals and memory,
+    /// and the finished onboarding. The exercise library and Apple Health activities stay.
+    func eraseTrainingData() {
+        clearForOnboarding()
+        CoachThreadStore(context: context).clear()
+        func wipe<T: PersistentModel>(_ type: T.Type) {
+            for item in (try? context.fetch(FetchDescriptor<T>())) ?? [] { context.delete(item) }
+        }
+        wipe(OnboardingRecord.self)
+        wipe(CoachProposal.self)
+        wipe(GoalCheckpoint.self)
+        wipe(CoachMemoryFact.self)
+        try? context.save()
+    }
+
+    /// Removes everything the user (or the sample user) logged and planned, routines and body weights
+    /// included, so onboarding starts from a clean journal. The exercise catalog, Apple Health activities,
+    /// the onboarding record and the coach's own records stay.
     func clearForOnboarding() {
         func wipe<T: PersistentModel>(_ type: T.Type, keep: (T) -> Bool = { _ in false }) {
             for item in (try? context.fetch(FetchDescriptor<T>())) ?? [] where !keep(item) {
@@ -142,6 +166,8 @@ extension Journal {
         wipe(EquipmentProfile.self)
         wipe(Restriction.self)
         wipe(Profile.self)
+        wipe(Routine.self)
+        wipe(BodyMeasurement.self)
         wipe(CoachReminder.self)
         wipe(ChangeRecord.self) { $0.journalAction == .importActivity }
     }

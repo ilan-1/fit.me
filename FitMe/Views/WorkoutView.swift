@@ -308,7 +308,7 @@ struct WorkoutView: View {
                 } else {
                     LoadRepsInputs(load: $load, reps: $reps,
                                    step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
-                                   isBodyweight: exercise?.isBodyweight ?? false)
+                                   exercise: exercise)
                 }
                 HStack(spacing: Theme.Spacing.s) {
                     Button(logLabel(next, in: entry)) { log(next, in: entry) }
@@ -606,7 +606,7 @@ struct WorkoutView: View {
     private func syncInputs() {
         holdEnd = nil
         guard let next = entry?.nextSet else { return }
-        load = next.targetLoadKg
+        load = next.startingLoadKg
         reps = next.targetReps
         seconds = max(5, next.targetSeconds)
         distanceKm = 0
