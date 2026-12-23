@@ -65,7 +65,7 @@ struct MoveSessionSheet: View {
                            displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .tint(Theme.Palette.signal)
-                    .environment(\.calendar, JournalCalendar.calendar)
+                    .environment(\.calendar, pickerCalendar)
                 Button("Move to \(date.formatted(.dateTime.weekday(.abbreviated).day().month()))") {
                     Journal(context: context).moveSession(session, to: date, actor: .user, reason: "")
                     try? context.save()
@@ -82,6 +82,15 @@ struct MoveSessionSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.large])
+    }
+
+    /// Monday first like the rest of the app. The ISO 8601 calendar itself would head the month "2026 December".
+    private var pickerCalendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.locale = .current
+        c.timeZone = .current
+        c.firstWeekday = JournalCalendar.calendar.firstWeekday
+        return c
     }
 
     private var unchanged: Bool {

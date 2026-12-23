@@ -66,16 +66,23 @@ struct WorkoutView: View {
             // One exercise per page: swipe left for the next, right for the previous.
             TabView(selection: $current) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                    ScrollView {
-                        VStack(spacing: Theme.Spacing.s) {
-                            exerciseCard(e)
-                            setsCard(e)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: Theme.Spacing.s) {
+                                exerciseCard(e)
+                                setsCard(e)
+                            }
+                            .padding(.horizontal, Theme.Spacing.l)
+                            .padding(.vertical, 6)
                         }
-                        .padding(.horizontal, Theme.Spacing.l)
-                        .padding(.vertical, Theme.Spacing.s)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
+                        // On a small iPhone the sets can run past the fold: keep the next one in view.
+                        .onChange(of: e.nextSet?.id) { _, next in
+                            guard let next else { return }
+                            Task { withAnimation { proxy.scrollTo(next) } }
+                        }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollDismissesKeyboard(.interactively)
                     .tag(i)
                 }
             }
@@ -246,7 +253,7 @@ struct WorkoutView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .foregroundStyle(Theme.Palette.ink)
-            .frame(minHeight: 28)
+            .frame(minHeight: 24)
         }
         .accessibilityLabel("Exercise \(index + 1) of \(entries.count). Jump to another")
     }

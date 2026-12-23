@@ -199,7 +199,7 @@ struct SetCell: View {
             }
         }
         .padding(.horizontal, 6)
-        .frame(minHeight: 36)
+        .frame(minHeight: 31)
         .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         .overlay {
             if isNext { RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.ink) }
