@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// The active workout: one exercise at a time, set by set. Logging a set saves
-/// at once and starts the rest timer.
+/// at once and starts the rest timer. The weight, reps and Log button stay at the bottom of the
+/// screen; the exercise and its sets are above them.
 struct WorkoutView: View {
     @Environment(\.modelContext) private var context
     @Environment(ChatGPTAccount.self) private var account
@@ -13,7 +14,7 @@ struct WorkoutView: View {
     /// Called with true when the workout was finished, false when the user stepped back.
     var onClose: (Bool) -> Void
 
-    @State private var current = 0
+    @State private var current: Int
     @State private var load: Double = 0
     @State private var reps = 0
     @State private var seconds = 30
@@ -21,7 +22,7 @@ struct WorkoutView: View {
     /// A running countdown for a hold or a cardio piece.
     @State private var holdEnd: Date?
     @State private var restEnd: Date?
-    @State private var restLength: TimeInterval = 90
+    @State private var restLength: TimeInterval
     @State private var editing: Presented<WorkoutSet>?
     @State private var finishing = false
     @State private var finishSkip: SkipReason = .notDone
@@ -39,6 +40,21 @@ struct WorkoutView: View {
     @AppStorage(WorkoutPrefs.keepAwakeKey) private var keepAwake = true
     @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
 
+    /// Opens where the user left this workout, with its timers still running; else at the first
+    /// exercise not done.
+    init(session: Session, onClose: @escaping (Bool) -> Void) {
+        self.session = session
+        self.onClose = onClose
+        let entries = session.orderedEntries
+        let place = WorkoutPlace.load(for: session.id)
+        _current = State(initialValue: entries.firstIndex { $0.id == place?.entryID }
+                         ?? entries.firstIndex { !$0.isComplete } ?? 0)
+        _restEnd = State(initialValue: place?.restEnd)
+        _restLength = State(initialValue: place?.restLength ?? 90)
+        _holdEnd = State(initialValue: place?.holdEnd)
+        _seconds = State(initialValue: place?.holdSeconds ?? 30)
+    }
+
     private var journal: Journal { Journal(context: context) }
     private var entries: [ExerciseEntry] { session.orderedEntries }
     private var entry: ExerciseEntry? { entries.indices.contains(current) ? entries[current] : nil }
@@ -50,35 +66,57 @@ struct WorkoutView: View {
             // One exercise per page: swipe left for the next, right for the previous.
             TabView(selection: $current) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                    ScrollView {
-                        VStack(spacing: Theme.Spacing.m) {
-                            exerciseCard(e)
-                            logCard(e)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: Theme.Spacing.s) {
+                                exerciseCard(e)
+                                setsCard(e)
+                            }
+                            .padding(.horizontal, Theme.Spacing.l)
+                            .padding(.vertical, 6)
                         }
-                        .padding(.horizontal, Theme.Spacing.l)
-                        .padding(.vertical, Theme.Spacing.m)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
+                        // On a small iPhone the sets can run past the fold: keep the next one in view.
+                        .onChange(of: e.nextSet?.id) { _, next in
+                            guard let next else { return }
+                            Task {
+                                // "Reps left?" comes in with the same tap and would cancel the scroll: let it land first.
+                                try? await Task.sleep(for: .milliseconds(150))
+                                withAnimation { proxy.scrollTo(next) }
+                            }
+                        }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollDismissesKeyboard(.interactively)
                     .tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .onChange(of: current) { syncInputs() }
+            if let entry { logPanel(entry) }
         }
         .background(Theme.Palette.background)
         .sensoryFeedback(.success, trigger: loggedCount) { _, _ in haptics }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            RestAlert.shared.workoutOnScreen = false
+        }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = keepAwake
+            RestAlert.shared.workoutOnScreen = true
             journal.start(session)
             try? context.save()
-            current = entries.firstIndex { !$0.isComplete } ?? 0
             setUpCoach()
-            syncInputs()
+            if holdEnd == nil { syncInputs() }
+            keepPlace()
         }
+        .task(id: restEnd) { await alertWhenRestEnds() }
+        .onChange(of: restEnd) { keepPlace() }
+        .onChange(of: holdEnd) { keepPlace() }
         .task { await checkCoachModel() }
-        .onChange(of: current) { link?.currentEntryID = entry?.id }
+        .onChange(of: current) {
+            link?.currentEntryID = entry?.id
+            keepPlace()
+        }
         .onChange(of: agent?.changeTick) { coachChanged() }
         .sheet(isPresented: $coachSheet) {
             if let agent { WorkoutCoachSheet(agent: agent, session: session, send: askCoach) }
@@ -87,9 +125,10 @@ struct WorkoutView: View {
         .sheet(isPresented: $finishing) {
             FinishSheet(session: session) { effort in
                 journal.finish(session, effort: effort, skipRemainingAs: finishSkip, note: finishNote)
-                try? context.save()
-                finishing = false
-                onClose(true)
+                close(finished: true)
+            } onDiscard: {
+                journal.discard(session)
+                close(finished: false)
             }
         }
     }
@@ -164,7 +203,8 @@ struct WorkoutView: View {
         let blockEntries = entries.filter { $0.block == entry.block }
         let place = (blockEntries.firstIndex { $0.id == entry.id } ?? 0) + 1
         let index = entries.firstIndex { $0.id == entry.id } ?? 0
-        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        let checkIn = entry.workingSets.first { $0.id == checkInSetID }
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: Self.icon(entry.block)).foregroundStyle(Theme.Palette.signalText)
                 Text("\(entry.block.label) · \(place) of \(blockEntries.count)\(entry.isSwapped ? " · swapped" : "")")
@@ -173,8 +213,10 @@ struct WorkoutView: View {
             }
             .font(Theme.Typography.caption)
             .foregroundStyle(Theme.Palette.mute)
-            Text(entry.exerciseName).font(Theme.Typography.title).lineLimit(2).minimumScaleFactor(0.8)
-            if !entry.note.isEmpty {
+            Text(entry.exerciseName).font(Theme.Typography.heading).lineLimit(2).minimumScaleFactor(0.8)
+            if checkIn != nil {
+                // The question after a set takes the place of the cue and the coach line.
+            } else if !entry.note.isEmpty {
                 Label(entry.note, systemImage: "quote.bubble").font(Theme.Typography.caption).lineLimit(2)
             } else if let cue = exercise?.cue, !cue.isEmpty {
                 Text(cue).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute).lineLimit(2)
@@ -183,15 +225,22 @@ struct WorkoutView: View {
                 infoBox("Target", shown.map { entry.workingSets.count > 1 ? "\(entry.workingSets.count) × \($0.targetText)" : $0.targetText } ?? "–")
                 infoBox("Last time", exercise.flatMap { journal.lastTime(exerciseKey: $0.key, before: session.date) } ?? "First time")
             }
-            if let line = WorkoutCoachLine.text(for: entry, journal: journal, changeReason: todaysChangeReason(entry)) {
+            if let checkIn {
+                SetCheckInRow(set: checkIn, onPick: { self.checkIn(checkIn, rir: $0, tooHeavy: $1) }, onDismiss: { checkInSetID = nil })
+            } else if let line = WorkoutCoachLine.text(for: entry, journal: journal, changeReason: todaysChangeReason(entry)) {
                 WorkoutCoachLineView(text: line, onTap: agent == nil ? nil : { coachSheet = true })
+            }
+            if let nudge, nudge.entryID == entry.id {
+                NudgeCard(nudge: nudge, appliedText: nudgeRecord.map { _ in appliedText(nudge) }, canAsk: agent != nil,
+                          onApply: { applyNudge(nudge) }, onKeep: { self.nudge = nil },
+                          onUndo: undoNudge, onAsk: { askCoach("Why \(nudge.text.lowercased())") })
             }
             WorkoutCoachStrip(agent: agent, session: session, current: entry, send: askCoach,
                               onOpen: { coachSheet = true },
                               onFinish: { startFinish(.notDone, note: $0) },
                               onStopExercise: stopCurrentExercise)
         }
-        .card()
+        .card(padding: Theme.Spacing.m)
     }
 
     /// "3 / 9" that opens a list of every exercise, to jump without swiping.
@@ -208,34 +257,38 @@ struct WorkoutView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .foregroundStyle(Theme.Palette.ink)
-            .frame(minHeight: 28)
+            .frame(minHeight: 24)
         }
         .accessibilityLabel("Exercise \(index + 1) of \(entries.count). Jump to another")
     }
 
-    /// The sets, the inputs and Log set.
-    private func logCard(_ entry: ExerciseEntry) -> some View {
-        let exercise = entry.performedExercise
+    /// Every set, two in a row; tap one already logged to correct it.
+    private func setsCard(_ entry: ExerciseEntry) -> some View {
         let next = entry.nextSet
-        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            VStack(spacing: 0) {
-                ForEach(entry.orderedSets, id: \.id) { set in
-                    SetRow(set: set, isNext: set.id == next?.id)
-                        .onTapGesture { if set.status != .toDo { editing = Presented(set) } }
-                        .accessibilityAddTraits(set.status != .toDo ? .isButton : [])
-                    if set.id != entry.orderedSets.last?.id { Divider() }
+        let sets = entry.orderedSets
+        // Not lazy: scrolling to a row that is not built yet moves the pager sideways instead of the list.
+        return Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+            ForEach(Array(stride(from: 0, to: sets.count, by: 2)), id: \.self) { row in
+                GridRow {
+                    ForEach(sets[row..<min(row + 2, sets.count)], id: \.id) { set in
+                        SetCell(set: set, isNext: set.id == next?.id)
+                            .onTapGesture { if set.status != .toDo { editing = Presented(set) } }
+                            .accessibilityAddTraits(set.status != .toDo ? .isButton : [])
+                    }
+                    if row + 1 == sets.count {
+                        Color.clear.gridCellUnsizedAxes(.vertical)
+                    }
                 }
             }
+        }
+        .card(padding: Theme.Spacing.s)
+    }
 
-            if let id = checkInSetID, let set = entry.workingSets.first(where: { $0.id == id }) {
-                SetCheckInRow(set: set, onPick: { checkIn(set, rir: $0, tooHeavy: $1) }, onDismiss: { checkInSetID = nil })
-            }
-            if let nudge, nudge.entryID == entry.id {
-                NudgeCard(nudge: nudge, appliedText: nudgeRecord.map { _ in appliedText(nudge) }, canAsk: agent != nil,
-                          onApply: { applyNudge(nudge) }, onKeep: { self.nudge = nil },
-                          onUndo: undoNudge, onAsk: { askCoach("Why \(nudge.text.lowercased())") })
-            }
-
+    /// Rest, the inputs and Log set, always on screen under the exercise.
+    private func logPanel(_ entry: ExerciseEntry) -> some View {
+        let exercise = entry.performedExercise
+        let next = entry.nextSet
+        return VStack(spacing: Theme.Spacing.s) {
             if let restEnd { restBar(restEnd) }
 
             if let next {
@@ -246,7 +299,7 @@ struct WorkoutView: View {
                     } else {
                         Button {
                             holdEnd = .now.addingTimeInterval(TimeInterval(seconds))
-                            restEnd = nil
+                            rest(until: nil)
                         } label: {
                             Label("Start \(Load.duration(seconds)) timer", systemImage: "timer")
                         }
@@ -257,26 +310,11 @@ struct WorkoutView: View {
                                    step: profiles.first?.step(for: exercise?.equipment ?? []) ?? 2.5,
                                    isBodyweight: exercise?.isBodyweight ?? false)
                 }
-                Button(logLabel(next, in: entry)) { log(next, in: entry) }
-                    .buttonStyle(PrimaryButtonStyle.signal)
-                HStack {
-                    Menu("Skip set") {
-                        ForEach(SkipReason.allCases, id: \.self) { reason in
-                            Button(reason.label) {
-                                journal.skip(next, reason: reason)
-                                try? context.save()
-                                syncInputs()
-                            }
-                        }
-                    }
-                    Spacer()
-                    Button("Add a set") {
-                        journal.addSet(to: entry)
-                        try? context.save()
-                    }
+                HStack(spacing: Theme.Spacing.s) {
+                    Button(logLabel(next, in: entry)) { log(next, in: entry) }
+                        .buttonStyle(PrimaryButtonStyle.signal)
+                    setMenu(next, in: entry)
                 }
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Palette.mute)
             } else if let nextIndex = nextIncompleteIndex {
                 Button("Next exercise: \(entries[nextIndex].exerciseName)") {
                     withAnimation { current = nextIndex }
@@ -287,7 +325,35 @@ struct WorkoutView: View {
                     .buttonStyle(PrimaryButtonStyle.signal)
             }
         }
-        .card()
+        .padding(.horizontal, Theme.Spacing.l)
+        .padding(.vertical, Theme.Spacing.s)
+        .background(Theme.Palette.card)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    /// Skip this set, or add one more.
+    private func setMenu(_ next: WorkoutSet, in entry: ExerciseEntry) -> some View {
+        Menu {
+            Menu("Skip set \(next.label)") {
+                ForEach(SkipReason.allCases, id: \.self) { reason in
+                    Button(reason.label) {
+                        journal.skip(next, reason: reason)
+                        try? context.save()
+                        syncInputs()
+                    }
+                }
+            }
+            Button("Add a set", systemImage: "plus") {
+                journal.addSet(to: entry)
+                try? context.save()
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .frame(width: Theme.minTap + 6, height: Theme.minTap + 6)
+                .foregroundStyle(Theme.Palette.ink)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
+        }
+        .accessibilityLabel("Skip or add a set")
     }
 
     private func infoBox(_ title: String, _ value: String) -> some View {
@@ -298,7 +364,8 @@ struct WorkoutView: View {
                 .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.m)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
         .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
     }
 
@@ -310,14 +377,13 @@ struct WorkoutView: View {
                     .font(Theme.Typography.dataStrong)
                 ProgressView(value: restLength > 0 ? left / restLength : 0)
                     .tint(Theme.Palette.accent)
-                Button("+15 s") {
-                    restEnd = max(end, .now).addingTimeInterval(15)
-                    restLength += 15
-                }
-                Button("Skip") { restEnd = nil }
+                Button("+15 s") { rest(until: max(end, .now).addingTimeInterval(15), length: restLength + 15) }
+                    .frame(minHeight: Theme.minTap)
+                Button("Skip") { rest(until: nil) }
+                    .frame(minHeight: Theme.minTap)
             }
             .font(Theme.Typography.caption)
-            .padding(Theme.Spacing.m)
+            .padding(.horizontal, Theme.Spacing.m)
             .background(Theme.Palette.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         }
     }
@@ -387,12 +453,56 @@ struct WorkoutView: View {
         }
         // Stretches have no rest; per-side holds go straight to the other side.
         if entry.restSeconds > 0 && (entry.isStrength || !entry.isComplete) {
-            restLength = TimeInterval(entry.restSeconds)
-            restEnd = .now.addingTimeInterval(restLength)
+            let length = TimeInterval(entry.restSeconds)
+            rest(until: .now.addingTimeInterval(length), length: length)
         } else {
-            restEnd = nil
+            rest(until: nil)
         }
         syncInputs()
+    }
+
+    // MARK: Rest and place
+
+    /// Starts, moves or (with nil) ends the rest, and its alert with it.
+    private func rest(until end: Date?, length: TimeInterval? = nil) {
+        restEnd = end
+        if let length { restLength = length }
+        guard let end else {
+            RestAlert.shared.cancel()
+            return
+        }
+        RestAlert.shared.schedule(at: end, next: upNext)
+    }
+
+    /// "Next: Back squat · set 2 · 55 kg × 8", for the notification.
+    private var upNext: String? {
+        guard let e = entry?.isComplete == false ? entry : nextIncompleteIndex.map({ entries[$0] }), let set = e.nextSet else { return nil }
+        return "Next: \(e.exerciseName) · set \(set.label) · \(set.targetText)"
+    }
+
+    /// Waits for the rest on screen to end, then sounds the alert. With the app in the background
+    /// the notification does it instead.
+    private func alertWhenRestEnds() async {
+        guard let end = restEnd else { return }
+        let wait = end.timeIntervalSinceNow
+        guard wait > 0 else { return }
+        try? await Task.sleep(for: .seconds(wait))
+        guard !Task.isCancelled, end.timeIntervalSinceNow > -2,
+              UIApplication.shared.applicationState == .active else { return }
+        RestAlert.shared.play()
+    }
+
+    private func keepPlace() {
+        guard session.status == .inProgress else { return }
+        WorkoutPlace(sessionID: session.id, entryID: entry?.id, restEnd: restEnd, restLength: restLength,
+                     holdEnd: holdEnd, holdSeconds: holdEnd == nil ? nil : seconds).save()
+    }
+
+    private func close(finished: Bool) {
+        WorkoutPlace.clear(for: session.id)
+        try? context.save()
+        finishing = false
+        onClose(finished)
     }
 
     private func startFinish(_ skip: SkipReason = .notDone, note: String = "") {
@@ -411,9 +521,8 @@ struct WorkoutView: View {
         }
         link?.restSecondsLeft = { restEnd.map { max(0, Int($0.timeIntervalSinceNow)) } }
         link?.extendRest = { seconds in
-            let end = max(restEnd ?? .now, .now)
-            restEnd = end.addingTimeInterval(TimeInterval(seconds))
-            restLength = max(restLength, restEnd!.timeIntervalSinceNow)
+            let end = max(restEnd ?? .now, .now).addingTimeInterval(TimeInterval(seconds))
+            rest(until: end, length: max(restLength, end.timeIntervalSinceNow))
         }
         guard agent == nil, account.isSignedIn, CoachAgent.isAvailable(for: account.activeModel) else { return }
         agent = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "workout"), health: health)
@@ -509,15 +618,39 @@ struct WorkoutView: View {
     }
 }
 
-/// Ask for effort and save. Sets not done are saved as skipped.
+/// Ask for effort and save. Sets not done are saved as skipped. With nothing done there is nothing
+/// to save, so the workout goes back in the plan instead.
 struct FinishSheet: View {
     let session: Session
     let onSave: (Int?) -> Void
+    let onDiscard: () -> Void
+    @Environment(\.dismiss) private var dismiss
     @State private var effort: Int?
 
     var body: some View {
-        let left = session.strengthEntries.flatMap(\.workingSets).filter { $0.status == .toDo }.count
+        Group {
+            if session.hasTraining { finish } else { nothingDone }
+        }
+        .padding(Theme.Spacing.xl)
+        .presentationDetents([.medium])
+    }
+
+    private var nothingDone: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            Text("Nothing to save yet").font(Theme.Typography.title)
+            Text("You haven't logged a working set, so this workout won't count towards your week. Put it back in your plan to do it another time.")
+                .foregroundStyle(Theme.Palette.mute)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Put back in plan", action: onDiscard)
+                .buttonStyle(PrimaryButtonStyle())
+            Button("Keep training") { dismiss() }
+                .buttonStyle(GhostButtonStyle())
+        }
+    }
+
+    private var finish: some View {
+        let left = session.strengthEntries.flatMap(\.workingSets).filter { $0.status == .toDo }.count
+        return VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             Text("Finish workout").font(Theme.Typography.title)
             if left > 0 {
                 Text("\(left) working \(left == 1 ? "set is" : "sets are") not done. They'll be saved as skipped, and every set you logged is kept.")
@@ -541,7 +674,5 @@ struct FinishSheet: View {
             Button("Save workout") { onSave(effort) }
                 .buttonStyle(PrimaryButtonStyle())
         }
-        .padding(Theme.Spacing.xl)
-        .presentationDetents([.medium])
     }
 }

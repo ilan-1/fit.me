@@ -268,7 +268,7 @@ final class CoachChat {
             goal: blocks.goal(),
             request: .init(text: text, localTime: Self.time.string(from: now())),
             aboutYou: profile.map {
-                .init(aboutYou: $0.aboutYou, experienceLevel: $0.experienceLevel,
+                .init(aboutYou: $0.withoutName($0.aboutYou), experienceLevel: $0.experienceLevel,
                       gymDaysPerWeek: schedule?.gymDaysPerWeek, sessionLengthMin: schedule?.sessionLengthMin,
                       otherSports: schedule?.otherSports.map { $0.isMain ? "\($0.name) (main sport)" : $0.name } ?? [])
             },

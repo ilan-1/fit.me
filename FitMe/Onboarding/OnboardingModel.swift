@@ -115,12 +115,10 @@ struct OnboardingAnswers: Codable, Equatable {
         return (total / 12, total % 12)
     }
 
-    /// The About you text the coach starts from.
+    /// The About you text the coach starts from. It leaves out the name, which is never sent.
     var aboutYou: String {
         var parts: [String] = []
-        let who = [trimmedName.isEmpty ? nil : trimmedName,
-                   gender.flatMap { $0 == .other ? nil : $0.label.lowercased() }].compactMap { $0 }
-        if !who.isEmpty { parts.append(who.joined(separator: ", ")) }
+        if let gender, gender != .other { parts.append(gender.label) }
         parts.append("\(heightFeet) ft \(heightInches) in (\(Int(heightCm.rounded())) cm), \(Load.kg(weightKg))")
         var text = parts.joined(separator: ". ") + "."
         if let experience { text += " Gym experience: \(experience.label.lowercased())." }

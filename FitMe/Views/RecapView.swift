@@ -1,8 +1,9 @@
 import SwiftData
 import SwiftUI
 
-/// Recap after a workout, and the detail view for any past day. Every logged set
-/// can be edited here; each edit lands in "Changes and why".
+/// Recap after a workout, and the detail view for any day in Plan. Every logged set
+/// can be edited here; each edit lands in "Changes and why". A workout still to do shows what is
+/// planned instead, and can be started, moved or deleted.
 struct RecapView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -15,13 +16,19 @@ struct RecapView: View {
     @State private var records: [Metrics.Record] = []
     @State private var repeating = false
     @State private var savedRoutine = false
+    @State private var workout: Presented<Session>?
+    @State private var moving = false
+    @State private var confirmDelete = false
 
     private var journal: Journal { Journal(context: context) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                if session.kind == .gym {
+                if isUpcoming {
+                    PlannedWorkoutCard(session: session, onStart: start, onMove: { moving = true })
+                    SessionOutline(session: session).card()
+                } else if session.kind == .gym {
                     summary
                     if !records.isEmpty {
                         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -35,8 +42,16 @@ struct RecapView: View {
                 } else {
                     ActivityRow(session: session).card()
                 }
-                sectionLabel("Changes and why")
-                changeList.card()
+                if !isUpcoming || !changes.isEmpty {
+                    sectionLabel("Changes and why")
+                    changeList.card()
+                }
+                if isUpcoming {
+                    Button("Delete workout", role: .destructive) { confirmDelete = true }
+                        .font(Theme.Typography.bodyStrong)
+                        .foregroundStyle(Theme.Palette.danger)
+                        .frame(maxWidth: .infinity, minHeight: Theme.minTap)
+                }
                 if showsDone {
                     Button("Back to Home") { dismiss() }
                         .buttonStyle(GhostButtonStyle())
@@ -53,6 +68,16 @@ struct RecapView: View {
                 WorkoutBuilderView(mode: .plan, startTitle: session.title, startItems: journal.routineItems(from: session))
             }
         }
+        .sheet(isPresented: $moving, onDismiss: reload) { MoveSessionSheet(session: session) }
+        .fullScreenCover(item: $workout, onDismiss: reload) { item in
+            WorkoutView(session: item.value) { _ in workout = nil }
+        }
+        .confirmationDialog("Delete \(session.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete workout", role: .destructive, action: delete)
+        } message: {
+            Text(isUpcoming ? "It comes off your plan."
+                 : "Its sets no longer count towards your history, records, totals or streak.")
+        }
         .toolbar {
             if session.kind == .gym {
                 ToolbarItem(placement: .primaryAction) {
@@ -67,12 +92,35 @@ struct RecapView: View {
                         }
                         .disabled(savedRoutine)
                         Button("Repeat on a day", systemImage: "calendar.badge.plus") { repeating = true }
+                        Button("Delete workout", systemImage: "trash", role: .destructive) { confirmDelete = true }
                     } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("More")
                 }
             }
         }
         .onAppear(perform: reload)
+    }
+
+    /// A gym workout still to do, under way or missed: nothing to recap yet.
+    private var isUpcoming: Bool { session.kind == .gym && !session.status.isFinished }
+
+    /// Training happens today: a workout planned for another day moves here first.
+    private func start() {
+        if session.status != .inProgress {
+            let today = AppClock.now
+            if session.status == .missed || !JournalCalendar.calendar.isDate(session.date, inSameDayAs: today) {
+                guard journal.moveSession(session, to: today, actor: .user, reason: "Started today") else { return }
+                try? context.save()
+            }
+        }
+        workout = Presented(session)
+    }
+
+    private func delete() {
+        WorkoutPlace.clear(for: session.id)
+        journal.deleteSession(session)
+        try? context.save()
+        dismiss()
     }
 
     private func reload() {
@@ -260,6 +308,7 @@ struct RecapView: View {
         case .setReminder: return "Reminder set"
         case .moveSession: return "Moved to another day"
         case .planWorkout: return "Planned by you"
+        case .discardSession: return "Put back in the plan"
         case .logWorkout: return "Logged by hand"
         case .importActivity: return c.reason
         case .undo: return "Undid a change"

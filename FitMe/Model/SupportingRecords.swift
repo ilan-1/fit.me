@@ -214,7 +214,7 @@ final class Profile {
     var preferences: String = ""
     /// Past best lifts with roughly when ("Bench 80 kg × 5, about a year ago").
     var pastBests: String = ""
-    /// First name from onboarding, for "Hi Ilan" on Home.
+    /// First name from onboarding, for "Hi Ilan" on Home. Stays on the phone: the coach never gets it.
     var name: String = ""
     /// "male", "female", "other" or "" when not said.
     var gender: String = ""
@@ -225,6 +225,20 @@ final class Profile {
     /// The sample user's profile starts with this, so the app can tell it from a real one.
     static let samplePrefix = "Sample profile."
     var isSample: Bool { aboutYou.hasPrefix(Self.samplePrefix) }
+
+    /// Free text about the user as the coach gets it: without their name, which is never sent.
+    func withoutName(_ text: String) -> String { Self.withoutName(text, name: name) }
+
+    /// Drops a leading "Ilan, " (how onboarding used to open About you) and calls the user
+    /// "the user" anywhere else. Whole words with the same capitals only.
+    static func withoutName(_ text: String, name: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return text }
+        let word = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: name) + "(?![\\p{L}\\p{N}])"
+        return text
+            .replacingOccurrences(of: "^" + word + "[,.] *", with: "", options: .regularExpression)
+            .replacingOccurrences(of: word, with: "the user", options: .regularExpression)
+    }
 
     init(aboutYou: String, experienceLevel: String, createdAt: Date = .now) {
         self.aboutYou = aboutYou

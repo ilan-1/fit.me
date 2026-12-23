@@ -183,6 +183,8 @@ enum JournalAction: String, Codable {
     case logBody = "log_body"
     case editProfile = "edit_profile"
     case moveSession = "move_session"
+    case deleteSession = "delete_session"
+    case discardSession = "discard_session"
     case createExercise = "create_exercise"
     case editExercise = "edit_exercise"
     case planWorkout = "plan_workout"

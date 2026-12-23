@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage(CoachTone.storageKey) private var tone = CoachTone.direct.rawValue
     @AppStorage(WorkoutPrefs.keepAwakeKey) private var keepAwake = true
     @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
+    @AppStorage(WorkoutPrefs.restAlertKey) private var restAlert = true
     @AppStorage(CoachLabTools.flagKey) private var coachLab = false
     @AppStorage(CoachAgent.enabledKey) private var agentCoach = true
     @AppStorage(CoachApplyMode.storageKey) private var applyMode = CoachApplyMode.askFirst.rawValue
@@ -166,11 +167,14 @@ struct SettingsView: View {
             Group {
                 Toggle("Keep screen on during workouts", isOn: $keepAwake)
                 Toggle("Haptic tap when you log a set", isOn: $haptics)
+                Toggle("Alert when rest ends", isOn: $restAlert)
             }
             .tint(Theme.Palette.signal)
             .listRowBackground(Theme.Palette.card)
         } header: {
             header("Workouts")
+        } footer: {
+            Text("With the phone locked or another app open, the rest alert is a notification, so allow notifications for Fit.me.").eyebrow()
         }
     }
 
@@ -350,6 +354,7 @@ struct SettingsView: View {
 enum WorkoutPrefs {
     static let keepAwakeKey = "workout.keepScreenOn"
     static let hapticsKey = "workout.haptics"
+    static let restAlertKey = "workout.restAlert"
 }
 
 /// One theme in the picker: its paper, ink and signal colours, and its name.
@@ -396,7 +401,7 @@ enum TrainingExport {
         let sessions = (try? context.fetch(FetchDescriptor<Session>(sortBy: [SortDescriptor(\.date)]))) ?? []
         var lines = ["date,session,block,exercise,set,type,status,load_kg,reps,reps_in_reserve,seconds,distance_km"]
         let day = Date.ISO8601FormatStyle().year().month().day()
-        for s in sessions where s.kind == .gym {
+        for s in sessions where s.kind == .gym && !s.isHidden {
             for entry in s.orderedEntries {
                 for set in entry.orderedSets {
                     let done = set.status == .done

@@ -26,8 +26,10 @@ struct HomeView: View {
     /// Gym sessions only: Apple Health workouts stay out of Home for now.
     private var gym: [Session] { sessions.filter { $0.kind == .gym && !$0.isHidden } }
     private var todays: [Session] { gym.filter { cal.isDate($0.date, inSameDayAs: today) } }
-    /// The session to train: an unfinished one first, else the last one done.
-    private var gymToday: Session? { todays.first { !$0.status.isFinished } ?? todays.last }
+    /// The session to train: the one under way, then an unfinished one, else the last one done.
+    private var gymToday: Session? {
+        todays.first { $0.status == .inProgress } ?? todays.first { !$0.status.isFinished } ?? todays.last
+    }
     private var nextPlanned: Session? { gym.first { $0.date > today && $0.status == .planned } }
     private var dueReminders: [CoachReminder] { reminders.filter { $0.day <= today } }
     /// Main goal first, as the journal orders them.
@@ -247,7 +249,7 @@ struct MonthCalendar: View {
 
     private func cell(_ day: Date) -> some View {
         let here = sessions.filter { cal.isDate($0.date, inSameDayAs: day) }
-        let done = here.contains { $0.status.isFinished }
+        let done = here.contains(where: \.countsTowardWeek)
         let planned = !done && here.contains { !$0.status.isFinished }
         let isToday = cal.isDate(day, inSameDayAs: today)
         return Button { onDay(day) } label: {

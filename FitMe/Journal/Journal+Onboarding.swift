@@ -19,7 +19,9 @@ extension Journal {
         if let p = try? context.fetch(FetchDescriptor<Profile>()).first {
             profile = p
             // Keep an About you the user or the coach edited; refresh the one onboarding wrote.
-            if p.aboutYou.isEmpty || p.aboutYou == previous?.aboutYou { p.aboutYou = a.aboutYou }
+            // Older versions opened it with the name, so compare without that and without capitals.
+            let current = Profile.withoutName(p.aboutYou, name: previous?.trimmedName ?? "")
+            if p.aboutYou.isEmpty || current.lowercased() == previous?.aboutYou.lowercased() { p.aboutYou = a.aboutYou }
         } else {
             profile = Profile(aboutYou: a.aboutYou, experienceLevel: "", createdAt: now())
             context.insert(profile)

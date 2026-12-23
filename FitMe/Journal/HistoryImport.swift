@@ -248,7 +248,7 @@ extension Journal {
             let items = r.entries.map { e in
                 WorkoutDraftItem(exerciseKey: e.key, sets: e.sets.map {
                     .init(loadKg: $0.loadKg ?? 0, reps: $0.reps ?? 0, seconds: $0.seconds ?? 0, isWarmUp: $0.type == "warm_up")
-                }, restSeconds: e.restSeconds)
+                }, restSeconds: e.restSeconds, block: e.block.flatMap { SessionBlock(rawValue: Self.camel($0)) })
             }
             let routine = Routine(name: r.name, items: items, minutes: max(5, r.minutes ?? 60), madeBy: "coach", createdAt: now())
             context.insert(routine)
