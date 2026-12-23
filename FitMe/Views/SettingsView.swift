@@ -168,13 +168,24 @@ struct SettingsView: View {
                 Toggle("Keep screen on during workouts", isOn: $keepAwake)
                 Toggle("Haptic tap when you log a set", isOn: $haptics)
                 Toggle("Alert when rest ends", isOn: $restAlert)
+                if restAlert {
+                    Button("Try the rest alert") { RestAlert.shared.play() }
+                    if RestAlert.shared.isBlocked {
+                        Button("Notifications are off. Turn them on") { openNotificationSettings() }
+                            .foregroundStyle(Theme.Palette.danger)
+                    }
+                }
             }
             .tint(Theme.Palette.signal)
             .listRowBackground(Theme.Palette.card)
         } header: {
             header("Workouts")
         } footer: {
-            Text("With the phone locked or another app open, the rest alert is a notification, so allow notifications for Fit.me.").eyebrow()
+            Text("With Fit.me open, the rest alert buzzes and chimes at your media volume; on silent, the chime plays only in headphones. With the phone locked or another app open it is a notification, which needs notifications allowed and can be held back by a Focus.").eyebrow()
+        }
+        .task { await RestAlert.shared.refreshPermission() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await RestAlert.shared.refreshPermission() }
         }
     }
 

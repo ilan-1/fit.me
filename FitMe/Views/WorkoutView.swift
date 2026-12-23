@@ -372,19 +372,29 @@ struct WorkoutView: View {
     private func restBar(_ end: Date) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let left = max(0, end.timeIntervalSince(ctx.date))
+            let over = left <= 0
             HStack(spacing: Theme.Spacing.m) {
-                Text(left > 0 ? Self.clock(left) : "Rest done")
+                if RestAlert.shared.isBlocked {
+                    Button { openNotificationSettings() } label: { Image(systemName: "bell.slash") }
+                        .frame(minHeight: Theme.minTap)
+                        .accessibilityLabel("Notifications are off, so a locked phone stays silent. Open Settings")
+                }
+                Text(over ? "Rest is over" : Self.clock(left))
                     .font(Theme.Typography.dataStrong)
+                    .lineLimit(1)
+                    .fixedSize()
                 ProgressView(value: restLength > 0 ? left / restLength : 0)
                     .tint(Theme.Palette.accent)
+                    .opacity(over ? 0 : 1)
                 Button("+15 s") { rest(until: max(end, .now).addingTimeInterval(15), length: restLength + 15) }
                     .frame(minHeight: Theme.minTap)
-                Button("Skip") { rest(until: nil) }
+                Button(over ? "OK" : "Skip") { rest(until: nil) }
                     .frame(minHeight: Theme.minTap)
             }
             .font(Theme.Typography.caption)
+            .foregroundStyle(over ? Theme.Palette.onSignal : Theme.Palette.ink)
             .padding(.horizontal, Theme.Spacing.m)
-            .background(Theme.Palette.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .background(over ? Theme.Palette.signal : Theme.Palette.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         }
     }
 
@@ -488,7 +498,7 @@ struct WorkoutView: View {
         guard wait > 0 else { return }
         try? await Task.sleep(for: .seconds(wait))
         guard !Task.isCancelled, end.timeIntervalSinceNow > -2,
-              UIApplication.shared.applicationState == .active else { return }
+              UIApplication.shared.applicationState != .background else { return }
         RestAlert.shared.play()
     }
 
