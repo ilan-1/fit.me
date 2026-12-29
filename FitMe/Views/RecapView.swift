@@ -311,7 +311,9 @@ struct RecapView: View {
         case .logWorkout: return "Logged by hand"
         case .importActivity: return c.reason
         case .undo: return "Undid a change"
-        default: return c.action
+        case .coachPlanSession: return "Planned by the coach"
+        case .deleteSession: return "Deleted"
+        default: return EvidenceText.words(c.action)
         }
     }
 

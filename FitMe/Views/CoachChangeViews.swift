@@ -21,17 +21,37 @@ enum EvidenceText {
             guard parts.count >= 2, let d = date(parts[1]) else { return "A session" }
             let read = CoachReadTools(context: context)
             if let s = read.session(ref: ref) {
-                return "\(s.activityType ?? s.title), \(d.formatted(fmt)) (\(s.statusRaw))"
+                return "\(s.activityType ?? s.title), \(d.formatted(fmt)) (\(s.status.words))"
             }
             return "Session on \(d.formatted(fmt))"
         case "r":
             return parts.count >= 2 ? "Recovery from Apple Health, \(date(parts[1])?.formatted(fmt) ?? parts[1])" : "Recovery"
         case "k": return "Your consistency"
-        case "p": return "Progress: " + (parts.count >= 2 ? parts[1].replacingOccurrences(of: "_", with: " ") : "trend")
+        case "p": return "Progress: " + (parts.count >= 2 ? (parts[1] == "e1rm" ? "estimated 1RM" : words(parts[1])) : "trend")
         case "goal": return "Your goal"
         case "c": return "An earlier change"
+        case "cp": return "Your roadmap" + (parts.count >= 2 ? ", week \(parts[1])" : "")
         case "profile": return "Your profile"
-        default: return ref
+        default: return words(ref)
+        }
+    }
+
+    /// An identifier as words: "top_set" → "top set".
+    static func words(_ id: String) -> String {
+        id.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+    }
+
+    /// The rule behind a change: "progressive-overload/double-progression" → "Double progression".
+    static func rule(_ principle: String) -> String {
+        let name = words(principle.split(separator: "/").last.map(String.init) ?? principle)
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// The engine's suggestion with its code in words: "60 kg × 8 (avoid_discomfort)" → "60 kg × 8 (avoiding discomfort)".
+    static func engine(_ suggestion: String) -> String {
+        Progression.Code.allCases.reduce(suggestion) { text, code in
+            let label = CoachReason(code: code.rawValue, text: "", evidence: [], principle: "").label.lowercased()
+            return text.replacingOccurrences(of: "(\(code.rawValue))", with: "(\(label))")
         }
     }
 }
@@ -52,11 +72,11 @@ struct WhyDetails: View {
             }
             HStack(spacing: 6) {
                 Pill(text: reason.label, tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
-                Text(reason.principle).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                Text(EvidenceText.rule(reason.principle)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
                     .lineLimit(1).truncationMode(.middle)
             }
             if let engine {
-                Text("Engine suggested \(engine)").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                Text("Engine suggested \(EvidenceText.engine(engine))").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
             }
         }
     }
@@ -217,7 +237,7 @@ enum CoachChangeText {
         case .swapExercise: return "swapped exercise"
         case .moveSession: return "moved to another day"
         case .coachPlanSession: return "planned this session" + (c.after["phase"] == "deload" ? " (deload week)" : "")
-        default: return c.action
+        default: return EvidenceText.words(c.action)
         }
     }
 }

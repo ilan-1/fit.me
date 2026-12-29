@@ -20,6 +20,17 @@ enum SessionStatus: String, Codable, CaseIterable {
     case missed
 
     var isFinished: Bool { self == .done || self == .endedEarly }
+
+    /// As the user reads it, inside a sentence.
+    var words: String {
+        switch self {
+        case .planned: "planned"
+        case .inProgress: "in progress"
+        case .done: "done"
+        case .endedEarly: "ended early"
+        case .missed: "missed"
+        }
+    }
 }
 
 enum SessionSource: String, Codable {
