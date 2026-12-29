@@ -175,8 +175,8 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertTrue(old.isHidden)
         XCTAssertEqual(journal.trainingWeek(startingOn: start)?.phase, .accumulate)
         XCTAssertEqual(planned.first?.strengthEntries.first?.workingSets.first?.targetLoadKg, 70)
-        XCTAssertEqual(planned.first?.entries(in: .preWorkout).count, 2, "the app's standard warm-up")
-        XCTAssertEqual(planned.first?.entries(in: .postWorkout).count, 2, "and cool-down")
+        XCTAssertEqual(planned.first?.entries(in: .preWorkout).count, 3, "a warm-up for its muscles")
+        XCTAssertEqual(planned.first?.entries(in: .postWorkout).count, 3, "and stretches")
 
         XCTAssertTrue(actions.undo(p, change: p.changes[0].id))
         planned = journal.sessions(from: start, to: end).filter { !$0.isHidden }
@@ -212,6 +212,69 @@ final class CoachWeekTests: XCTestCase {
         let retry = try t3.propose(monday)
         XCTAssertEqual(retry["card_sessions"]?.doubleValue, 3, rejected(retry))
         XCTAssertEqual(ProposalActions(context: context, now: { self.now }).proposals(turn: t3.turnID).count, before)
+    }
+
+    /// The first session of a week, changed by `edit`.
+    private func one(_ out: JSONValue, edit: (inout [String: JSONValue]) -> Void) -> JSONValue {
+        guard case .object(var o) = week(out), case .object(var s0)? = o["sessions"]?.arrayValue?.first else { return .null }
+        edit(&s0)
+        o["sessions"] = [.object(s0)]
+        return .object(o)
+    }
+
+    func testASessionFromARoutineKeepsItsWarmUpCardioStretchesAndPlank() async throws {
+        CoachScenarioCatalog.trainingBlock(fixture(), weeks: 4)
+        let journal = Journal(context: context, now: { self.now })
+        func timed(_ key: String, _ sec: Int) -> WorkoutDraftItem { .init(exerciseKey: key, sets: [.init(loadKg: 0, reps: 0, seconds: sec)]) }
+        func move(_ key: String) -> WorkoutDraftItem { .init(exerciseKey: key, sets: [.init(loadKg: 0, reps: 10)]) }
+        // Seven warm-up moves, some of them strength exercises, as a real routine has.
+        let warm = [timed("stationary_bike", 300), move("leg_swing_front"), move("leg_swing_side"), move("hip_90_90_switch"),
+                    move("ankle_rock"), move("bodyweight_squat"), move("glute_bridge")]
+        let squat = WorkoutDraftItem(exerciseKey: "barbell_back_squat", sets: [.init(loadKg: 40, reps: 5, isWarmUp: true), .init(loadKg: 87.5, reps: 5)])
+        let items = warm + [squat, timed("side_plank", 60), timed("stationary_bike", 900), timed("standing_quad_stretch", 60), timed("calf_wall_stretch", 60)]
+        let routine = try journal.saveRoutine(name: "Lower", items: items, minutes: 75)
+
+        let ledger = TurnLedger()
+        let t = tools(ledger: ledger)
+        let out = await review(t, ledger)
+        let row = try XCTUnwrap(out["plan_week"]?["routines"]?.arrayValue?.first)
+        XCTAssertEqual(row["warm_up"]?.arrayValue?.count, 7)
+        XCTAssertEqual(row["cardio"]?.arrayValue?.count, 1)
+
+        let squatTarget = try XCTUnwrap(engine(out)["barbell_back_squat"])
+        let result = try t.propose(one(out) { s in
+            s["routine"] = .string(CoachWeekTools.ref(routine))
+            s["exercises"] = [
+                ["key": "barbell_back_squat", "rest_seconds": 120, "warm_up": [["load_kg": 40, "reps": 5, "seconds": .null]],
+                 "working": [["load_kg": .number(squatTarget.0), "reps": .number(Double(squatTarget.1)), "seconds": .null]], "reason": .null],
+                ["key": "side_plank", "rest_seconds": 60, "warm_up": [], "working": [["load_kg": 0, "reps": 0, "seconds": 60]], "reason": .null],
+            ]
+        })
+        XCTAssertEqual(result["accepted"]?.arrayValue?.count, 1, rejected(result))
+        let actions = ProposalActions(context: context, now: { self.now })
+        actions.apply(try XCTUnwrap(actions.proposals(turn: t.turnID).last), ids: nil)
+        let start = CoachReadTools.ymd.date(from: nextMonday)!
+        let s = try XCTUnwrap(journal.sessions(from: start, to: start.addingTimeInterval(86_400)).first { !$0.isHidden })
+        XCTAssertEqual(s.entries(in: .preWorkout).map { $0.performedExercise?.key }, warm.map(\.exerciseKey))
+        XCTAssertEqual(s.cardioMinutes, 15)
+        XCTAssertEqual(s.entries(in: .postWorkout).map { $0.performedExercise?.key }, ["standing_quad_stretch", "calf_wall_stretch"])
+        XCTAssertEqual(s.entries(in: .main).last?.workingSets.first?.targetSeconds, 60)
+        XCTAssertEqual(s.plannedDurationMin, 75)
+    }
+
+    func testDefaultStretchesMatchTheMusclesTrained() {
+        fixture().base(goal: nil)
+        let t = tools(ledger: TurnLedger())
+        let catalog = ExerciseCatalog.ensure(in: context)
+        func muscles(_ lifts: [String]) -> Set<MuscleGroup> {
+            let d = t.warmUpAndCoolDown(for: lifts, available: Set(ExerciseCatalogVocabulary.equipment), restricted: [])
+            XCTAssertEqual(d.pre.count, 3)
+            XCTAssertEqual(d.post.count, 3)
+            return Set((d.pre + d.post).compactMap { catalog[$0.key]?.muscleGroup })
+        }
+        let legs: Set<MuscleGroup> = [.quads, .hamstrings, .glutes, .calves, .fullBody]
+        XCTAssertTrue(muscles(["barbell_back_squat", "barbell_rdl", "seated_calf_raise"]).isSubset(of: legs))
+        XCTAssertTrue(muscles(["barbell_bench_press", "seated_cable_row", "db_shoulder_press"]).isDisjoint(with: legs.subtracting([.fullBody])))
     }
 
     func testExtraWarmUpsAreTrimmedNotRejected() async throws {

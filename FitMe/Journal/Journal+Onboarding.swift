@@ -105,7 +105,8 @@ extension Journal {
                 set.entry = entry
             }
             for (j, s) in ex.working.enumerated() {
-                let set = WorkoutSet(index: j + 1, type: .working, plannedLoadKg: s.loadKg, plannedReps: s.reps)
+                let set = WorkoutSet(index: j + 1, type: .working, plannedLoadKg: s.loadKg, plannedReps: s.reps,
+                                     plannedSeconds: s.seconds ?? 0)
                 context.insert(set)
                 set.entry = entry
             }

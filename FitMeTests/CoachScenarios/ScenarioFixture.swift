@@ -35,7 +35,7 @@ struct ScenarioFixture {
         context.insert(profile)
         context.insert(Schedule(gymDaysPerWeek: gymDays, preferredDays: preferred, sessionLengthMin: 60))
         context.insert(EquipmentProfile(
-            name: "Gym", equipment: ["dumbbells", "cable", "barbell", "bench", "rack", "machine", "bodyweight"],
+            name: "Gym", equipment: ["dumbbells", "cable", "barbell", "bench", "rack", "machines", "bodyweight"],
             loadSteps: [LoadStep(equipment: "barbell", stepKg: 2.5), LoadStep(equipment: "dumbbells", stepKg: 2),
                         LoadStep(equipment: "cable", stepKg: 2.5)]
         ))

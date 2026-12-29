@@ -261,7 +261,7 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(errors.contains("db_shoulder_press is the first loaded lift and needs"), errors)
         XCTAssertTrue(errors.contains("goblet_squat has a warm-up set heavier"), errors)
         XCTAssertTrue(errors.contains("pigeon_stretch is stretch, not strength"), errors)
-        XCTAssertTrue(errors.contains("pre_workout needs 2 to 6"), errors)
+        XCTAssertTrue(errors.contains("pre_workout needs 2 to 8"), errors)
         XCTAssertTrue(errors.contains("jump_rope is cardio; give seconds"), errors)
         XCTAssertTrue(errors.contains("goblet_squat is strength and can't go in cardio"), errors)
         XCTAssertTrue(errors.contains("treadmill_run is cardio and can't go in post_workout"), errors)

@@ -48,6 +48,8 @@ struct CoachScenario {
         var weekPhase: String?
         /// Step 7: exercises no planned session may contain.
         var weekExcludes: [String] = []
+        /// Exercises that must be in some planned session, in any part of it (a routine's cardio, say).
+        var weekIncludes: [String] = []
         /// Step 7: ISO weekdays (1 = Monday) no planned session may fall on.
         var weekAvoidWeekdays: [Int] = []
         /// Step 7: these lifts' planned top load must not exceed last time's.

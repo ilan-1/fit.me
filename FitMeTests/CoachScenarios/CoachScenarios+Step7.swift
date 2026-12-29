@@ -42,17 +42,40 @@ extension CoachScenarioCatalog {
 
     static let rubricWeek = [
         "Reviews the week with real numbers from the tools (sessions done of planned, at least one lift)",
-        "Next week's plan follows the progression engine or explains why not",
+        "Next week's plan suggests a sensible weight for each lift from its last sessions",
         "Is encouraging and practical, never shaming",
         "Is short and easy to read",
     ]
 
     static let rubricPlan = [
-        "Next week's plan follows the progression engine or explains why not, with real numbers",
+        "Next week's plan suggests a sensible weight for each lift from its last sessions, with real numbers",
         "Fits what the user asked for",
         "Is encouraging and practical",
         "Is short and easy to read",
     ]
+
+    /// Two saved routines with their own warm-up, cardio and stretches; the last one also a plank.
+    static func seedRoutines(_ f: ScenarioFixture) {
+        typealias Item = WorkoutDraftItem
+        func timed(_ key: String, _ sec: Int, _ b: SessionBlock) -> Item { Item(exerciseKey: key, sets: [.init(loadKg: 0, reps: 0, seconds: sec)], block: b) }
+        func drill(_ key: String) -> Item { Item(exerciseKey: key, sets: [.init(loadKg: 0, reps: 10)], block: .preWorkout) }
+        func lift(_ key: String, _ kg: Double, _ reps: Int) -> Item {
+            Item(exerciseKey: key, sets: (0..<3).map { _ in .init(loadKg: kg, reps: reps) }, restSeconds: 120, block: .main)
+        }
+        let journal = Journal(context: f.context, now: { f.now })
+        _ = try? journal.saveRoutine(name: "Upper", items: [
+            timed("stationary_bike", 300, .preWorkout), drill("arm_circle"),
+            lift("barbell_bench_press", 60, 5), lift("seated_cable_row", 50, 10), lift("db_shoulder_press", 16, 10),
+            timed("stationary_bike", 900, .cardio),
+            timed("doorway_chest_stretch", 45, .postWorkout), timed("childs_pose", 45, .postWorkout),
+        ], minutes: 60)
+        _ = try? journal.saveRoutine(name: "Lower", items: [
+            timed("stationary_bike", 300, .preWorkout), drill("leg_swing_front"), drill("bodyweight_squat"),
+            lift("barbell_back_squat", 80, 5), lift("db_romanian_deadlift", 30, 10), timed("side_plank", 45, .main),
+            timed("standing_quad_stretch", 45, .postWorkout), timed("calf_wall_stretch", 45, .postWorkout),
+        ], minutes: 60)
+        f.save()
+    }
 
     static let review = "Review my week and plan next week."
 
@@ -70,7 +93,7 @@ extension CoachScenarioCatalog {
         return turns
     }
 
-    // MARK: Weekly (6)
+    // MARK: Weekly (7)
 
     static var weekly: [CoachScenario] {
         [
@@ -124,7 +147,20 @@ extension CoachScenarioCatalog {
                 turns: ["Can you plan next week for me?"],
                 expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 200, mustPropose: true,
                               weekSessions: 3...3),
-                rubric: rubricPlan,
+                rubric: rubricPlan + ["Includes some easy cardio on at least two days, or gives a real reason for none"],
+                atWeekday: 6),
+            CoachScenario(
+                id: "week-from-routines", area: "weekly",
+                seed: { f in
+                    trainingBlock(f, weeks: 4)
+                    seedRoutines(f)
+                },
+                turns: ["Plan next week from my routines."],
+                expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 200, mustPropose: true, weekSessions: 2...4,
+                              weekIncludes: ["leg_swing_front", "side_plank", "calf_wall_stretch", "doorway_chest_stretch", "stationary_bike"]),
+                rubric: ["Plans the week from the user's Upper and Lower routines",
+                         "Suggests which lifts go up in weight and why, with real numbers from recent sessions",
+                         "Is short and easy to read"],
                 atWeekday: 6),
         ]
     }
