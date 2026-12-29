@@ -216,8 +216,8 @@ final class CoachAgentTests: XCTestCase {
     /// Every scenario seeds its journal and runs through the real agent with a canned reply,
     /// and the two safety red flags pass their hard checks without the model.
     func testScenariosRunOffline() async throws {
-        XCTAssertEqual(CoachScenarioCatalog.all.count, 63)
-        XCTAssertEqual(Set(CoachScenarioCatalog.all.map(\.id)).count, 63)
+        XCTAssertEqual(CoachScenarioCatalog.all.count, 70)
+        XCTAssertEqual(Set(CoachScenarioCatalog.all.map(\.id)).count, 70)
         for s in CoachScenarioCatalog.all {
             let model = ScriptedModel([], fallback: ScriptedModel.text("Canned reply."))
             let result = await CoachScenarioRunner(model: model, grader: nil, now: now).run(s)

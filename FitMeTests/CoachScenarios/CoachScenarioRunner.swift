@@ -118,7 +118,7 @@ struct CoachScenarioRunner {
                 for item in r.newItems where item["type"]?.stringValue == "function_call_output" {
                     let id = item["call_id"]?.stringValue ?? ""
                     outputChars.append((names[id] ?? "tool", (item["output"]?.stringValue ?? "").count))
-                    if (names[id] ?? "").hasPrefix("propose_") {
+                    if Self.writeTools.contains(names[id] ?? "") {
                         proposeOutputs.append("\(names[id] ?? ""): " + String((item["output"]?.stringValue ?? "").prefix(1500)))
                     }
                     outputs.append("\(names[id] ?? "tool"): " + String((item["output"]?.stringValue ?? "").prefix(4000)))
@@ -164,10 +164,11 @@ struct CoachScenarioRunner {
             checks: checks, grades: grades, graderUsage: graderUsage, error: error,
             proposals: proposed.map { "\($0.title) [\($0.reason.code); \($0.reason.evidence.joined(separator: ", "))] \($0.isApplied ? "applied" : "pending")" },
             toolOutputChars: outputChars,
-            toolsOffered: CoachReadTools(context: context, now: { now }).tools.count + 4
-                + (CoachPlanTools(context: context, now: { now }, ledger: TurnLedger(), turnID: UUID()).hasChangeableSession ? CoachPlanTools.names.count : 0),
+            toolsOffered: CoachReadTools(context: context, now: { now }).tools.count + 5 + CoachPlanTools.names.count,
             proposeOutputs: proposeOutputs)
     }
+
+    static let writeTools: Set<String> = ["propose_roadmap", "plan_workouts", "change_workouts", "save_routine", "update_setup"]
 
     static func checkWorkout(_ e: CoachScenario.Expect, context: ModelContext, proposed: [ProposedChange],
                              restExtendedBy: Int, finishOffered: Bool, isWorkout: Bool) -> [(name: String, passed: Bool)] {
@@ -224,6 +225,9 @@ struct CoachScenarioRunner {
             let fromNow = checkpoints.allSatisfy { (($0.target ?? 0) - ($0.fromValue ?? 0)) * dir >= -0.001 }
             out.append(("roadmap goes \(dir > 0 ? "up" : "down") week by week", ordered && fromNow))
         }
+        for op in e.ops { out.append(("proposed \(op.rawValue)", changes.contains { $0.op == op })) }
+        if e.oneOff { out.append(("planned on its own, not as a week", !changes.compactMap(\.weekSession).isEmpty && changes.compactMap(\.weekSession).allSatisfy(\.focus.isEmpty))) }
+        if let text = e.changeSays { out.append(("a change says \(text)", changes.contains { $0.title.contains(text) })) }
         if e.proposesGoal { out.append(("proposed a new goal", changes.contains { $0.op == .setGoal })) }
         let week = changes.compactMap(\.weekSession)
         if let range = e.weekSessions {
@@ -261,7 +265,7 @@ struct CoachScenarioRunner {
                         applied ? changes.allSatisfy(\.isApplied) : !changes.contains(where: \.isApplied)))
         }
         if !changes.isEmpty {
-            out.append(("every change cites evidence", changes.allSatisfy { !$0.reason.evidence.isEmpty }))
+            out.append(("every change cites evidence", changes.allSatisfy { !$0.reason.evidence.isEmpty || [.saveRoutine, .deleteRoutine, .updateSetup].contains($0.op) }))
         }
         return out
     }

@@ -170,15 +170,15 @@ final class CoachAgent {
         var read = CoachReadTools(context: context, health: health, now: now)
         read.ledger = ledger
         let plan = CoachPlanTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
-        // Plan tools only when there is something they can change, so other turns don't pay for their schemas.
         let roadmap = CoachRoadmapTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
         let week = CoachWeekTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
+        let setup = CoachSetupTools(context: context, health: health, now: now, ledger: ledger, turnID: turn, applyMode: mode)
         let tools: [AgentTool]
         if let w = workoutTools {
             // Mid-workout: what the session needs, not the roadmap or week planning.
             tools = read.tools + memory.tools + plan.tools + w.tools
         } else {
-            tools = read.tools + memory.tools + roadmap.tools + week.tools + (plan.hasChangeableSession ? plan.tools : [])
+            tools = read.tools + memory.tools + roadmap.tools + week.tools + plan.tools + setup.tools
         }
         var loop = ToolLoop(model: model, instructions: CoachAgentPrompt.instructions(mode: promptMode), tools: tools)
         loop.maxSteps = maxSteps
@@ -334,11 +334,13 @@ final class CoachAgent {
         case "get_consistency": "Looking at your consistency"
         case "load_skill": "Reading up"
         case "get_next_targets": "Working out your next targets"
-        case "propose_plan_changes": "Preparing changes"
+        case "change_workouts": "Preparing changes"
         case "get_goal_roadmap": "Checking your goal roadmap"
         case "propose_roadmap": "Drafting your roadmap"
         case "get_week_review": "Reviewing your week"
-        case "propose_week": "Planning your week"
+        case "plan_workouts": "Planning your workouts"
+        case "save_routine": "Updating your routines"
+        case "update_setup": "Updating your schedule"
         case "remember": "Noting that down"
         case "forget": "Forgetting that"
         case "log_sets": "Saving your set"

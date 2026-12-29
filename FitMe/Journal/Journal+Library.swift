@@ -160,26 +160,34 @@ extension Journal {
         context.insert(session)
         for (i, item) in items.enumerated() {
             guard let exercise = byKey[item.exerciseKey] else { continue }
-            let entry = ExerciseEntry(order: i, exercise: exercise,
-                                      restSeconds: item.restSeconds ?? (exercise.kind == .strength ? 90 : 0),
-                                      block: item.block ?? exercise.kind.defaultBlock, note: item.note ?? "")
-            context.insert(entry)
-            session.entries.append(entry)
-            var warmUps = 0
-            var working = 0
-            for (j, s) in item.sets.enumerated() {
-                let timed = s.seconds > 0
-                let warm = s.isWarmUp && exercise.kind == .strength && !timed
-                if warm { warmUps += 1 } else { working += 1 }
-                let set = WorkoutSet(index: warm ? warmUps : working, type: warm ? .warmUp : .working,
-                                     plannedLoadKg: timed ? 0 : max(0, s.loadKg),
-                                     plannedReps: timed ? 0 : max(1, s.reps), plannedSeconds: max(0, s.seconds))
-                context.insert(set)
-                entry.sets.append(set)
-                onSet(set, i, j)
-            }
+            insert(item, exercise, order: i, into: session) { onSet($0, i, $1) }
         }
         return session
+    }
+
+    /// Writes one exercise with its sets into a workout.
+    @discardableResult
+    func insert(_ item: WorkoutItem, _ exercise: Exercise, id: UUID = UUID(), order: Int, into session: Session,
+                onSet: (WorkoutSet, _ set: Int) -> Void = { _, _ in }) -> ExerciseEntry {
+        let entry = ExerciseEntry(id: id, order: order, exercise: exercise,
+                                  restSeconds: item.restSeconds ?? (exercise.kind == .strength ? 90 : 0),
+                                  block: item.block ?? exercise.kind.defaultBlock, note: item.note ?? "")
+        context.insert(entry)
+        session.entries.append(entry)
+        var warmUps = 0
+        var working = 0
+        for (j, s) in item.sets.enumerated() {
+            let timed = s.seconds > 0
+            let warm = s.isWarmUp && exercise.kind == .strength && !timed
+            if warm { warmUps += 1 } else { working += 1 }
+            let set = WorkoutSet(index: warm ? warmUps : working, type: warm ? .warmUp : .working,
+                                 plannedLoadKg: timed ? 0 : max(0, s.loadKg),
+                                 plannedReps: timed ? 0 : max(1, s.reps), plannedSeconds: max(0, s.seconds))
+            context.insert(set)
+            entry.sets.append(set)
+            onSet(set, j)
+        }
+        return entry
     }
 
     // MARK: Routines
@@ -202,6 +210,7 @@ extension Journal {
             routine = Routine(name: title, items: usable, minutes: max(5, minutes), madeBy: madeBy, createdAt: now())
             context.insert(routine)
         }
+        routine.savedAt = now()
         record(.saveRoutine, actor: .user, targets: [routine.id], session: nil,
                after: ["name": title, "exercises": String(usable.count)], scope: .todayAndFuture)
         return routine
@@ -210,15 +219,17 @@ extension Journal {
     /// A finished or planned session as routine items: its strength and timed work, in order, at
     /// what was done (or planned, where nothing was logged).
     func routineItems(from session: Session) -> [WorkoutItem] {
-        session.orderedEntries.compactMap { e in
-            guard let key = (e.performedExercise ?? e.plannedExercise)?.key else { return nil }
-            let sets = e.orderedSets.filter { $0.status != .skipped }.map { s in
-                WorkoutItem.Set(loadKg: s.actualLoadKg ?? s.targetLoadKg, reps: s.actualReps ?? s.targetReps,
-                                     seconds: s.isTimed ? (s.actualSeconds ?? s.targetSeconds) : 0,
-                                     isWarmUp: s.setType == .warmUp)
-            }
-            return sets.isEmpty ? nil : WorkoutItem(exerciseKey: key, sets: sets, restSeconds: e.restSeconds, block: e.block)
+        session.orderedEntries.compactMap(item(of:))
+    }
+
+    func item(of e: ExerciseEntry) -> WorkoutItem? {
+        guard let key = (e.performedExercise ?? e.plannedExercise)?.key else { return nil }
+        let sets = e.orderedSets.filter { $0.status != .skipped }.map { s in
+            WorkoutItem.Set(loadKg: s.actualLoadKg ?? s.targetLoadKg, reps: s.actualReps ?? s.targetReps,
+                            seconds: s.isTimed ? (s.actualSeconds ?? s.targetSeconds) : 0,
+                            isWarmUp: s.setType == .warmUp)
         }
+        return sets.isEmpty ? nil : WorkoutItem(exerciseKey: key, sets: sets, restSeconds: e.restSeconds, block: e.block)
     }
 
     /// A routine's items with the part of the workout each belongs to. An item that says keeps its part. For the
@@ -239,12 +250,14 @@ extension Journal {
     }
 
     /// A routine as it would be done now: each item in its part, and each lift at the last workout's weights.
-    /// The saved weights only count until a lift is done for the first time.
+    /// The saved weights count until a lift is done after the routine was saved.
     func items(of routine: Routine) -> [WorkoutItem] {
         let equipment = (try? context.fetch(FetchDescriptor<EquipmentProfile>()))?.first
         return placed(routine.items).map { item in
             guard item.block == .main, let saved = item.top?.loadKg,
-                  let last = history(exerciseKey: item.exerciseKey, before: now(), sessions: 1).first?.map({ $0.actualLoadKg ?? 0 }),
+                  let sets = history(exerciseKey: item.exerciseKey, before: now(), sessions: 1).first,
+                  (sets.compactMap(\.loggedAt).max() ?? sets.first?.entry?.session?.date ?? .distantPast) > routine.savedAt ?? .distantPast,
+                  case let last = sets.map({ $0.actualLoadKg ?? 0 }),
                   let top = last.max(), top != saved else { return item }
             let step = equipment?.step(for: exercise(key: item.exerciseKey)?.equipment ?? []) ?? 2.5
             var item = item

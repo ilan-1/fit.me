@@ -1,9 +1,9 @@
 import Foundation
 import SwiftData
 
-/// Week planning from proposals (step 7): each planned session is written into its training
-/// week, which takes the block phase and focus. A session the coach replaces on the same day is
-/// hidden, not deleted, so Undo brings it back.
+/// Workouts the coach plans: each is written into its training week, which takes the block phase and
+/// focus when the whole week was planned. A workout it replaces is hidden, not deleted, so Undo brings
+/// it back.
 @MainActor
 extension Journal {
     func trainingWeek(startingOn start: Date) -> TrainingWeek? {
@@ -16,28 +16,30 @@ extension Journal {
     func applyWeekSession(_ c: ProposedChange, proposalID: UUID) -> ChangeRecord? {
         guard let spec = c.weekSession, let date = JournalCalendar.parseDay(spec.session.date) else { return nil }
         let cal = JournalCalendar.calendar
-        guard cal.startOfDay(for: date) >= cal.startOfDay(for: now()) else { return nil }
-        let dayEnd = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date))!
-        let sameDay = sessions(from: cal.startOfDay(for: date), to: dayEnd).filter { $0.kind == .gym && !$0.isHidden }
+        let day = cal.startOfDay(for: date)
+        guard day >= cal.startOfDay(for: now()) else { return nil }
+        let replaced = spec.replaces?.compactMap(fetchSession).filter { !$0.isHidden }
+            ?? sessions(from: day, to: cal.date(byAdding: .day, value: 1, to: day)!).filter { $0.kind == .gym && !$0.isHidden }
         // Never replace a workout that has started or finished.
-        guard !sameDay.contains(where: { $0.status != .planned }) else { return nil }
-        for s in sameDay { s.isHidden = true }
+        guard replaced.allSatisfy({ $0.status == .planned }) else { return nil }
+        for s in replaced { s.isHidden = true }
 
         let plan = spec.session
         let session = insert(Session(date: date, kind: .gym, title: plan.title, summary: plan.summary,
                                      plannedDurationMin: plan.durationMin), items: plan.items)
-        let week = trainingWeek(startingOn: spec.weekStart) ?? {
-            let w = TrainingWeek(startDate: JournalCalendar.weekStart(for: spec.weekStart), focus: spec.focus)
-            context.insert(w)
-            return w
-        }()
-        week.focus = spec.focus
-        week.phaseRaw = spec.phase
-        week.plannedAt = now()
+        var week = trainingWeek(startingOn: spec.weekStart)
+        if !spec.focus.isEmpty {
+            let planned = week ?? TrainingWeek(startDate: JournalCalendar.weekStart(for: spec.weekStart), focus: spec.focus)
+            if week == nil { context.insert(planned) }
+            planned.focus = spec.focus
+            planned.phaseRaw = spec.phase
+            planned.plannedAt = now()
+            week = planned
+        }
         session.week = week
         let after = ["title": plan.title, "date": plan.date, "phase": spec.phase]
         return insertRecord(.coachPlanSession, actor: .coach, targets: [session.id], session: session,
-                            before: ["hidden": sameDay.map(\.id.uuidString).joined(separator: ",")],
+                            before: ["hidden": replaced.map(\.id.uuidString).joined(separator: ",")],
                             after: after, scope: .none, why: c.reason, proposalID: proposalID)
     }
 

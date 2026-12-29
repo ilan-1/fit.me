@@ -24,6 +24,8 @@ enum EvidenceText {
                 return "\(s.activityType ?? s.title), \(d.formatted(fmt)) (\(s.status.words))"
             }
             return "Session on \(d.formatted(fmt))"
+        case "w": return "Your week" + (parts.count >= 2 ? date(parts[1]).map { " from \($0.formatted(fmt))" } ?? "" : "")
+        case "rt": return "Your routine"
         case "r":
             return parts.count >= 2 ? "Recovery from Apple Health, \(date(parts[1])?.formatted(fmt) ?? parts[1])" : "Recovery"
         case "k": return "Your consistency"
@@ -70,10 +72,13 @@ struct WhyDetails: View {
                     .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 6) {
-                Pill(text: reason.label, tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
-                Text(EvidenceText.rule(reason.principle)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
-                    .lineLimit(1).truncationMode(.middle)
+            // What the user asked for needs no rule to back it.
+            if !reason.principle.isEmpty, reason.code != "preference" {
+                HStack(spacing: 6) {
+                    Pill(text: reason.label, tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
+                    Text(EvidenceText.rule(reason.principle)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                        .lineLimit(1).truncationMode(.middle)
+                }
             }
             if let engine {
                 Text("Engine suggested \(EvidenceText.engine(engine))").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
@@ -82,9 +87,10 @@ struct WhyDetails: View {
     }
 }
 
-/// The coach's proposal in chat: each change with its reason, Apply all / Not now, or, once
+/// The coach's proposal in chat: each change with a Why to open, Apply / Not now, or, once
 /// applied, a tick and Undo. Planned workouts get their own short card (`PlanCard`).
 struct ProposalCard: View {
+    @Environment(\.modelContext) private var context
     let proposal: CoachProposal
     let chat: CoachAgent
 
@@ -100,14 +106,24 @@ struct ProposalCard: View {
     private func changeList(_ changes: [ProposedChange]) -> some View {
         let pending = changes.filter(\.isPending)
         return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text(proposal.summary).font(Theme.Typography.bodyStrong)
+            Text(proposal.summary).font(Theme.Typography.heading)
             ForEach(changes) { c in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(arrow(c.direction)).foregroundStyle(c.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
-                        Text(c.title).font(Theme.Typography.dataSmall).fixedSize(horizontal: false, vertical: true)
+                        // Arrows only for weights, reps and sets that go up or down, not for minutes.
+                        if [.setTargets, .addSets, .removeSets].contains(c.op), c.seconds == nil, c.direction != .same {
+                            Text(arrow(c.direction)).foregroundStyle(c.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
+                        }
+                        Text(c.title).font(Theme.Typography.body).fixedSize(horizontal: false, vertical: true)
                     }
-                    WhyDetails(reason: c.reason, engine: c.engine)
+                    if let r = c.routine { routine(r) }
+                    // A change the user asked for needs no explaining.
+                    if c.reason.code != "preference" {
+                        DisclosureGroup("Why") {
+                            WhyDetails(reason: c.reason, engine: c.engine).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .font(Theme.Typography.caption).tint(Theme.Palette.signalText)
+                    }
                     HStack {
                         if c.isApplied {
                             Label("Applied", systemImage: "checkmark").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.success)
@@ -117,9 +133,6 @@ struct ProposalCard: View {
                             Label("Undone", systemImage: "arrow.uturn.backward").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
                         } else if c.dismissed {
                             Text("Not applied").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-                        } else if pending.count > 1 {
-                            Button("Apply this one") { chat.applyProposal(proposal, change: c.id) }
-                                .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.signalText)
                         }
                     }
                 }
@@ -128,16 +141,28 @@ struct ProposalCard: View {
             }
             if !pending.isEmpty {
                 HStack(spacing: Theme.Spacing.s) {
-                    Button(pending.count > 1 ? "Apply all" : "Apply") { chat.applyProposal(proposal, change: nil) }
+                    Button("Apply") { chat.applyProposal(proposal, change: nil) }
                         .buttonStyle(PrimaryButtonStyle.signal)
                     Button("Not now") { chat.dismissProposal(proposal) }
                         .buttonStyle(GhostButtonStyle())
                 }
             }
         }
-        .padding(Theme.Spacing.m)
-        .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.Palette.line))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.l)
+        .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))
+    }
+
+    /// A new or changed routine: its length and lifts.
+    private func routine(_ r: RoutineCopy) -> some View {
+        let w = PlannedWorkout(date: "", title: r.name, summary: "", durationMin: r.minutes, items: Journal(context: context).placed(r.items))
+        let names = ExerciseNames.all(in: context)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(w.lengthLine).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            ForEach(w.lifts) { LiftLine(item: $0, names: names) }
+        }
+        .padding(.vertical, 4)
     }
 
     private func arrow(_ d: Progression.Direction) -> String {
@@ -218,6 +243,10 @@ enum CoachChangeText {
         case .coachAddSets: return .up
         case .coachRemoveSets: return .down
         case .reviseTargets:
+            if let key = c.after.keys.sorted().first(where: { $0.hasSuffix(".targetSeconds") }) {
+                let was = c.before[key].flatMap { Int($0) } ?? 0, now = c.after[key].flatMap { Int($0) } ?? 0
+                return now > was ? .up : now < was ? .down : .same
+            }
             let key = c.after.keys.sorted().first { $0.hasSuffix(".targetLoadKg") }
             let b = key.flatMap { c.before[$0] }.flatMap(Double.init) ?? 0
             let a = key.flatMap { c.after[$0] }.flatMap(Double.init) ?? 0
@@ -234,6 +263,9 @@ enum CoachChangeText {
     static func short(_ c: ChangeRecord) -> String {
         switch c.journalAction {
         case .reviseTargets:
+            if let key = c.after.keys.sorted().first(where: { $0.hasSuffix(".targetSeconds") }), let seconds = c.after[key].flatMap({ Int($0) }) {
+                return c.targetIDs.count == 1 ? Load.duration(seconds) : "\(c.targetIDs.count) × \(Load.duration(seconds))"
+            }
             let lk = c.after.keys.sorted().first { $0.hasSuffix(".targetLoadKg") }
             let rk = c.after.keys.sorted().first { $0.hasSuffix(".targetReps") }
             let load = lk.flatMap { c.after[$0] }.flatMap(Double.init) ?? 0
@@ -243,6 +275,10 @@ enum CoachChangeText {
         case .coachRemoveSets: return "−\(c.after["sets"] ?? "1") set\(c.after["sets"] == "1" ? "" : "s")"
         case .swapExercise: return "swapped exercise"
         case .moveSession: return "moved to another day"
+        case .coachAddExercise: return "added an exercise"
+        case .coachRemoveExercise: return "took out an exercise"
+        case .coachMoveExercise: return "changed the order"
+        case .deleteSession: return "deleted this workout"
         case .coachPlanSession: return "planned this session" + (c.after["phase"] == "deload" ? " (deload week)" : "")
         default: return EvidenceText.words(c.action)
         }
@@ -330,7 +366,7 @@ struct WeekSessionLifts: View {
             }
             ForEach(Array(spec.session.lifts.enumerated()), id: \.offset) { _, e in
                 VStack(alignment: .leading, spacing: 1) {
-                    LiftLine(item: e, names: names)
+                    LiftLine(item: e, names: names, showsWarmUps: true)
                     // A lift that stays the same needs no explaining.
                     if let was = spec.changedFrom(e) {
                         Text(["Was \(Load.kg(was)).", spec.exerciseReasons[e.exerciseKey]?.text].compactMap { $0 }.joined(separator: " "))
@@ -343,17 +379,20 @@ struct WeekSessionLifts: View {
     }
 }
 
-/// "Bench press          3 × 80 kg × 5"
+/// "Bench press          3 × 80 kg × 5", or "Stationary bike          15 min"
 struct LiftLine: View {
     let item: WorkoutItem
     let names: [String: String]
+    /// Also says how many warm-up sets come first.
+    var showsWarmUps = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
             Text(names[item.exerciseKey] ?? item.exerciseKey).font(Theme.Typography.body)
             Spacer(minLength: 0)
             if let top = item.top {
-                Text("\(item.working.count) × \(top.text)")
+                Text((showsWarmUps && !item.warmUps.isEmpty ? "\(item.warmUps.count)W + " : "")
+                     + (item.working.count == 1 && top.seconds > 0 ? top.text : "\(item.working.count) × \(top.text)"))
                     .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).fixedSize()
             }
         }

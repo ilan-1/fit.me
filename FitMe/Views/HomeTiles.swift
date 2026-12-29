@@ -202,6 +202,7 @@ struct CoachTile: View {
                 Text(written ?? note.localNote)
                     .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink)
                     .lineLimit(4)
+                    .minimumScaleFactor(0.85)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Button("Talk to coach") { open(nil) }

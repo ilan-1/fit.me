@@ -107,12 +107,14 @@ struct WorkoutBuilderView: View {
     }
 
     private var saveLabel: String {
-        let what = setCount == 1 ? "1 set" : "\(setCount) sets"
+        // Counted like the coach's card and the routine list: working sets of the lifts.
+        let sets = journal.placed(items).filter { $0.block == .main }.reduce(0) { $0 + $1.working.count }
+        let what = sets == 1 ? "1 set" : "\(sets) sets"
         switch mode {
-        case .start: return setCount == 0 ? "Start workout" : "Start workout · \(what)"
-        case .plan: return setCount == 0 ? "Add to plan" : "Add to plan · \(what)"
-        case .log: return setCount == 0 ? "Save workout" : "Save workout · \(what)"
-        case .routine: return setCount == 0 ? "Save routine" : "Save routine · \(what)"
+        case .start: return sets == 0 ? "Start workout" : "Start workout · \(what)"
+        case .plan: return sets == 0 ? "Add to plan" : "Add to plan · \(what)"
+        case .log: return sets == 0 ? "Save workout" : "Save workout · \(what)"
+        case .routine: return sets == 0 ? "Save routine" : "Save routine · \(what)"
         }
     }
 

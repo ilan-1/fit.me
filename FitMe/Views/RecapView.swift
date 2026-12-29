@@ -263,7 +263,7 @@ struct RecapView: View {
     private func exerciseName(_ key: String?) -> String {
         let entries = session.orderedEntries
         let match = entries.lazy.compactMap { e in [e.plannedExercise, e.performedExercise].compactMap { $0 }.first { $0.key == key } }.first
-        return match?.name ?? key ?? "an exercise"
+        return match?.name ?? key.flatMap { journal.exercise(key: $0)?.name } ?? "an exercise"
     }
 
     private func entryName(_ id: UUID?) -> String {
@@ -312,6 +312,9 @@ struct RecapView: View {
         case .undo: return "Undid a change"
         case .coachPlanSession: return "Planned by the coach"
         case .deleteSession: return "Deleted"
+        case .coachAddExercise: return "Added \(exerciseName(c.after["exercise"]))"
+        case .coachRemoveExercise: return "Took out \(exerciseName(c.after["exercise"]))"
+        case .coachMoveExercise: return "Moved \(entryName(c.targetIDs.first))"
         default: return EvidenceText.words(c.action)
         }
     }
@@ -328,7 +331,8 @@ struct RecapView: View {
     private func canUndo(_ c: ChangeRecord) -> Bool {
         guard let a = c.journalAction else { return false }
         if c.reasonCode != nil {
-            return [.reviseTargets, .coachAddSets, .coachRemoveSets, .swapExercise, .moveSession].contains(a)
+            return [.reviseTargets, .coachAddSets, .coachRemoveSets, .swapExercise, .moveSession,
+                    .coachAddExercise, .coachRemoveExercise, .coachMoveExercise].contains(a)
                 && !changes.contains { $0.reverts == c.id }
         }
         guard [.editSet, .skipSet, .reviseTargets].contains(a) else { return false }

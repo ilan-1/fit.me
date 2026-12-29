@@ -50,6 +50,7 @@ struct PlanCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(spec.session.title).font(Theme.Typography.bodyStrong)
                 Text(spec.lengthLine).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                instead(spec)
                 ForEach(spec.increases, id: \.key) { up in
                     Text("▲ \(names[up.key] ?? up.key) \(Load.number(up.from)) → \(Load.kg(up.to))")
                         .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.signalText)
@@ -62,13 +63,24 @@ struct PlanCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// "Replaces Upper A", when a workout with another name goes.
+    @ViewBuilder
+    private func instead(_ spec: WeekSessionSpec) -> some View {
+        let titles = (spec.replaces ?? []).compactMap { Journal(context: context).fetchSession($0)?.title }.filter { $0 != spec.session.title }
+        if !titles.isEmpty {
+            Text("Replaces \(titles.joined(separator: " and "))").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+        }
+    }
+
     private func single(_ spec: WeekSessionSpec, names: [String: String]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Text([spec.dayName, spec.lengthLine].joined(separator: " · "))
                 .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            instead(spec)
             ForEach(Array(spec.session.lifts.enumerated()), id: \.offset) { _, e in
                 LiftLine(item: e, names: names)
             }
+            ForEach(spec.session.items(in: .cardio)) { LiftLine(item: $0, names: names) }
         }
     }
 
@@ -113,13 +125,15 @@ struct PlanDetailsSheet: View {
                         part("Cardio", spec.session.items(in: .cardio), names)
                         part("Stretches", spec.session.items(in: .postWorkout), names)
                         if c.isPending {
-                            Button("Add only this one") { chat.applyProposal(proposal, change: c.id) }
+                            Button(proposal.changes.count == 1 ? "Apply" : "Add only this one") { chat.applyProposal(proposal, change: c.id) }.foregroundStyle(Theme.Palette.signalText)
                         } else if c.isApplied {
-                            Button("Undo this one") { chat.undoChange(proposal, change: c.id) }
+                            Button(proposal.changes.count == 1 ? "Undo" : "Undo this one") { chat.undoChange(proposal, change: c.id) }.foregroundStyle(Theme.Palette.signalText)
                         }
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.Palette.background)
             .navigationTitle("Plan details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -145,6 +159,13 @@ struct PlanDetailsSheet: View {
 enum ExerciseNames {
     static func all(in context: ModelContext) -> [String: String] {
         Dictionary(((try? context.fetch(FetchDescriptor<Exercise>())) ?? []).map { ($0.key, $0.name) }) { a, _ in a }
+    }
+}
+
+extension PlannedWorkout {
+    /// "75 min with 20 min cardio" (the cardio is part of the length), or "60 min, no cardio".
+    var lengthLine: String {
+        "\(durationMin) min" + (cardioMinutes > 0 ? " with \(cardioMinutes) min cardio" : ", no cardio")
     }
 }
 
@@ -174,11 +195,7 @@ extension WeekSessionSpec {
         return last
     }
 
-    /// "75 min with 20 min cardio": the cardio is part of the length.
-    var lengthLine: String {
-        let cardio = session.cardioMinutes
-        return "\(session.durationMin) min" + (cardio > 0 ? " with \(cardio) min cardio" : "")
-    }
+    var lengthLine: String { session.lengthLine }
 
     /// The lifts whose top working weight goes up from last time, in workout order.
     var increases: [(key: String, from: Double, to: Double)] {

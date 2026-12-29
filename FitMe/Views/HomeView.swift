@@ -89,7 +89,7 @@ struct HomeView: View {
 
     private var weekTarget: Int { schedules.first?.weeklySessionTarget ?? 0 }
     private var perWeek: [Int] { Journal(context: context).sessionsDonePerWeek(weeks: 26, now: AppClock.now) }
-    private var streak: Int { Metrics.streak(sessionsDonePerWeek: perWeek, weeklyTarget: weekTarget) }
+    private var streak: Int { Journal(context: context).streak(now: AppClock.now) }
     private var weekDone: Int { perWeek.last ?? 0 }
     private var hasUpcomingPlan: Bool { gym.contains { $0.date >= today && $0.status == .planned } }
 

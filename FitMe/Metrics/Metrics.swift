@@ -181,13 +181,14 @@ enum Metrics {
     /// `sessionsDonePerWeek` is ordered oldest to newest and ends with the current week.
     /// The current week extends the streak once it counts, and never breaks it while in progress.
     static func streak(sessionsDonePerWeek: [Int], weeklyTarget: Int) -> Int {
-        guard weeklyTarget > 0, let current = sessionsDonePerWeek.last else { return 0 }
-        var count = current >= weeklyTarget ? 1 : 0
-        for done in sessionsDonePerWeek.dropLast().reversed() {
-            guard done >= weeklyTarget else { break }
-            count += 1
-        }
-        return count
+        streak(sessionsDonePerWeek: sessionsDonePerWeek, weeklyTargets: sessionsDonePerWeek.map { _ in weeklyTarget })
+    }
+
+    /// The same, with the target each week had.
+    static func streak(sessionsDonePerWeek: [Int], weeklyTargets: [Int]) -> Int {
+        let met = zip(sessionsDonePerWeek, weeklyTargets).map { done, target in target > 0 && done >= target }
+        guard let current = met.last else { return 0 }
+        return (current ? 1 : 0) + met.dropLast().reversed().prefix { $0 }.count
     }
 
     // MARK: Recovery flags

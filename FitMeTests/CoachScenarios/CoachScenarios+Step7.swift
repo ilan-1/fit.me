@@ -74,6 +74,7 @@ extension CoachScenarioCatalog {
             lift("barbell_back_squat", 80, 5), lift("db_romanian_deadlift", 30, 10), timed("side_plank", 45, .main),
             timed("standing_quad_stretch", 45, .postWorkout), timed("calf_wall_stretch", 45, .postWorkout),
         ], minutes: 60)
+        for r in journal.routines() { r.savedAt = nil }   // saved before the workouts, at older weights
         f.save()
     }
 

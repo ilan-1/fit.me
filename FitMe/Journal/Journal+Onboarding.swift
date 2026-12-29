@@ -42,7 +42,9 @@ extension Journal {
 
         let days = min(max(a.daysPerWeek, 1), 6)
         if let s = schedule() {
-            if changed(\.daysPerWeek), s.gymDaysPerWeek != days { s.preferredDays = OnboardingAnswers.defaultDays(days) }
+            if changed(\.daysPerWeek), s.gymDaysPerWeek != days {
+                s.changeTarget(in: now()) { s.preferredDays = OnboardingAnswers.defaultDays(days) }
+            }
         } else {
             context.insert(Schedule(preferredDays: OnboardingAnswers.defaultDays(days), sessionLengthMin: 60))
         }

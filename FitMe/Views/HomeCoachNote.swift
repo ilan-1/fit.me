@@ -17,6 +17,8 @@ struct HomeNoteFacts: Encodable {
     /// Not sent: the cache key and the app's note.
     var sessionID: String = ""
     var localNote: String = ""
+    /// What the day's workout asks for, so a changed plan gets a new note.
+    var plan: String = ""
 
     enum CodingKeys: String, CodingKey {
         case moment, day, workout, lifts, recovery, next
@@ -25,7 +27,7 @@ struct HomeNoteFacts: Encodable {
 
     /// Before and after a gym workout. Rest days and mid-workout keep the app's note.
     var asksModel: Bool { moment == .before || moment == .after }
-    var cacheKey: String { "\(day).\(moment.rawValue).\(sessionID)" }
+    var cacheKey: String { "\(day).\(moment.rawValue).\(sessionID).\(plan)" }
 
     var json: String {
         let e = JSONEncoder()
@@ -68,8 +70,11 @@ struct HomeNoteFacts: Encodable {
         for entry in session.entries(in: .main) {
             let s = advisor.suggestion(for: entry)
             let plan = SessionText.entryLine(entry)
-            f.lifts.append("\(entry.exerciseName): plan \(plan)" + (s.map { "; engine \($0.target), \($0.text)" } ?? ""))
-            if first == nil, let s { first = "\(entry.exerciseName): \(s.target). \(s.text)" }
+            f.plan += "\(entry.exerciseName) \(plan),"
+            // The plan is what they'll do; the engine's words only fit when it asks for the same.
+            let why: String? = s.flatMap { $0.target == CoachPlanTools.target(entry) ? $0.text : nil }
+            f.lifts.append("\(entry.exerciseName): \(plan)" + (why.map { "; \($0)" } ?? ""))
+            if first == nil, s != nil { first = "\(entry.exerciseName): \(CoachPlanTools.target(entry))." + (why.map { " \($0)" } ?? "") }
         }
         var note = first ?? "\(session.title): \(session.strengthEntries.count) exercises, about \(session.plannedDurationMin) min."
         if !recovery.flags.isEmpty { note += " \(recovery.flags[0].label), so keep a rep or two in reserve." }
@@ -79,9 +84,9 @@ struct HomeNoteFacts: Encodable {
 
     static let instructions = """
     You are the user's gym coach inside fit.me. Write the short note on the Home screen from the facts given. \
-    before: the one thing to focus on today, with a real number from the lifts (prefer the engine target). \
+    before: the one thing to focus on today, with a real number from the lifts as they are planned (the first is the main one). \
     after: one line on how it went with one real number, then what's next. \
-    Mention recovery only if it is listed. At most 28 words, plain text, no emoji, no greeting, never invent numbers.
+    Mention recovery only if it is listed. At most 12 words, plain text, no emoji, no greeting, never invent numbers.
     """
 
     static let schema: [String: Any] = [

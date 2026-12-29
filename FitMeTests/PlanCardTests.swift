@@ -42,8 +42,8 @@ final class PlanCardTests: XCTestCase {
         XCTAssertEqual(heading("2026-12-10"), "2 workouts")
     }
 
-    func testLengthLineNamesCardioOnlyWhenPlanned() {
+    func testLengthLineNamesTheCardioOrSaysThereIsNone() {
         XCTAssertEqual(spec(cardioSeconds: 900).lengthLine, "75 min with 15 min cardio")
-        XCTAssertEqual(spec(cardioSeconds: nil).lengthLine, "75 min")
+        XCTAssertEqual(spec(cardioSeconds: nil).lengthLine, "75 min, no cardio")
     }
 }

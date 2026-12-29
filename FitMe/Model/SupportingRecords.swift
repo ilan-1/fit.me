@@ -136,6 +136,12 @@ struct SportHabit: Codable, Hashable {
     var isMain: Bool
 }
 
+/// The weekly target that held for the weeks before one.
+struct EarlierTarget: Codable, Hashable {
+    var before: Date
+    var sessions: Int
+}
+
 /// Weekly schedule agreed in onboarding.
 @Model
 final class Schedule {
@@ -143,6 +149,8 @@ final class Schedule {
     var preferredDays: [Int]
     var sessionLengthMin: Int
     var otherSports: [SportHabit]
+    /// Targets from before the schedule changed, oldest first, so a change never rewrites past weeks' streak.
+    var earlierTargets: [EarlierTarget] = []
 
     init(preferredDays: [Int], sessionLengthMin: Int, otherSports: [SportHabit] = []) {
         self.preferredDays = preferredDays
@@ -152,9 +160,35 @@ final class Schedule {
 
     var gymDaysPerWeek: Int { preferredDays.count }
 
+    static let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    /// "Mon, Wed, Fri" for ISO weekdays.
+    static func names(_ days: [Int]) -> String {
+        days.sorted().compactMap { weekdays.indices.contains($0 - 1) ? weekdays[$0 - 1] : nil }.joined(separator: ", ")
+    }
+    var dayNames: String { Self.names(preferredDays) }
+
     /// Sessions per week that make a week count for the streak: gym days plus usual sport days.
     var weeklySessionTarget: Int {
         gymDaysPerWeek + otherSports.reduce(0) { $0 + $1.usualDays.count }
+    }
+
+    /// The target that held in the week starting on `week`.
+    func target(inWeek week: Date) -> Int {
+        earlierTargets.first { week < $0.before }?.sessions ?? weeklySessionTarget
+    }
+
+    /// Changes the gym days or sports, keeping the old target for the weeks before this one.
+    func changeTarget(in now: Date, _ change: () -> Void) {
+        let old = weeklySessionTarget
+        change()
+        let week = JournalCalendar.weekStart(for: now)
+        guard weeklySessionTarget != old else { return }
+        if let last = earlierTargets.last, last.before == week {
+            // Changed again this week, or put back.
+            if last.sessions == weeklySessionTarget { earlierTargets.removeLast() }
+        } else {
+            earlierTargets.append(EarlierTarget(before: week, sessions: old))
+        }
     }
 }
 

@@ -127,7 +127,7 @@ final class CoachWorkoutTests: XCTestCase {
         let first = try XCTUnwrap(model.requests.first)
         XCTAssertTrue(first.tools.contains("log_sets"))
         XCTAssertTrue(first.tools.contains("workout_control"))
-        XCTAssertTrue(first.tools.contains("propose_plan_changes"))
+        XCTAssertTrue(first.tools.contains("change_workouts"))
         XCTAssertFalse(first.tools.contains("get_week_review"), "no week planning mid-workout")
         XCTAssertTrue(first.instructions.contains("Mode: workout"))
         XCTAssertTrue(first.items.map(\.jsonText).joined().contains("CURRENT Barbell bench press"))
@@ -196,7 +196,7 @@ final class CoachWorkoutTests: XCTestCase {
     private func askForSwap(_ s: Session) async -> (CoachAgent, WorkoutLink) {
         let link = WorkoutLink(sessionID: s.id, currentEntryID: entry(s, "barbell_bench_press").id)
         let model = ScriptedModel([
-            ScriptedModel.calls([ToolCall(callID: "c1", name: "propose_plan_changes", arguments: Self.swapArgs)]),
+            ScriptedModel.calls([ToolCall(callID: "c1", name: "change_workouts", arguments: Self.swapArgs)]),
             ScriptedModel.text("Dumbbells work the same muscles."),
             ScriptedModel.text("Keep your chest up."),
         ])
