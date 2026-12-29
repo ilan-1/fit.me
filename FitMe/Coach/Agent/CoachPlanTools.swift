@@ -383,6 +383,24 @@ struct ProposalActions {
         return true
     }
 
+    /// The coach swap standing on this exercise, while it can still be undone (no working set done).
+    func undoableSwap(on entry: ExerciseEntry) -> ChangeRecord? {
+        guard entry.isSwapped, let session = entry.session, entry.workingSets.allSatisfy({ $0.status == .toDo }) else { return nil }
+        return journal.coachChanges(for: session).last { $0.journalAction == .swapExercise && $0.targetIDs.first == entry.id }
+    }
+
+    /// Undoes a swap from the exercise itself, and marks it undone on its proposal card.
+    func undoSwap(_ record: ChangeRecord) {
+        let all = (try? context.fetch(FetchDescriptor<CoachProposal>())) ?? []
+        for p in all {
+            if let c = p.changes.first(where: { $0.recordID == record.id }) {
+                undo(p, change: c.id)
+                return
+            }
+        }
+        if journal.undoCoachChange(record) { try? context.save() }
+    }
+
     func proposals(turn: UUID) -> [CoachProposal] {
         let d = FetchDescriptor<CoachProposal>(predicate: #Predicate { $0.turnID == turn }, sortBy: [SortDescriptor(\.createdAt)])
         return (try? context.fetch(d)) ?? []

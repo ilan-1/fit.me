@@ -50,6 +50,18 @@ struct LoggedSetRow: Identifiable {
     var id: UUID { record.id }
 }
 
+/// What the workout shows from the coach under one exercise.
+struct WorkoutExchange {
+    let question: CoachChatMessage
+    let reply: CoachChatMessage?
+    /// Nothing was asked since, here or elsewhere: waiting and errors belong to this question.
+    let isLatest: Bool
+    let proposals: [CoachProposal]
+    /// The user applied the proposal: one line per change replaces the conversation.
+    let isSettled: Bool
+    let applied: [ProposedChange]
+}
+
 /// The agent coach for the Coach tab: one continuous thread saved in SwiftData, replies that
 /// stream as they are written, and read tools the model calls on the phone. Pain and red
 /// flags are still answered by the app before anything goes to the model.
@@ -104,12 +116,13 @@ final class CoachAgent: CoachTabModel {
             guard let text = item.text, !text.isEmpty else { continue }
             defer { previousTurn = item.turnID }
             if item.kind == .user {
-                out.append(CoachChatMessage(id: item.id, role: .user, text: text, at: item.at, sessionID: item.sessionID))
+                out.append(CoachChatMessage(id: item.id, role: .user, text: text, at: item.at, sessionID: item.sessionID,
+                                            entryID: item.entryID))
             } else if let last = out.last, last.role == .coach, !last.isSafety, !item.isSafety, previousTurn == item.turnID {
                 out[out.count - 1].text += "\n\n" + text
             } else {
                 out.append(CoachChatMessage(id: item.id, role: .coach, text: text, at: item.at, isSafety: item.isSafety,
-                                            turnID: item.turnID, sessionID: item.sessionID))
+                                            turnID: item.turnID, sessionID: item.sessionID, entryID: item.entryID))
             }
         }
         messages = out
@@ -134,12 +147,15 @@ final class CoachAgent: CoachTabModel {
         lastMode = promptMode
         lastWorkout = workout
         let sessionID = promptMode == .workout ? workout?.sessionID : nil
+        // Kept from the start: the user may swipe to another exercise while the coach answers.
+        let entryID = promptMode == .workout ? workout?.currentEntryID : nil
         defer { changeTick += 1 }
         // Older turns fold into the running summary first (one small call, every 10 turns or so).
         let memory = CoachMemory(context: context, now: now)
         await memory.foldIfNeeded(model: model)
         let history = store.replay()
-        store.append([ResponseItem.user(text)], turnID: turn, mode: promptMode.rawValue, at: now(), sessionID: sessionID)
+        store.append([ResponseItem.user(text)], turnID: turn, mode: promptMode.rawValue, at: now(),
+                     sessionID: sessionID, entryID: entryID)
         reload()
 
         // Pain and red flags never wait on the network: the app owns that reply.
@@ -148,7 +164,7 @@ final class CoachAgent: CoachTabModel {
             let reply = CoachSafety.classify(text) == .redFlag ? CoachSafety.redFlagMessage : CoachSafety.chatPainMessage
             store.thread().items.first { $0.turnID == turn }?.isSafety = true
             store.append([ResponseItem.assistant(reply)], turnID: turn, mode: promptMode.rawValue, isSafety: true, at: now(),
-                         sessionID: sessionID)
+                         sessionID: sessionID, entryID: entryID)
             if promptMode == .workout, CoachSafety.classify(text) == .pain { painTurn = turn }
             reload()
             return
@@ -210,7 +226,8 @@ final class CoachAgent: CoachTabModel {
                     break
                 case .finished(let result):
                     lastResult = result
-                    store.append(result.newItems, turnID: turn, mode: promptMode.rawValue, at: now(), sessionID: sessionID)
+                    store.append(result.newItems, turnID: turn, mode: promptMode.rawValue, at: now(),
+                                 sessionID: sessionID, entryID: entryID)
                 }
             }
         } catch is CancellationError {
@@ -266,6 +283,25 @@ final class CoachAgent: CoachTabModel {
     }
 
     // MARK: Workout
+
+    /// The last question asked on this exercise and its reply. Nil when there is nothing to show:
+    /// never asked here, or its changes were all applied and then undone.
+    func workoutExchange(session: UUID, entry: UUID) -> WorkoutExchange? {
+        guard let i = messages.lastIndex(where: { $0.role == .user && $0.sessionID == session && $0.entryID == entry }) else { return nil }
+        let isLatest = !messages[(i + 1)...].contains { $0.role == .user }
+        let next = messages.indices.contains(i + 1) ? messages[i + 1] : nil
+        // A reply still streaming has no turn yet; the card shows it once it is whole.
+        let reply = next.flatMap { $0.role == .coach && $0.turnID != nil ? $0 : nil }
+        let proposals = reply.map { self.proposals(for: $0) } ?? []
+        let changes = proposals.flatMap(\.changes)
+        let settled = changes.contains { $0.recordID != nil } && !changes.contains(where: \.isPending)
+        let exchange = WorkoutExchange(question: messages[i], reply: reply, isLatest: isLatest, proposals: proposals, isSettled: settled,
+                                       // This exercise's own swap has its line on the card already.
+                                       applied: changes.filter { $0.isApplied && !($0.op == .swapExercise && $0.entryID == entry) })
+        if settled, exchange.applied.isEmpty, let turn = reply?.turnID,
+           loggedSets(turn: turn).isEmpty, finishOffer?.turn != turn, painTurn != turn { return nil }
+        return exchange
+    }
 
     /// Sets the coach saved in a turn (log_sets), each with whether it was undone since.
     func loggedSets(turn: UUID) -> [LoggedSetRow] {

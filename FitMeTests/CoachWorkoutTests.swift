@@ -184,6 +184,75 @@ final class CoachWorkoutTests: XCTestCase {
             .validate(args(#"{"op":"remove_sets","session":"s:2026-12-09","exercise_key":"barbell_bench_press","set_labels":["1","2","3"],"load_kg":null,"reps":null,"add_count":null,"new_exercise_key":null,"new_date":null,"reason":{"code":"time","text":"Short on time today.","evidence":["s:2026-12-09"],"principle":"x"}}"#)))
     }
 
+    // MARK: The exchange under each exercise
+
+    private static let swapArgs = #"""
+    {"summary":"Swap the bench press","changes":[{"op":"swap_exercise","session":"s:2026-12-09","exercise_key":"barbell_bench_press",
+      "set_labels":null,"load_kg":20,"reps":10,"add_count":null,"new_exercise_key":"dumbbell_bench_press","new_date":null,
+      "reason":{"code":"preference","text":"You asked for another press today.","evidence":["s:2026-12-09"],"principle":"variety/same-pattern"}}]}
+    """#
+
+    /// Asks for a swap on the bench press; the coach proposes one and replies.
+    private func askForSwap(_ s: Session) async -> (CoachAgent, WorkoutLink) {
+        let link = WorkoutLink(sessionID: s.id, currentEntryID: entry(s, "barbell_bench_press").id)
+        let model = ScriptedModel([
+            ScriptedModel.calls([ToolCall(callID: "c1", name: "propose_plan_changes", arguments: Self.swapArgs)]),
+            ScriptedModel.text("Dumbbells work the same muscles."),
+            ScriptedModel.text("Keep your chest up."),
+        ])
+        let agent = CoachAgent(context: context, model: model, health: nil, legacyChatURL: nil)
+        agent.now = { self.now }
+        agent.applyMode = .askFirst
+        await agent.send("Can I swap this?", recovery: RecoverySnapshot(), mode: .workout, workout: link)
+        return (agent, link)
+    }
+
+    func testSwapConversationStaysOnItsExerciseAndCollapsesOnceApplied() async throws {
+        let s = benchDay([:])
+        let bench = entry(s, "barbell_bench_press")
+        let squat = entry(s, "barbell_back_squat")
+        let (agent, link) = await askForSwap(s)
+
+        let asked = try XCTUnwrap(agent.workoutExchange(session: s.id, entry: bench.id))
+        XCTAssertFalse(asked.isSettled, "the proposal is still to review")
+        XCTAssertEqual(asked.reply?.text, "Dumbbells work the same muscles.")
+        XCTAssertNil(agent.workoutExchange(session: s.id, entry: squat.id), "nothing was asked on the squat")
+
+        let p = try XCTUnwrap(asked.proposals.first)
+        agent.applyProposal(p, change: nil)
+        XCTAssertEqual(bench.performedExercise?.key, "dumbbell_bench_press")
+        XCTAssertNil(agent.workoutExchange(session: s.id, entry: bench.id), "only the swap's own line is left")
+        XCTAssertEqual(agent.messages.count, 2, "the conversation is still in Ask coach")
+
+        // A question on another exercise shows there, not on the one swapped.
+        link.currentEntryID = squat.id
+        await agent.send("Any cues?", recovery: RecoverySnapshot(), mode: .workout, workout: link)
+        XCTAssertEqual(agent.workoutExchange(session: s.id, entry: squat.id)?.reply?.text, "Keep your chest up.")
+        XCTAssertNil(agent.workoutExchange(session: s.id, entry: bench.id))
+    }
+
+    func testSwapLineUndoesUntilASetIsDone() async throws {
+        let s = benchDay([:])
+        let bench = entry(s, "barbell_bench_press")
+        let (agent, _) = await askForSwap(s)
+        let p = try XCTUnwrap(agent.workoutExchange(session: s.id, entry: bench.id)?.proposals.first)
+        let actions = ProposalActions(context: context, now: { self.now })
+        XCTAssertNil(actions.undoableSwap(on: bench))
+        agent.applyProposal(p, change: nil)
+
+        let record = try XCTUnwrap(actions.undoableSwap(on: bench))
+        let first = bench.workingSets[0]
+        first.status = .done
+        XCTAssertNil(actions.undoableSwap(on: bench), "a set is done on the new exercise")
+        first.status = .toDo
+
+        actions.undoSwap(record)
+        XCTAssertEqual(bench.performedExercise?.key, "barbell_bench_press")
+        XCTAssertTrue(p.changes[0].undone, "the card in Ask coach says undone too")
+        XCTAssertNil(actions.undoableSwap(on: bench))
+        XCTAssertNil(agent.workoutExchange(session: s.id, entry: bench.id), "the conversation doesn't come back")
+    }
+
     // MARK: Nudges and the coach line (offline)
 
     func testNudgeAfterAClearMissOrAnEasySetOnly() throws {

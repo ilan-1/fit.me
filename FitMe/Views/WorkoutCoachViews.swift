@@ -145,8 +145,8 @@ enum WorkoutCoachChip: CaseIterable {
     }
 }
 
-/// The coach inside the exercise card: this workout's latest exchange (what it saved, proposed or
-/// offered), quick asks for the exercise, and Ask coach, which opens the conversation to type.
+/// The coach inside the exercise card: the latest exchange about this exercise (what it saved,
+/// proposed or offered), quick asks for the exercise, and Ask coach, which opens the conversation to type.
 struct WorkoutCoachStrip: View {
     @Environment(ChatGPTAccount.self) private var account
     let agent: CoachAgent?
@@ -168,8 +168,8 @@ struct WorkoutCoachStrip: View {
             }
         } else if let agent {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                if agent.isWaiting || agent.messages.contains(where: { $0.sessionID == session.id }) {
-                    WorkoutLatestExchange(agent: agent, session: session, current: current,
+                if let current, let exchange = agent.workoutExchange(session: session.id, entry: current.id) {
+                    WorkoutLatestExchange(agent: agent, exchange: exchange, current: current,
                                           onFinish: onFinish, onStopExercise: onStopExercise)
                         .padding(Theme.Spacing.s)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -222,40 +222,63 @@ struct WorkoutCoachStrip: View {
     }
 }
 
-/// This workout's last message and reply, with what the coach saved and proposed.
+/// One line for a change that was applied: "Swapped Bench press for Push-up", with Undo while it can be undone.
+struct AppliedChangeLine: View {
+    let text: String
+    var icon = "checkmark"
+    let onUndo: (() -> Void)?
+
+    static func swapText(from: String, to: String) -> String { "Swapped \(from) for \(to)" }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Label(text, systemImage: icon)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Palette.mute)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let onUndo { Button("Undo", action: onUndo).font(Theme.Typography.caption) }
+        }
+    }
+}
+
+/// The last question asked on this exercise and the reply, with what the coach saved and proposed.
+/// Once its changes are applied only a line per change stays; Ask coach still has the conversation.
 struct WorkoutLatestExchange: View {
     @Environment(HealthService.self) private var health
+    @Environment(\.modelContext) private var context
     let agent: CoachAgent
-    let session: Session
+    let exchange: WorkoutExchange
     let current: ExerciseEntry?
     let onFinish: (String) -> Void
     let onStopExercise: () -> Void
 
     var body: some View {
-        let mine = agent.messages.filter { $0.sessionID == session.id }
-        let lastUser = mine.last { $0.role == .user }
-        let reply = mine.last.flatMap { $0.role == .coach ? $0 : nil }
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            if let lastUser {
-                Text(lastUser.text)
+            if !exchange.isSettled {
+                Text(exchange.question.text)
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Palette.mute)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            if agent.isWaiting {
-                HStack(spacing: Theme.Spacing.s) {
-                    ProgressView()
-                    Text((agent.activity ?? "Coach is thinking") + ". You can keep logging.").eyebrow()
+            if exchange.isLatest, exchange.reply == nil {
+                if agent.isWaiting {
+                    HStack(spacing: Theme.Spacing.s) {
+                        ProgressView()
+                        Text((agent.activity ?? "Coach is thinking") + ". You can keep logging.").eyebrow()
+                    }
+                } else if let error = agent.error {
+                    Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger)
+                    Button("Try again") { Task { await agent.retry(recovery: health.recovery) } }
+                        .buttonStyle(GhostButtonStyle())
                 }
-            } else if let error = agent.error, lastUser != nil, reply == nil {
-                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.danger)
-                Button("Try again") { Task { await agent.retry(recovery: health.recovery) } }
-                    .buttonStyle(GhostButtonStyle())
             }
-            if let reply {
-                Text(reply.text)
-                    .font(reply.isSafety ? Theme.Typography.bodyStrong : Theme.Typography.body)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let reply = exchange.reply {
+                if !exchange.isSettled {
+                    Text(reply.text)
+                        .font(reply.isSafety ? Theme.Typography.bodyStrong : Theme.Typography.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let turn = reply.turnID {
                     ForEach(agent.loggedSets(turn: turn)) { row in
                         HStack {
@@ -268,8 +291,14 @@ struct WorkoutLatestExchange: View {
                             }
                         }
                     }
-                    ForEach(agent.proposals(for: reply), id: \.id) { p in
-                        ProposalCard(proposal: p, chat: agent)
+                    if exchange.isSettled {
+                        ForEach(exchange.applied) { c in
+                            AppliedChangeLine(text: line(c), onUndo: proposal(of: c).map { p in { agent.undoChange(p, change: c.id) } })
+                        }
+                    } else {
+                        ForEach(exchange.proposals, id: \.id) { p in
+                            ProposalCard(proposal: p, chat: agent)
+                        }
                     }
                     if let offer = agent.finishOffer, offer.turn == turn {
                         Button("Finish workout") { onFinish(offer.reason) }
@@ -288,6 +317,15 @@ struct WorkoutLatestExchange: View {
                 }
             }
         }
+    }
+
+    private func proposal(of c: ProposedChange) -> CoachProposal? {
+        exchange.proposals.first { $0.changes.contains { $0.id == c.id } }
+    }
+
+    private func line(_ c: ProposedChange) -> String {
+        guard c.op == .swapExercise, let key = c.newExerciseKey, let new = Journal(context: context).exercise(key: key) else { return c.title }
+        return AppliedChangeLine.swapText(from: c.exerciseName ?? "exercise", to: new.name)
     }
 }
 

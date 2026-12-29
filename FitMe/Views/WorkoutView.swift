@@ -233,6 +233,12 @@ struct WorkoutView: View {
                           onApply: { applyNudge(nudge) }, onKeep: { self.nudge = nil },
                           onUndo: undoNudge, onAsk: { askCoach("Why \(nudge.text.lowercased())") })
             }
+            if entry.isSwapped, let planned = entry.plannedExercise {
+                let actions = ProposalActions(context: context)
+                AppliedChangeLine(text: AppliedChangeLine.swapText(from: planned.name, to: entry.exerciseName),
+                                  icon: "arrow.left.arrow.right",
+                                  onUndo: actions.undoableSwap(on: entry).map { r in { actions.undoSwap(r); coachChanged() } })
+            }
             WorkoutCoachStrip(agent: agent, session: session, current: entry, send: askCoach,
                               onOpen: { coachSheet = true },
                               onFinish: { startFinish(.notDone, note: $0) },
@@ -540,9 +546,9 @@ struct WorkoutView: View {
         Task { await agent.send(text, recovery: health.recovery, mode: .workout, workout: link) }
     }
 
-    /// After a coach turn or an apply/undo: stay on the exercise unless it's finished.
+    /// After a coach turn or an apply/undo: stay on the exercise, as the coach's reply is under it.
+    /// When it's finished the panel offers the next one.
     private func coachChanged() {
-        if entry?.isComplete == true, let next = nextIncompleteIndex { current = next }
         syncInputs()
     }
 
@@ -550,6 +556,7 @@ struct WorkoutView: View {
         guard let entry else { return }
         journal.stopExercise(entry, reason: "Pain", coachRequestID: nil)
         try? context.save()
+        if let next = nextIncompleteIndex { current = next }
         coachChanged()
     }
 
