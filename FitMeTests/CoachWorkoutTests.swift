@@ -188,7 +188,7 @@ final class CoachWorkoutTests: XCTestCase {
 
     private static let swapArgs = #"""
     {"summary":"Swap the bench press","changes":[{"op":"swap_exercise","session":"s:2026-12-09","exercise_key":"barbell_bench_press",
-      "set_labels":null,"load_kg":20,"reps":10,"add_count":null,"new_exercise_key":"dumbbell_bench_press","new_date":null,
+      "set_labels":null,"load_kg":20,"reps":10,"add_count":null,"new_exercise_key":"db_bench_press","new_date":null,
       "reason":{"code":"preference","text":"You asked for another press today.","evidence":["s:2026-12-09"],"principle":"variety/same-pattern"}}]}
     """#
 
@@ -220,7 +220,7 @@ final class CoachWorkoutTests: XCTestCase {
 
         let p = try XCTUnwrap(asked.proposals.first)
         agent.applyProposal(p, change: nil)
-        XCTAssertEqual(bench.performedExercise?.key, "dumbbell_bench_press")
+        XCTAssertEqual(bench.performedExercise?.key, "db_bench_press")
         XCTAssertNil(agent.workoutExchange(session: s.id, entry: bench.id), "only the swap's own line is left")
         XCTAssertEqual(agent.messages.count, 2, "the conversation is still in Ask coach")
 
