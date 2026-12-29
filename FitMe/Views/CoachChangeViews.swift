@@ -37,7 +37,7 @@ enum EvidenceText {
     }
 
     /// An identifier as words: "top_set" → "top set".
-    static func words(_ id: String) -> String {
+    nonisolated static func words(_ id: String) -> String {
         id.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
     }
 
