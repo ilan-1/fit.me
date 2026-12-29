@@ -2,7 +2,7 @@ import Foundation
 @testable import FitMe
 
 /// Step 4 scenarios: load decisions with reasons (10) and recovery (6). Each has a gym session
-/// planned today, so the coach can call get_next_targets and propose_plan_changes.
+/// planned today, so the coach can call get_next_targets and change_workouts.
 @MainActor
 extension CoachScenarioCatalog {
     typealias Lift = ScenarioFixture.Lift

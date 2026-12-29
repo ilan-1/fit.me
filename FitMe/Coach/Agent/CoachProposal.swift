@@ -70,8 +70,19 @@ struct ProposedChange: Codable, Equatable, Identifiable {
         case setGoal = "set_goal"
         /// Week planning (step 7): one new planned session; `sessionID` holds the new session's id.
         case planSession = "plan_session"
+        case addExercise = "add_exercise"
+        case removeExercise = "remove_exercise"
+        case moveExercise = "move_exercise"
+        case deleteWorkout = "delete_workout"
+        /// `sessionID` holds the routine's id for these two.
+        case saveRoutine = "save_routine"
+        case deleteRoutine = "delete_routine"
+        case updateSetup = "update_setup"
 
-        static var planOps: [Op] { [.setTargets, .addSets, .removeSets, .swapExercise, .moveSession] }
+        /// The ops of change_workouts.
+        static var workoutOps: [Op] {
+            [.setTargets, .addSets, .removeSets, .addExercise, .removeExercise, .moveExercise, .swapExercise, .moveSession, .deleteWorkout]
+        }
     }
 
     var id = UUID()
@@ -84,7 +95,11 @@ struct ProposedChange: Codable, Equatable, Identifiable {
     var setIDs: [UUID] = []
     var loadKg: Double?
     var reps: Int?
+    var seconds: Int?
     var addCount: Int?
+    /// add_exercise: what to add. It and move_exercise go to this place in their part (1 is first, nil the end).
+    var item: WorkoutItem?
+    var position: Int?
     var newExerciseKey: String?
     var newDate: Date?
     /// set_checkpoint: which week, which metric, the target and the roadmap's start.
@@ -98,6 +113,12 @@ struct ProposedChange: Codable, Equatable, Identifiable {
     var reachedCurrent: Bool?
     /// plan_session: the session, its week's phase and focus, and a reason per exercise.
     var weekSession: WeekSessionSpec?
+    /// save_routine: the routine as it will be.
+    var routine: RoutineCopy?
+    /// update_setup: the one thing that changes.
+    var setup: SetupChange?
+    /// Waits for the user's tap even when changes apply by themselves (deleting a finished workout).
+    var alwaysAsks: Bool?
     /// What it was and what it becomes, for the card ("3 × 60 kg × 5" → "3 × 62.5 kg × 5").
     var from: String
     var to: String
@@ -114,18 +135,53 @@ struct ProposedChange: Codable, Equatable, Identifiable {
     var isPending: Bool { recordID == nil && !dismissed }
 
     /// "Barbell bench press: 3 × 60 kg × 5 → 3 × 62.5 kg × 5". Moves name the session.
-    var title: String { "\(exerciseName ?? "Session"): \(from) → \(to)" }
+    var title: String {
+        let name = exerciseName ?? "Session"
+        return switch op {
+        case .addExercise: "Add \(name) to \(from): \(to)"
+        case .removeExercise: "Remove \(name) from \(from)"
+        case .moveExercise: "Move \(name) in \(from): \(to)"
+        case .deleteWorkout: "Delete \(name), \(from)"
+        case .saveRoutine: from.isEmpty ? "New routine: \(name)" : "Change routine: \(from == name ? name : "\(from) → \(name)")"
+        case .deleteRoutine: "Delete routine: \(name)"
+        default: "\(name): \(from) → \(to)"
+        }
+    }
 }
 
-/// One session of a week the coach plans, as the card stores it until the user applies it.
+/// A routine as a card or a change record keeps it, so a change to it can be undone.
+struct RoutineCopy: Codable, Equatable {
+    var name: String
+    var minutes: Int
+    var items: [WorkoutItem]
+    var madeBy = "coach"
+    var createdAt = Date.distantPast
+    var timesUsed = 0
+    var lastUsedAt: Date?
+}
+
+/// One change to how the user trains; only the field that changes is set.
+struct SetupChange: Codable, Equatable {
+    /// ISO weekdays, 1 = Monday.
+    var gymDays: [Int]?
+    var sessionLengthMin: Int?
+    var otherSports: [SportHabit]?
+}
+
+/// One workout the coach plans, as the card stores it until the user applies it.
 struct WeekSessionSpec: Codable, Equatable {
     var weekStart: Date
     var phase: String
+    /// Empty for a workout planned on its own: only a planned week sets the week's phase and focus.
     var focus: String
     var session: PlannedWorkout
+    /// The planned workouts it takes the place of. nil on cards saved before workouts could share a day:
+    /// those replace whatever is planned that day.
+    var replaces: [UUID]?
     /// Why each lift's target is what it is, by exercise key (the engine's reason when it was followed).
     var exerciseReasons: [String: CoachReason] = [:]
-    /// The last done top working load per lift, for the card ("was 80 kg").
+    /// What each lift is compared with on the card ("was 80 kg"): the last done top working load, or
+    /// this week's earlier workout with the same lift.
     var lastLoads: [String: Double] = [:]
 
     /// "Bench press 3 × 80 kg × 5" for each lift.
@@ -157,7 +213,7 @@ enum ProposalStatus: String, Codable {
     case pending, applied, partly, dismissed
 }
 
-/// What the coach proposed in one call of propose_plan_changes.
+/// What the coach proposed in one call of a tool.
 @Model
 final class CoachProposal {
     @Attribute(.unique) var id: UUID

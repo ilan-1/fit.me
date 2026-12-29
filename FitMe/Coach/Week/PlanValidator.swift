@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// The app's check on a workout the coach planned, before the user sees it: exercises against the
 /// catalog, equipment and restrictions, each part of the workout, and its length. Loads are snapped
@@ -41,7 +42,6 @@ struct PlanValidator {
     func check(_ w: inout PlannedWorkout, sessionLengthMin: Int, routineLifts: Int = 0) -> [String] {
         var errors: [String] = []
         let cap = max(Self.exerciseCap(minutes: sessionLengthMin), routineLifts - 1)
-        if w.lifts.isEmpty && w.items(in: .cardio).isEmpty { errors.append("no main exercises and no cardio.") }
         if w.lifts.count > cap + 1 {
             errors.append("\(w.lifts.count) main exercises is too many for \(sessionLengthMin) minutes (about \(cap)).")
         }
@@ -60,7 +60,8 @@ struct PlanValidator {
         return errors
     }
 
-    private func check(_ item: inout WorkoutItem) -> [String] {
+    /// Checks one exercise in its part.
+    func check(_ item: inout WorkoutItem) -> [String] {
         let key = item.exerciseKey
         guard let ex = catalog[key] else { return ["exercise key \(key) is not in the catalog."] }
         let block = item.block ?? ex.kind.defaultBlock
@@ -70,14 +71,7 @@ struct PlanValidator {
             errors.append("\(key) needs \(ex.equipment.joined(separator: ", ")), which the gym doesn't have.")
         }
         if restricted.contains(key) { errors.append("\(key) is restricted.") }
-        let fits = switch block {
-        case .main: ex.kind == .strength
-        case .cardio: ex.kind == .cardio
-        case .postWorkout: ex.kind == .stretch || ex.kind == .mobility
-        // Easy body weight moves (squats, band pull-aparts) are a normal warm-up.
-        case .preWorkout: ex.kind != .strength || ex.isBodyweight
-        }
-        if !fits {
+        if !Self.fits(ex, block) {
             errors.append("\(key) is \(ex.kind.rawValue) and can't go in \(Self.partName(block)); use \(Self.partName(ex.kind.defaultBlock)).")
         }
 
@@ -115,6 +109,16 @@ struct PlanValidator {
         return errors
     }
 
+    static func fits(_ ex: Exercise, _ block: SessionBlock) -> Bool {
+        switch block {
+        case .main: ex.kind == .strength
+        case .cardio: ex.kind == .cardio
+        case .postWorkout: ex.kind == .stretch || ex.kind == .mobility
+        // Easy body weight moves (squats, band pull-aparts) are a normal warm-up.
+        case .preWorkout: ex.kind != .strength || ex.isBodyweight
+        }
+    }
+
     /// The nearest load the gym has. Body weight is 0 unless it is done with added weight.
     private func snapped(_ kg: Double, _ ex: Exercise) -> Double {
         let step = steps.first { ex.equipment.contains($0.equipment) }?.stepKg ?? 2.5
@@ -134,4 +138,23 @@ struct PlanValidator {
     }
 
     static func block(named part: String?) -> SessionBlock? { SessionBlock.allCases.first { partName($0) == part } }
+}
+
+extension PlanValidator {
+    /// Checks against the user's gym and restrictions. `extra` is equipment known to be there although
+    /// the list doesn't say so (a saved routine uses it).
+    @MainActor
+    init(context: ModelContext, weighted: Set<String> = [], extra: Set<String> = []) {
+        let gym = (try? context.fetch(FetchDescriptor<EquipmentProfile>()))?.first
+        let restrictions = (try? context.fetch(FetchDescriptor<Restriction>())) ?? []
+        self.init(catalog: ExerciseCatalog.ensure(in: context),
+                  available: extra.union(gym?.equipment ?? []).union(["bodyweight"]),
+                  restricted: Set(restrictions.filter(\.isActive).map(\.exerciseKey)),
+                  steps: gym?.loadSteps ?? [], weighted: weighted)
+    }
+
+    func step(for key: String) -> Double {
+        let equipment = catalog[key]?.equipment ?? []
+        return steps.first { equipment.contains($0.equipment) }?.stepKg ?? 2.5
+    }
 }

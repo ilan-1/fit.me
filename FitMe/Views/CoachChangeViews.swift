@@ -70,10 +70,12 @@ struct WhyDetails: View {
                     .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 6) {
-                Pill(text: reason.label, tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
-                Text(EvidenceText.rule(reason.principle)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
-                    .lineLimit(1).truncationMode(.middle)
+            if !reason.principle.isEmpty {
+                HStack(spacing: 6) {
+                    Pill(text: reason.label, tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
+                    Text(EvidenceText.rule(reason.principle)).font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
+                        .lineLimit(1).truncationMode(.middle)
+                }
             }
             if let engine {
                 Text("Engine suggested \(EvidenceText.engine(engine))").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
@@ -82,9 +84,10 @@ struct WhyDetails: View {
     }
 }
 
-/// The coach's proposal in chat: each change with its reason, Apply all / Not now, or, once
+/// The coach's proposal in chat: each change with a Why to open, Apply all / Not now, or, once
 /// applied, a tick and Undo. Planned workouts get their own short card (`PlanCard`).
 struct ProposalCard: View {
+    @Environment(\.modelContext) private var context
     let proposal: CoachProposal
     let chat: CoachAgent
 
@@ -104,10 +107,20 @@ struct ProposalCard: View {
             ForEach(changes) { c in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(arrow(c.direction)).foregroundStyle(c.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
+                        if c.direction != .same {
+                            Text(arrow(c.direction)).foregroundStyle(c.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
+                        }
                         Text(c.title).font(Theme.Typography.dataSmall).fixedSize(horizontal: false, vertical: true)
                     }
-                    WhyDetails(reason: c.reason, engine: c.engine)
+                    if let r = c.routine { routine(r) }
+                    if c.reason.evidence.isEmpty {
+                        WhyDetails(reason: c.reason)
+                    } else {
+                        DisclosureGroup("Why") {
+                            WhyDetails(reason: c.reason, engine: c.engine).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .font(Theme.Typography.caption).tint(Theme.Palette.signalText)
+                    }
                     HStack {
                         if c.isApplied {
                             Label("Applied", systemImage: "checkmark").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.success)
@@ -138,6 +151,17 @@ struct ProposalCard: View {
         .padding(Theme.Spacing.m)
         .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.Palette.line))
+    }
+
+    /// A new or changed routine: its length and lifts.
+    private func routine(_ r: RoutineCopy) -> some View {
+        let w = PlannedWorkout(date: "", title: r.name, summary: "", durationMin: r.minutes, items: Journal(context: context).placed(r.items))
+        let names = ExerciseNames.all(in: context)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(w.lengthLine).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+            ForEach(w.lifts) { LiftLine(item: $0, names: names) }
+        }
+        .padding(.vertical, 4)
     }
 
     private func arrow(_ d: Progression.Direction) -> String {
@@ -243,6 +267,10 @@ enum CoachChangeText {
         case .coachRemoveSets: return "−\(c.after["sets"] ?? "1") set\(c.after["sets"] == "1" ? "" : "s")"
         case .swapExercise: return "swapped exercise"
         case .moveSession: return "moved to another day"
+        case .coachAddExercise: return "added an exercise"
+        case .coachRemoveExercise: return "took out an exercise"
+        case .coachMoveExercise: return "changed the order"
+        case .deleteSession: return "deleted this workout"
         case .coachPlanSession: return "planned this session" + (c.after["phase"] == "deload" ? " (deload week)" : "")
         default: return EvidenceText.words(c.action)
         }

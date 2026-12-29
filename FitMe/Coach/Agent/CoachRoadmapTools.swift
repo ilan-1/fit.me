@@ -115,7 +115,7 @@ struct CoachRoadmapTools {
     """
 
     static var proposeSchema: JSONValue {
-        let reason = CoachPlanTools.proposeSchema["properties"]?["changes"]?["items"]?["properties"]?["reason"] ?? .null
+        let reason = CoachPlanTools.reasonSchema
         let nullableString: JSONValue = ["type": ["string", "null"]]
         let newGoal: JSONValue = [
             "type": "object", "additionalProperties": false,

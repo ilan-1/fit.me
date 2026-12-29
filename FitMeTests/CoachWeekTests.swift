@@ -2,7 +2,7 @@ import SwiftData
 import XCTest
 @testable import FitMe
 
-/// Step 7: the weekly review, propose_week validation (engine, reasons, deloads), apply and undo,
+/// Step 7: the weekly review, plan_workouts validation (engine, reasons, deloads), apply and undo,
 /// tool unlocking, memory facts, the rolling summary, the debug clock and migration.
 @MainActor
 final class CoachWeekTests: XCTestCase {
@@ -73,7 +73,7 @@ final class CoachWeekTests: XCTestCase {
             return (key, t.0, t.1, t.2, .null)
         }
         return [
-            "summary": "Next week", "week_start": .string(nextMonday), "block_phase": .string(phase), "focus": "Keep climbing.",
+            "summary": "Next week", "block_phase": .string(phase), "focus": "Keep climbing.",
             "sessions": [
                 session("2026-12-14", "Upper", [l("barbell_bench_press"), l("seated_cable_row"), l("db_shoulder_press")], ref: ref),
                 session("2026-12-16", "Lower", [l("barbell_back_squat"), l("db_romanian_deadlift")], ref: ref),
@@ -148,7 +148,7 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertTrue(out["block"]?["why"]?.stringValue?.contains("going backwards") ?? false)
     }
 
-    // MARK: propose_week
+    // MARK: plan_workouts
 
     func testWeekFollowingTheEngineIsProposedThenAppliedAndUndone() async throws {
         let f = fixture()
@@ -159,9 +159,11 @@ final class CoachWeekTests: XCTestCase {
         let ledger = TurnLedger()
         let t = tools(ledger: ledger)
         let out = await review(t, ledger)
-        let result = try t.propose(week(out))
+        let blind = try t.propose(week(out))
+        XCTAssertTrue(rejected(blind).contains("Old plan is already planned"), "a week never doubles a day by accident: \(rejected(blind))")
+        let result = try t.propose(one(out) { $0["replaces"] = [.string("s:" + self.nextMonday)] })
         XCTAssertEqual(result["status"]?.stringValue, "shown_to_user_waiting_for_apply", rejected(result))
-        XCTAssertEqual(result["accepted"]?.arrayValue?.count, 3)
+        XCTAssertEqual(result["card_sessions"]?.doubleValue, 3, "the fixed one joins the card")
 
         let actions = ProposalActions(context: context, now: { self.now })
         let p = try XCTUnwrap(actions.proposals(turn: t.turnID).last)
@@ -340,21 +342,22 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertEqual(p.changes.first?.weekSession?.exerciseReasons["barbell_bench_press"]?.code, "deload")
     }
 
-    func testWrongWeekAndRepeatedDatesAreRejected() async throws {
+    func testPastDaysAndRepeatedWorkoutsAreRejected() async throws {
         CoachScenarioCatalog.trainingBlock(fixture(), weeks: 4)
         let ledger = TurnLedger()
         let t = tools(ledger: ledger)
         let out = await review(t, ledger)
-        var wrong = week(out)
-        if case .object(var o) = wrong { o["week_start"] = "2026-12-21"; wrong = .object(o) }
-        XCTAssertThrowsError(try t.propose(wrong))
+        let past = try t.propose(one(out) { $0["date"] = "2026-12-11" })
+        XCTAssertTrue(rejected(past).contains("from today"), rejected(past))
+        let far = try t.propose(one(out) { $0["date"] = "2027-06-01" })
+        XCTAssertEqual(far["status"]?.stringValue, "nothing_valid")
         _ = try t.propose(week(out))
         let again = try t.propose(week(out))
         XCTAssertEqual(again["status"]?.stringValue, "nothing_valid")
         XCTAssertTrue(rejected(again).contains("already on a card"))
     }
 
-    func testProposeWeekOnlyOfferedAfterTheReview() async throws {
+    func testPlanWorkoutsOnlyOfferedAfterTheReview() async throws {
         CoachScenarioCatalog.trainingBlock(fixture(), weeks: 2)
         let ledger = TurnLedger()
         let t = tools(ledger: ledger)
@@ -363,7 +366,7 @@ final class CoachWeekTests: XCTestCase {
         let loop = ToolLoop(model: model, instructions: "Coach.", tools: t.tools)
         _ = try await loop.loop(history: [ResponseItem.user("Plan next week")])
         XCTAssertEqual(model.requests[0].tools, ["get_week_review"])
-        XCTAssertEqual(model.requests[1].tools, ["get_week_review", "propose_week"])
+        XCTAssertEqual(model.requests[1].tools, ["get_week_review", "plan_workouts"])
     }
 
     // MARK: Memory

@@ -160,26 +160,34 @@ extension Journal {
         context.insert(session)
         for (i, item) in items.enumerated() {
             guard let exercise = byKey[item.exerciseKey] else { continue }
-            let entry = ExerciseEntry(order: i, exercise: exercise,
-                                      restSeconds: item.restSeconds ?? (exercise.kind == .strength ? 90 : 0),
-                                      block: item.block ?? exercise.kind.defaultBlock, note: item.note ?? "")
-            context.insert(entry)
-            session.entries.append(entry)
-            var warmUps = 0
-            var working = 0
-            for (j, s) in item.sets.enumerated() {
-                let timed = s.seconds > 0
-                let warm = s.isWarmUp && exercise.kind == .strength && !timed
-                if warm { warmUps += 1 } else { working += 1 }
-                let set = WorkoutSet(index: warm ? warmUps : working, type: warm ? .warmUp : .working,
-                                     plannedLoadKg: timed ? 0 : max(0, s.loadKg),
-                                     plannedReps: timed ? 0 : max(1, s.reps), plannedSeconds: max(0, s.seconds))
-                context.insert(set)
-                entry.sets.append(set)
-                onSet(set, i, j)
-            }
+            insert(item, exercise, order: i, into: session) { onSet($0, i, $1) }
         }
         return session
+    }
+
+    /// Writes one exercise with its sets into a workout.
+    @discardableResult
+    func insert(_ item: WorkoutItem, _ exercise: Exercise, id: UUID = UUID(), order: Int, into session: Session,
+                onSet: (WorkoutSet, _ set: Int) -> Void = { _, _ in }) -> ExerciseEntry {
+        let entry = ExerciseEntry(id: id, order: order, exercise: exercise,
+                                  restSeconds: item.restSeconds ?? (exercise.kind == .strength ? 90 : 0),
+                                  block: item.block ?? exercise.kind.defaultBlock, note: item.note ?? "")
+        context.insert(entry)
+        session.entries.append(entry)
+        var warmUps = 0
+        var working = 0
+        for (j, s) in item.sets.enumerated() {
+            let timed = s.seconds > 0
+            let warm = s.isWarmUp && exercise.kind == .strength && !timed
+            if warm { warmUps += 1 } else { working += 1 }
+            let set = WorkoutSet(index: warm ? warmUps : working, type: warm ? .warmUp : .working,
+                                 plannedLoadKg: timed ? 0 : max(0, s.loadKg),
+                                 plannedReps: timed ? 0 : max(1, s.reps), plannedSeconds: max(0, s.seconds))
+            context.insert(set)
+            entry.sets.append(set)
+            onSet(set, j)
+        }
+        return entry
     }
 
     // MARK: Routines
@@ -210,15 +218,17 @@ extension Journal {
     /// A finished or planned session as routine items: its strength and timed work, in order, at
     /// what was done (or planned, where nothing was logged).
     func routineItems(from session: Session) -> [WorkoutItem] {
-        session.orderedEntries.compactMap { e in
-            guard let key = (e.performedExercise ?? e.plannedExercise)?.key else { return nil }
-            let sets = e.orderedSets.filter { $0.status != .skipped }.map { s in
-                WorkoutItem.Set(loadKg: s.actualLoadKg ?? s.targetLoadKg, reps: s.actualReps ?? s.targetReps,
-                                     seconds: s.isTimed ? (s.actualSeconds ?? s.targetSeconds) : 0,
-                                     isWarmUp: s.setType == .warmUp)
-            }
-            return sets.isEmpty ? nil : WorkoutItem(exerciseKey: key, sets: sets, restSeconds: e.restSeconds, block: e.block)
+        session.orderedEntries.compactMap(item(of:))
+    }
+
+    func item(of e: ExerciseEntry) -> WorkoutItem? {
+        guard let key = (e.performedExercise ?? e.plannedExercise)?.key else { return nil }
+        let sets = e.orderedSets.filter { $0.status != .skipped }.map { s in
+            WorkoutItem.Set(loadKg: s.actualLoadKg ?? s.targetLoadKg, reps: s.actualReps ?? s.targetReps,
+                            seconds: s.isTimed ? (s.actualSeconds ?? s.targetSeconds) : 0,
+                            isWarmUp: s.setType == .warmUp)
         }
+        return sets.isEmpty ? nil : WorkoutItem(exerciseKey: key, sets: sets, restSeconds: e.restSeconds, block: e.block)
     }
 
     /// A routine's items with the part of the workout each belongs to. An item that says keeps its part. For the

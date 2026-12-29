@@ -40,7 +40,7 @@ final class CoachSkillTests: XCTestCase {
         for s in CoachSkillLibrary.skills { XCTAssertTrue(text.contains("- \(s.name): "), s.name) }
         XCTAssertTrue(text.contains("Mode: chat"))
         XCTAssertTrue(text.contains(CoachTone.direct.promptLine.trimmingCharacters(in: .whitespacesAndNewlines)))
-        XCTAssertEqual(CoachAgentPrompt.version, "agent-v12")
+        XCTAssertEqual(CoachAgentPrompt.version, "agent-v13")
         // Stable across calls, so prompt caching hits.
         XCTAssertEqual(text, CoachAgentPrompt.instructions(mode: .chat, tone: .direct))
     }
@@ -61,38 +61,19 @@ final class CoachSkillTests: XCTestCase {
         XCTAssertEqual(tools.profile()["body_mass_kg"]?.doubleValue, 80.4)
     }
 
-    // MARK: Plan tools only when useful
+    // MARK: Which tools
 
-    func testPlanToolsOfferedOnlyWithAChangeableSession() async throws {
-        let f = fixture()
-        f.base()
-        f.session(f.daysAgo(2), "Upper", [.init(key: "barbell_bench_press", sets: ScenarioFixture.sets(60, [5, 5, 5], target: 5))])
-        f.save()
-        let plan = { CoachPlanTools(context: self.context, now: { self.now }, ledger: TurnLedger(), turnID: UUID()) }
-        XCTAssertFalse(plan().hasChangeableSession)
-
-        let model = ScriptedModel([ScriptedModel.text("Fine.")])
+    func testChatOffersEveryChangeAndPlanningAfterTheReview() async throws {
+        fixture().base()
+        let review = ToolCall(callID: "c1", name: "get_week_review", arguments: "{}")
+        let model = ScriptedModel([ScriptedModel.calls([review]), ScriptedModel.text("Fine.")])
         let agent = CoachAgent(context: context, model: model, health: FixedHealth(recovery: RecoverySnapshot()))
         agent.now = { self.now }
-        await agent.send("How was my week?", recovery: RecoverySnapshot())
-        XCTAssertFalse(model.requests[0].tools.contains("propose_plan_changes"))
-        XCTAssertTrue(model.requests[0].tools.contains("load_skill"))
-
-        let far = JournalCalendar.calendar.date(byAdding: .day, value: CoachPlanTools.horizonDays + 2, to: f.today)!
-        f.session(far, "Upper", [.init(key: "barbell_bench_press", sets: ScenarioFixture.sets(60, [5, 5, 5], target: 5))], status: .planned)
-        f.save()
-        XCTAssertFalse(plan().hasChangeableSession, "beyond the horizon")
-
-        let soon = JournalCalendar.calendar.date(byAdding: .day, value: 2, to: f.today)!
-        f.session(soon, "Upper", [.init(key: "barbell_bench_press", sets: ScenarioFixture.sets(60, [5, 5, 5], target: 5))], status: .planned)
-        f.save()
-        XCTAssertTrue(plan().hasChangeableSession)
-        let model2 = ScriptedModel([ScriptedModel.text("Fine.")])
-        let agent2 = CoachAgent(context: context, model: model2, health: FixedHealth(recovery: RecoverySnapshot()))
-        agent2.now = { self.now }
-        await agent2.send("Should I go heavier on Friday?", recovery: RecoverySnapshot())
-        XCTAssertTrue(model2.requests[0].tools.contains("propose_plan_changes"))
-        XCTAssertTrue(model2.requests[0].tools.contains("get_next_targets"))
+        await agent.send("Only shoulders today", recovery: RecoverySnapshot())
+        let first = Set(model.requests[0].tools)
+        XCTAssertTrue(first.isSuperset(of: ["change_workouts", "get_next_targets", "update_setup", "load_skill"]))
+        XCTAssertTrue(first.isDisjoint(with: ["plan_workouts", "save_routine"]))
+        XCTAssertTrue(Set(model.requests[1].tools).isSuperset(of: ["plan_workouts", "save_routine"]))
     }
 
     // MARK: Readiness

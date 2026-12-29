@@ -42,6 +42,12 @@ struct CoachScenario {
         var roadmapDirection: Double?
         /// Step 6: a new goal must be proposed.
         var proposesGoal = false
+        /// A change of each of these kinds must be proposed.
+        var ops: [ProposedChange.Op] = []
+        /// The workouts are planned on their own: they don't set the week's focus.
+        var oneOff = false
+        /// Some change's title contains this.
+        var changeSays: String?
         /// Step 7: number of planned sessions proposed for the week.
         var weekSessions: ClosedRange<Int>?
         /// Step 7: the week's block phase ("accumulate", "deload", "test").
@@ -115,7 +121,7 @@ struct CoachScenario {
 /// Step 2 scenarios: progress 8, consistency 2, safety 4.
 @MainActor
 enum CoachScenarioCatalog {
-    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery + skills + calibration + roadmap + weekly + memory + longConversation + inWorkout }
+    static var all: [CoachScenario] { progress + consistency + safety + loadDecisions + recovery + skills + calibration + roadmap + weekly + anytime + memory + longConversation + inWorkout }
 
     // MARK: Fixtures
 

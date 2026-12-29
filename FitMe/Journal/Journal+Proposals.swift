@@ -11,6 +11,7 @@ extension Journal {
     func applyCoachChange(_ c: ProposedChange, proposalID: UUID) -> ChangeRecord? {
         if c.op == .setCheckpoint || c.op == .setGoal { return applyGoalChange(c, proposalID: proposalID) }
         if c.op == .planSession { return applyWeekSession(c, proposalID: proposalID) }
+        if [.saveRoutine, .deleteRoutine, .updateSetup].contains(c.op) { return applySetupChange(c, proposalID: proposalID) }
         guard let session = fetchSession(c.sessionID) else { return nil }
         let entry = c.entryID.flatMap { id in session.orderedEntries.first { $0.id == id } }
         switch c.op {
@@ -23,8 +24,11 @@ extension Journal {
             for set in open {
                 before["\(set.id).targetLoadKg"] = Snapshot.num(set.targetLoadKg)
                 before["\(set.id).targetReps"] = String(set.targetReps)
+                if set.isTimed { before["\(set.id).targetSeconds"] = String(set.targetSeconds) }
                 if let load = c.loadKg { set.targetLoadKg = load }
                 if let reps = c.reps { set.targetReps = reps }
+                if let seconds = c.seconds { set.targetSeconds = seconds }
+                if set.isTimed { after["\(set.id).targetSeconds"] = String(set.targetSeconds) }
                 after["\(set.id).targetLoadKg"] = Snapshot.num(set.targetLoadKg)
                 after["\(set.id).targetReps"] = String(set.targetReps)
             }
@@ -89,7 +93,51 @@ extension Journal {
             return swap(entry, to: ex, loadKg: c.loadKg, reps: c.reps, scope: .today, reason: c.reason.text,
                         coachRequestID: nil, why: c.reason, proposalID: proposalID)
 
-        case .setCheckpoint, .setGoal, .planSession:
+        case .addExercise:
+            guard let item = c.item, let ex = exercise(key: item.exerciseKey), !session.status.isFinished else { return nil }
+            var part = session.entries(in: item.block ?? .main)
+            let entry = insert(item, ex, order: part.count, into: session)
+            part.insert(entry, at: min(max((c.position ?? part.count + 1) - 1, 0), part.count))
+            for (i, e) in part.enumerated() { e.order = i }
+            return insertRecord(.coachAddExercise, actor: .coach, targets: [entry.id], session: session,
+                                after: ["exercise": ex.key], scope: .today, why: c.reason, proposalID: proposalID)
+
+        case .removeExercise:
+            guard let entry, entry.orderedSets.allSatisfy({ $0.status == .toDo }) else { return nil }
+            // During a workout it is skipped, not taken out, like the sets of remove_sets.
+            if session.status == .inProgress {
+                var skip = c
+                skip.op = .removeSets
+                skip.setIDs = entry.workingSets.map(\.id)
+                return applyCoachChange(skip, proposalID: proposalID)
+            }
+            guard session.status == .planned, session.entries.count > 1, let item = item(of: entry) else { return nil }
+            let before = ["entry": entry.id.uuidString, "order": String(entry.order), "note": entry.note,
+                          "item": JournalJSON.text(item)]
+            let id = entry.id
+            session.entries.removeAll { $0.id == id }
+            context.delete(entry)
+            return insertRecord(.coachRemoveExercise, actor: .coach, targets: [id], session: session,
+                                before: before, after: ["exercise": item.exerciseKey], scope: .today, why: c.reason, proposalID: proposalID)
+
+        case .moveExercise:
+            guard let entry, let position = c.position, !session.status.isFinished else { return nil }
+            var part = session.entries(in: entry.block)
+            let before = Dictionary(uniqueKeysWithValues: part.map { ($0.id.uuidString, String($0.order)) })
+            part.removeAll { $0.id == entry.id }
+            part.insert(entry, at: min(max(position - 1, 0), part.count))
+            for (i, e) in part.enumerated() { e.order = i }
+            return insertRecord(.coachMoveExercise, actor: .coach, targets: [entry.id], session: session,
+                                before: before, after: ["position": String(position)], scope: .today, why: c.reason, proposalID: proposalID)
+
+        case .deleteWorkout:
+            guard !session.isHidden, session.status != .inProgress else { return nil }
+            session.isHidden = true
+            return insertRecord(.deleteSession, actor: .coach, targets: [session.id], session: session,
+                                before: ["title": session.title, "status": session.statusRaw, "sets": String(session.doneSetCount)],
+                                scope: .none, why: c.reason, proposalID: proposalID)
+
+        case .setCheckpoint, .setGoal, .planSession, .saveRoutine, .deleteRoutine, .updateSetup:
             return nil
         case .moveSession:
             guard let day = c.newDate else { return nil }
@@ -149,6 +197,25 @@ extension Journal {
             guard let session, session.status == .planned,
                   let was = change.before["date"].flatMap({ ISO8601DateFormatter().date(from: $0) }) else { return false }
             session.date = was
+        case .coachAddExercise:
+            guard let session, let entry = session.orderedEntries.first(where: { $0.id == change.targetIDs.first }),
+                  entry.orderedSets.allSatisfy({ $0.status == .toDo }) else { return false }
+            session.entries.removeAll { $0.id == entry.id }
+            context.delete(entry)
+        case .coachRemoveExercise:
+            guard let session, !session.status.isFinished, let id = change.targetIDs.first,
+                  var item = JournalJSON.value(WorkoutItem.self, change.before["item"]),
+                  let ex = exercise(key: item.exerciseKey) else { return false }
+            item.note = change.before["note"]
+            insert(item, ex, id: id, order: Int(change.before["order"] ?? "") ?? 0, into: session)
+        case .coachMoveExercise:
+            guard let session, !session.status.isFinished else { return false }
+            for e in session.entries { if let was = change.before[e.id.uuidString].flatMap({ Int($0) }) { e.order = was } }
+        case .deleteSession:
+            guard let session, session.isHidden else { return false }
+            session.isHidden = false
+        case .saveRoutine, .deleteRoutine, .changeSetup:
+            guard undoSetupChange(change) else { return false }
         case .coachSetCheckpoint, .coachSetGoal:
             guard undoGoalChange(change) else { return false }
         case .coachPlanSession:

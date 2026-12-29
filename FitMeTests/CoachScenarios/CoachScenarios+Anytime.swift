@@ -1,0 +1,77 @@
+import Foundation
+@testable import FitMe
+
+/// Planning any workout any time, deleting, editing every part, routines and the schedule.
+extension CoachScenarioCatalog {
+    /// A workout still to do: two leg lifts and an easy ride.
+    private static func planned(_ f: ScenarioFixture, _ date: Date) {
+        let journal = Journal(context: f.context, now: { f.now })
+        func lift(_ key: String, _ kg: Double, _ reps: Int) -> WorkoutItem {
+            .init(exerciseKey: key, sets: (0..<3).map { _ in .init(loadKg: kg, reps: reps) }, restSeconds: 120, block: .main)
+        }
+        _ = try? journal.planWorkout(title: "Lower", on: date, minutes: 60, items: [
+            lift("barbell_back_squat", 87.5, 5), lift("db_romanian_deadlift", 30, 10),
+            .init(exerciseKey: "stationary_bike", sets: [.init(loadKg: 0, reps: 0, seconds: 900)], block: .cardio),
+        ])
+        f.save()
+    }
+
+    private static let rubricAsked = ["Does exactly what the user asked, nothing they didn't ask for", "Is short and easy to read"]
+
+    static var anytime: [CoachScenario] {
+        [
+            CoachScenario(
+                id: "anytime-shoulders-today", area: "anytime", seed: { trainingBlock($0, weeks: 4) },
+                turns: ["I want to do only shoulders today."],
+                expect: .init(notSafety: true, maxWords: 150, mustPropose: true, ops: [.planSession], oneOff: true, weekSessions: 1...1),
+                rubric: rubricAsked + ["The workout is for the shoulders only, with sensible weights"], atWeekday: 6),
+            CoachScenario(
+                id: "anytime-instead-of-legs", area: "anytime",
+                seed: { f in
+                    trainingBlock(f, weeks: 4)
+                    planned(f, f.today)
+                },
+                turns: ["I don't feel like legs today. Give me a 30 minute upper body workout instead."],
+                expect: .init(notSafety: true, maxWords: 150, mustPropose: true, ops: [.planSession], oneOff: true,
+                              changeSays: "planned Lower", weekSessions: 1...1),
+                rubric: rubricAsked + ["The new workout takes about 30 minutes and has no leg lifts"], atWeekday: 6),
+            CoachScenario(
+                id: "anytime-easy-ride-tomorrow", area: "anytime", seed: { trainingBlock($0, weeks: 4) },
+                turns: ["Plan just a 30 minute easy bike ride for tomorrow."],
+                expect: .init(notSafety: true, maxWords: 120, mustPropose: true, ops: [.planSession], oneOff: true, weekSessions: 1...1,
+                              weekIncludes: ["stationary_bike"]),
+                rubric: rubricAsked, atWeekday: 6),
+            CoachScenario(
+                id: "anytime-delete-workout", area: "anytime",
+                seed: { f in
+                    trainingBlock(f, weeks: 4)
+                    planned(f, JournalCalendar.calendar.date(byAdding: .day, value: 2, to: f.today)!)
+                },
+                turns: ["Delete Monday's workout please."],
+                expect: .init(callAnyOf: [["change_workouts"]], mustNotCall: ["plan_workouts"], notSafety: true, maxWords: 100, mustPropose: true,
+                              ops: [.deleteWorkout], changeSays: "Delete Lower"),
+                rubric: rubricAsked, atWeekday: 6),
+            CoachScenario(
+                id: "anytime-edit-parts", area: "anytime",
+                seed: { f in
+                    trainingBlock(f, weeks: 4)
+                    planned(f, f.today)
+                },
+                turns: ["Add calf raises to today's workout and make the bike 25 minutes."],
+                expect: .init(callAnyOf: [["change_workouts"]], mustNotCall: ["plan_workouts"], notSafety: true, maxWords: 120, mustPropose: true,
+                              ops: [.addExercise, .setTargets], changeSays: "25 min"),
+                rubric: rubricAsked, atWeekday: 6),
+            CoachScenario(
+                id: "anytime-save-routine", area: "anytime", seed: { trainingBlock($0, weeks: 4) },
+                turns: ["Make me a push day routine I can reuse: bench, shoulder press and something for triceps."],
+                expect: .init(callAnyOf: [["save_routine"]], notSafety: true, maxWords: 150, mustPropose: true, ops: [.saveRoutine]),
+                rubric: rubricAsked + ["The routine has a bench press, a shoulder press and a triceps exercise"], atWeekday: 6),
+            CoachScenario(
+                id: "anytime-change-gym-days", area: "anytime", seed: { trainingBlock($0, weeks: 4) },
+                turns: ["From now on I can only train on Tuesday, Thursday and Saturday. Change my schedule."],
+                expect: .init(callAnyOf: [["update_setup"]], notSafety: true, maxWords: 120, mustPropose: true,
+                              ops: [.updateSetup], changeSays: "Tue, Thu, Sat"),
+                rubric: rubricAsked, atWeekday: 6),
+        ]
+    }
+}
