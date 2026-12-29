@@ -104,6 +104,8 @@ final class CoachAnytimeTests: XCTestCase {
         let result = try await plan(weekTools(ledger), ledger, day: "2026-12-13", title: "Easy ride",
                                     exercises: [exercise("stationary_bike", set(0, 0, count: 1, seconds: 1200), part: "cardio")], minutes: 30)
         XCTAssertEqual(result["accepted"]?.arrayValue?.count, 1, result.jsonText)
+        let items = ((try? context.fetch(FetchDescriptor<CoachProposal>())) ?? []).last?.changes.first?.weekSession?.session.items ?? []
+        XCTAssertEqual(items.map(\.exerciseKey), ["stationary_bike"], "just the ride")
     }
 
     // MARK: Editing and deleting
@@ -147,9 +149,12 @@ final class CoachAnytimeTests: XCTestCase {
         let s = try planLower(today)
         let p = try change(["op": "set_targets", "exercise_key": "stationary_bike", "seconds": 1500], day: today)
         XCTAssertEqual(s.cardioMinutes, 25)
+        XCTAssertEqual(s.plannedDurationMin, 70, "ten minutes longer")
+        XCTAssertEqual(CoachChangeText.short(try XCTUnwrap(journal.coachChanges(for: s).last)), "25 min")
         XCTAssertTrue(p.changes[0].title.contains("25 min"), p.changes[0].title)
         XCTAssertTrue(actions.undo(p, change: p.changes[0].id))
         XCTAssertEqual(s.cardioMinutes, 15)
+        XCTAssertEqual(s.plannedDurationMin, 60)
     }
 
     func testDeletingAFinishedWorkoutAlwaysAsks() throws {
@@ -183,6 +188,8 @@ final class CoachAnytimeTests: XCTestCase {
         let r = try XCTUnwrap(journal.routines().first)
         XCTAssertEqual(r.madeByRaw, "coach")
         XCTAssertEqual(r.items.filter { $0.block == .preWorkout }.count, 3, "with a warm-up")
+        XCTAssertEqual(journal.items(of: r).first { $0.exerciseKey == "barbell_bench_press" }?.top?.loadKg, 60,
+                       "its own weight, not the last workout's, until bench is done again")
         XCTAssertThrowsError(try t.saveRoutine(["action": "create", "name": "push day", "why": "Again.",
                                                 "exercises": [exercise("barbell_bench_press", set(60, 5))]]), "the name is taken")
 
@@ -208,6 +215,19 @@ final class CoachAnytimeTests: XCTestCase {
         let first = try XCTUnwrap(actions.proposals(turn: t.turnID).last)
         XCTAssertTrue(actions.undo(first, change: first.changes[0].id))
         XCTAssertTrue(journal.routines().isEmpty)
+    }
+
+    func testMoreGymDaysKeepThePastWeeksStreak() throws {
+        let before = journal.streak(now: now)
+        XCTAssertEqual(before, 4)
+        let t = setup()
+        _ = try t.updateSetup(["gym_days": ["Mon", "Tue", "Thu", "Sat"], "session_length_min": .null, "other_sports": .null, "why": "One more day."])
+        XCTAssertEqual(journal.weeklyTargets(weeks: 2, now: now), [3, 4])
+        XCTAssertEqual(journal.streak(now: now), 3, "only this week has the new target")
+        let p = try XCTUnwrap(actions.proposals(turn: t.turnID).last)
+        XCTAssertTrue(actions.undo(p, change: p.changes[0].id))
+        XCTAssertEqual(journal.streak(now: now), before)
+        XCTAssertEqual(journal.schedule()?.earlierTargets, [])
     }
 
     func testTheScheduleChangesAndUndoes() throws {

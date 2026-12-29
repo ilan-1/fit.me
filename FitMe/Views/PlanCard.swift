@@ -80,6 +80,7 @@ struct PlanCard: View {
             ForEach(Array(spec.session.lifts.enumerated()), id: \.offset) { _, e in
                 LiftLine(item: e, names: names)
             }
+            ForEach(spec.session.items(in: .cardio)) { LiftLine(item: $0, names: names) }
         }
     }
 
@@ -124,13 +125,15 @@ struct PlanDetailsSheet: View {
                         part("Cardio", spec.session.items(in: .cardio), names)
                         part("Stretches", spec.session.items(in: .postWorkout), names)
                         if c.isPending {
-                            Button("Add only this one") { chat.applyProposal(proposal, change: c.id) }.foregroundStyle(Theme.Palette.signalText)
+                            Button(proposal.changes.count == 1 ? "Apply" : "Add only this one") { chat.applyProposal(proposal, change: c.id) }.foregroundStyle(Theme.Palette.signalText)
                         } else if c.isApplied {
-                            Button("Undo this one") { chat.undoChange(proposal, change: c.id) }.foregroundStyle(Theme.Palette.signalText)
+                            Button(proposal.changes.count == 1 ? "Undo" : "Undo this one") { chat.undoChange(proposal, change: c.id) }.foregroundStyle(Theme.Palette.signalText)
                         }
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.Palette.background)
             .navigationTitle("Plan details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

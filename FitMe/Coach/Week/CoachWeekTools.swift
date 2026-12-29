@@ -371,7 +371,7 @@ struct CoachWeekTools {
     stretches) and its sets; count is how many equal sets. A set is load_kg and reps, or seconds when it is timed \
     (cardio, stretches, a plank). Start every loaded lift with 1 to 2 lighter sets marked warm_up, then its working \
     sets. Always give the main lifts. A part you leave out comes from the routine; without one the app adds a warm-up \
-    and stretches for the muscles trained, and cardio is only what you give. no_cardio true drops the routine's cardio. \
+    and stretches for the muscles trained, and cardio is only what you give; cardio alone gets nothing around it. no_cardio true drops the routine's cardio. \
     minutes: the length, or null for the usual one. block_phase and focus are for a whole week: accumulate (normal), \
     deload (about half the sets, same or a little less load) or test; null for a workout on its own. Each workout has \
     a reason; you choose each load, and an exercise needs a reason when it differs from the engine (else null). \
@@ -622,7 +622,7 @@ struct CoachWeekTools {
         for block in [SessionBlock.preWorkout, .cardio, .postWorkout] where part.items(in: block).isEmpty && !(noCardio && block == .cardio) {
             part.items += routineItems.filter { $0.block == block }
         }
-        let defaults = warmUpAndCoolDown(for: part.lifts.map(\.exerciseKey), available: validator.available, restricted: validator.restricted)
+        let defaults = part.lifts.isEmpty ? (pre: [], post: []) : warmUpAndCoolDown(for: part.lifts.map(\.exerciseKey), available: validator.available, restricted: validator.restricted)
         for (block, extra) in [(SessionBlock.preWorkout, defaults.pre), (.postWorkout, defaults.post)] where part.items(in: block).count < 2 {
             let has = Set(part.items(in: block).map(\.exerciseKey))
             part.items += extra.filter { !has.contains($0.exerciseKey) }

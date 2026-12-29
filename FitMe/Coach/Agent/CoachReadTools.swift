@@ -430,7 +430,8 @@ struct CoachReadTools {
         case "streak":
             let target = journal.schedule()?.weeklySessionTarget ?? 3
             let done = journal.sessionsDonePerWeek(weeks: weeks, now: now())
-            values = done.indices.map { i in Double(Metrics.streak(sessionsDonePerWeek: Array(done[...i]), weeklyTarget: target)) }
+            let targets = journal.weeklyTargets(weeks: weeks, now: now())
+            values = done.indices.map { i in Double(Metrics.streak(sessionsDonePerWeek: Array(done[...i]), weeklyTargets: Array(targets[...i]))) }
             note = "Weeks in a row meeting the weekly target of \(target) sessions."
         case "cardio_minutes":
             values = starts.indices.map { i in
@@ -567,7 +568,8 @@ struct CoachReadTools {
             doneTotal += pastPlanned.filter { $0.status.isFinished }.count
             perWeek.append(["week": day(s), "done": int(done), "planned_gym": int(planned), "minutes": int(minutes)])
         }
-        let streaks = perWeekCounts.indices.map { Metrics.streak(sessionsDonePerWeek: Array(perWeekCounts[...$0]), weeklyTarget: target) }
+        let targets = journal.weeklyTargets(weeks: weeks, now: now())
+        let streaks = perWeekCounts.indices.map { Metrics.streak(sessionsDonePerWeek: Array(perWeekCounts[...$0]), weeklyTargets: Array(targets[...$0])) }
         let dates = counted.map(\.date).sorted()
         let longestGap = zip(dates, dates.dropFirst()).map { cal.dateComponents([.day], from: $0, to: $1).day ?? 0 }.max() ?? 0
         let weekdayNames = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]

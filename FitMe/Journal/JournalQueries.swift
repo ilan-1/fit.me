@@ -175,6 +175,20 @@ extension Journal {
         return (try? context.fetch(d)) ?? []
     }
 
+    /// The weekly target each of the last `weeks` weeks had, oldest first; 0 without a schedule.
+    func weeklyTargets(weeks: Int, now: Date) -> [Int] {
+        let thisWeek = JournalCalendar.weekStart(for: now)
+        let s = schedule()
+        return (0..<weeks).reversed().map { back in
+            s?.target(inWeek: JournalCalendar.calendar.date(byAdding: .weekOfYear, value: -back, to: thisWeek)!) ?? 0
+        }
+    }
+
+    /// Weeks in a row that met their target.
+    func streak(now: Date) -> Int {
+        Metrics.streak(sessionsDonePerWeek: sessionsDonePerWeek(weeks: 26, now: now), weeklyTargets: weeklyTargets(weeks: 26, now: now))
+    }
+
     /// Sessions that count, per week, oldest first, ending with the week containing `now`.
     func sessionsDonePerWeek(weeks: Int, now: Date) -> [Int] {
         let cal = JournalCalendar.calendar

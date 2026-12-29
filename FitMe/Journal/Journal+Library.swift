@@ -210,6 +210,7 @@ extension Journal {
             routine = Routine(name: title, items: usable, minutes: max(5, minutes), madeBy: madeBy, createdAt: now())
             context.insert(routine)
         }
+        routine.savedAt = now()
         record(.saveRoutine, actor: .user, targets: [routine.id], session: nil,
                after: ["name": title, "exercises": String(usable.count)], scope: .todayAndFuture)
         return routine
@@ -249,12 +250,14 @@ extension Journal {
     }
 
     /// A routine as it would be done now: each item in its part, and each lift at the last workout's weights.
-    /// The saved weights only count until a lift is done for the first time.
+    /// The saved weights count until a lift is done after the routine was saved.
     func items(of routine: Routine) -> [WorkoutItem] {
         let equipment = (try? context.fetch(FetchDescriptor<EquipmentProfile>()))?.first
         return placed(routine.items).map { item in
             guard item.block == .main, let saved = item.top?.loadKg,
-                  let last = history(exerciseKey: item.exerciseKey, before: now(), sessions: 1).first?.map({ $0.actualLoadKg ?? 0 }),
+                  let sets = history(exerciseKey: item.exerciseKey, before: now(), sessions: 1).first,
+                  (sets.compactMap(\.loggedAt).max() ?? sets.first?.entry?.session?.date ?? .distantPast) > routine.savedAt ?? .distantPast,
+                  case let last = sets.map({ $0.actualLoadKg ?? 0 }),
                   let top = last.max(), top != saved else { return item }
             let step = equipment?.step(for: exercise(key: item.exerciseKey)?.equipment ?? []) ?? 2.5
             var item = item

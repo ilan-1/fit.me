@@ -13,6 +13,21 @@ extension Journal {
         if c.op == .planSession { return applyWeekSession(c, proposalID: proposalID) }
         if [.saveRoutine, .deleteRoutine, .updateSetup].contains(c.op) { return applySetupChange(c, proposalID: proposalID) }
         guard let session = fetchSession(c.sessionID) else { return nil }
+        return keepingLength(of: session) { applyWorkoutChange(c, to: session, proposalID: proposalID) }
+    }
+
+    /// Runs a change, and moves a planned workout's length by the time the change adds or takes, to the nearest 5 min.
+    private func keepingLength<T>(of session: Session, _ change: () -> T) -> T {
+        guard session.status == .planned else { return change() }
+        let validator = PlanValidator(context: context)
+        let before = validator.estimatedMinutes(routineItems(from: session))
+        let result = change()
+        let moved = Double(validator.estimatedMinutes(routineItems(from: session)) - before)
+        session.plannedDurationMin = max(5, session.plannedDurationMin + Int((moved / 5).rounded()) * 5)
+        return result
+    }
+
+    private func applyWorkoutChange(_ c: ProposedChange, to session: Session, proposalID: UUID) -> ChangeRecord? {
         let entry = c.entryID.flatMap { id in session.orderedEntries.first { $0.id == id } }
         switch c.op {
         case .setTargets:
@@ -150,6 +165,12 @@ extension Journal {
     func undoCoachChange(_ change: ChangeRecord) -> Bool {
         guard !isUndone(change), let action = change.journalAction else { return false }
         let session = change.sessionID.flatMap(fetchSession)
+        // Undoing a planned workout takes the workout itself away.
+        guard let session, action != .coachPlanSession else { return undoCoachChange(change, action, in: session) }
+        return keepingLength(of: session) { undoCoachChange(change, action, in: session) }
+    }
+
+    private func undoCoachChange(_ change: ChangeRecord, _ action: JournalAction, in session: Session?) -> Bool {
         switch action {
         case .reviseTargets:
             return undo(change)

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Query private var profiles: [Profile]
+    @Query private var schedules: [Schedule]
     @AppStorage(AppFlags.exploringSample) private var exploringSample = false
     @AppStorage(AppFlags.redoingOnboarding) private var redoingOnboarding = false
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.monoLab.rawValue
@@ -202,6 +203,10 @@ struct SettingsView: View {
                                 .lineLimit(2)
                         }
                     }
+                }
+                if let s = schedules.first {
+                    LabeledContent("Gym days", value: s.dayNames)
+                    LabeledContent("Workout length", value: "\(s.sessionLengthMin) min")
                 }
                 if exploringSample {
                     Button("Start onboarding") {

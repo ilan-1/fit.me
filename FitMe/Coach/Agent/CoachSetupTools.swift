@@ -13,7 +13,6 @@ struct CoachSetupTools {
     var applyMode: CoachApplyMode = .current
 
     static let names = ["save_routine", "update_setup"]
-    private static let dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     private var journal: Journal { Journal(context: context, now: now) }
     private var week: CoachWeekTools {
@@ -111,7 +110,7 @@ struct CoachSetupTools {
     """
 
     static var setupSchema: JSONValue {
-        let days: JSONValue = ["type": "string", "enum": .array(dayNames.map { .string($0) })]
+        let days: JSONValue = ["type": "string", "enum": .array(Schedule.weekdays.map { .string($0) })]
         let sport: JSONValue = ["type": "object", "additionalProperties": false, "required": ["name", "days", "main"],
                                 "properties": ["name": ["type": "string"], "days": ["type": "array", "items": days],
                                                "main": ["type": "boolean", "description": "The gym fits around it."]]]
@@ -134,7 +133,7 @@ struct CoachSetupTools {
         if let raw = args["gym_days"]?.arrayValue {
             let days = try Self.days(raw)
             guard !days.isEmpty else { throw ToolInputError(message: "gym_days needs at least one day.") }
-            add("Gym days", SetupChange(gymDays: days), from: Self.dayList(schedule.preferredDays), to: Self.dayList(days))
+            add("Gym days", SetupChange(gymDays: days), from: Schedule.names(schedule.preferredDays), to: Schedule.names(days))
         }
         if let minutes = args["session_length_min"]?.intValue {
             guard (15...240).contains(minutes) else { throw ToolInputError(message: "session_length_min must be 15 to 240.") }
@@ -146,7 +145,7 @@ struct CoachSetupTools {
                 return SportHabit(name: name, usualDays: try Self.days(s["days"]?.arrayValue ?? []), isMain: s["main"]?.boolValue ?? false)
             }
             func text(_ list: [SportHabit]) -> String {
-                list.isEmpty ? "none" : list.map { $0.usualDays.isEmpty ? $0.name : "\($0.name) on \(Self.dayList($0.usualDays))" }.joined(separator: "; ")
+                list.isEmpty ? "none" : list.map { $0.usualDays.isEmpty ? $0.name : "\($0.name) on \(Schedule.names($0.usualDays))" }.joined(separator: "; ")
             }
             add("Other sports", SetupChange(otherSports: sports), from: text(schedule.otherSports), to: text(sports))
         }
@@ -156,13 +155,9 @@ struct CoachSetupTools {
 
     private static func days(_ raw: [JSONValue]) throws -> [Int] {
         try Set(raw.map { v -> Int in
-            guard let i = dayNames.firstIndex(of: v.stringValue ?? "") else { throw ToolInputError(message: "Days are \(dayNames.joined(separator: ", ")).") }
+            guard let i = Schedule.weekdays.firstIndex(of: v.stringValue ?? "") else { throw ToolInputError(message: "Days are \(Schedule.weekdays.joined(separator: ", ")).") }
             return i + 1
         }).sorted()
-    }
-
-    private static func dayList(_ days: [Int]) -> String {
-        days.sorted().compactMap { dayNames.indices.contains($0 - 1) ? dayNames[$0 - 1] : nil }.joined(separator: ", ")
     }
 
     // MARK: Shared

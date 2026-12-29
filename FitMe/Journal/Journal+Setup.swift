@@ -22,6 +22,7 @@ extension Journal {
             routine.name = new.name
             routine.items = new.items
             routine.plannedMinutes = new.minutes
+            routine.savedAt = now()
             return saved(.saveRoutine, before: before, after: ["name": new.name, "exercises": String(new.items.count)])
         case .deleteRoutine:
             guard let routine = fetchRoutine(c.sessionID) else { return nil }
@@ -63,13 +64,16 @@ extension Journal {
         target.name = old.name
         target.items = old.items
         target.plannedMinutes = old.minutes
+        target.savedAt = old.savedAt
         return true
     }
 
     private func set(_ change: SetupChange, on s: Schedule) {
-        if let days = change.gymDays { s.preferredDays = days }
+        s.changeTarget(in: now()) {
+            if let days = change.gymDays { s.preferredDays = days }
+            if let sports = change.otherSports { s.otherSports = sports }
+        }
         if let minutes = change.sessionLengthMin { s.sessionLengthMin = minutes }
-        if let sports = change.otherSports { s.otherSports = sports }
     }
 
     func fetchRoutine(_ id: UUID) -> Routine? {
@@ -80,7 +84,7 @@ extension Journal {
 extension RoutineCopy {
     init(_ r: Routine) {
         self.init(name: r.name, minutes: r.plannedMinutes, items: r.items, madeBy: r.madeByRaw,
-                  createdAt: r.createdAt, timesUsed: r.timesUsed, lastUsedAt: r.lastUsedAt)
+                  createdAt: r.createdAt, timesUsed: r.timesUsed, lastUsedAt: r.lastUsedAt, savedAt: r.savedAt)
     }
 }
 

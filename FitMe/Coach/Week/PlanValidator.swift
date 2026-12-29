@@ -47,8 +47,12 @@ struct PlanValidator {
         }
         for i in w.items.indices { errors += check(&w.items[i]) }
 
-        for block in [SessionBlock.preWorkout, .postWorkout] where !(2...8).contains(w.items(in: block).count) {
-            errors.append("\(Self.partName(block)) needs 2 to 8 stretches or mobility drills.")
+        // A ride or a stretch on its own needs no warm-up around it.
+        for block in [SessionBlock.preWorkout, .postWorkout] {
+            let count = w.items(in: block).count
+            if count > 8 || (count < 2 && !w.lifts.isEmpty) {
+                errors.append("\(Self.partName(block)) needs 2 to 8 stretches or mobility drills.")
+            }
         }
         if w.items(in: .cardio).count > 3 { errors.append("cardio has more than 3 pieces.") }
         if w.cardioMinutes > sessionLengthMin { errors.append("\(w.cardioMinutes) minutes of cardio is longer than the session.") }
@@ -77,6 +81,9 @@ struct PlanValidator {
 
         if block == .main {
             if !(1...6).contains(item.working.count) { errors.append("\(key) needs 1 to 6 working sets.") }
+            if !ex.isBodyweight, item.working.contains(where: { $0.seconds == 0 && $0.loadKg <= 0 }) {
+                errors.append("\(key) needs a load_kg; for a lift they haven't done, a light one to start with.")
+            }
             if item.warmUps.count > 3 { errors.append("\(key) has more than 3 warm-up sets.") }
             item.restSeconds = min(max(item.restSeconds ?? 90, 30), 300)
         } else {

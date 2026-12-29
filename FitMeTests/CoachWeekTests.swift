@@ -238,6 +238,7 @@ final class CoachWeekTests: XCTestCase {
         let squat = WorkoutItem(exerciseKey: "barbell_back_squat", sets: [.init(loadKg: 40, reps: 5, isWarmUp: true), .init(loadKg: 60, reps: 5)])
         let items = warm + [squat, timed("side_plank", 60), timed("stationary_bike", 900), timed("standing_quad_stretch", 60), timed("calf_wall_stretch", 60)]
         let routine = try journal.saveRoutine(name: "Lower", items: items, minutes: 75)
+        routine.savedAt = nil   // saved before the workouts
 
         let ledger = TurnLedger()
         let t = tools(ledger: ledger)

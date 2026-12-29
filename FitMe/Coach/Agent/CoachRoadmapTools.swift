@@ -47,8 +47,7 @@ struct CoachRoadmapTools {
             return ["goal": .null, "other_goals": [], "goal_slots_left": slots,
                     "note": "No goals yet. Propose up to 5 with propose_roadmap (new_goals) once you know what the user wants."]
         }
-        let perWeek = journal.sessionsDonePerWeek(weeks: 26, now: now())
-        let streak = Metrics.streak(sessionsDonePerWeek: perWeek, weeklyTarget: journal.schedule()?.weeklySessionTarget ?? 0)
+        let streak = journal.streak(now: now())
         let others: [JSONValue] = all.dropFirst().map { o in
             [
                 "ref": .string(Journal.goalRef(o)), "statement": .string(o.statement), "kind": .string(o.kindRaw),

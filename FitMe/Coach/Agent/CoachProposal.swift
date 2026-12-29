@@ -158,6 +158,7 @@ struct RoutineCopy: Codable, Equatable {
     var createdAt = Date.distantPast
     var timesUsed = 0
     var lastUsedAt: Date?
+    var savedAt: Date?
 }
 
 /// One change to how the user trains; only the field that changes is set.

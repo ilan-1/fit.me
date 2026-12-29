@@ -66,8 +66,7 @@ struct ProgressScreen: View {
 
     private var streakCard: some View {
         let target = schedules.first?.weeklySessionTarget ?? 0
-        let weeks = journal.sessionsDonePerWeek(weeks: 26, now: AppClock.now)
-        let streak = Metrics.streak(sessionsDonePerWeek: weeks, weeklyTarget: target)
+        let streak = journal.streak(now: AppClock.now)
         return HStack(spacing: Theme.Spacing.l) {
             Text("\(streak)").font(Theme.Typography.dataHero).foregroundStyle(Theme.Palette.accent)
             VStack(alignment: .leading, spacing: 2) {
@@ -81,8 +80,7 @@ struct ProgressScreen: View {
     /// Every active goal (up to five), the main one first, each with its progress. Tap one to open it.
     private var goalCard: some View {
         let goals = journal.activeGoals()
-        let target = schedules.first?.weeklySessionTarget ?? 0
-        let streak = Metrics.streak(sessionsDonePerWeek: journal.sessionsDonePerWeek(weeks: 26, now: AppClock.now), weeklyTarget: target)
+        let streak = journal.streak(now: AppClock.now)
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HStack {
                 Text(goals.count > 1 ? "Goals" : "Goal").overline()
