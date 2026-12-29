@@ -580,7 +580,8 @@ struct CoachWeekTools {
         // What stays in those weeks beside the new workouts, so nothing is left behind by accident.
         let weeks = Set(valid.compactMap { $0.weekSession?.weekStart })
         let new = Set(proposal.changes.map(\.sessionID))
-        let staying = weeks.sorted().flatMap { journal.sessions(from: max($0, today), to: cal.date(byAdding: .day, value: 7, to: $0)!) }
+        let inWeeks: [Session] = weeks.sorted().flatMap { journal.sessions(from: max($0, today), to: cal.date(byAdding: .day, value: 7, to: $0)!) }
+        let staying: [Session] = inWeeks
             .filter { $0.kind == .gym && $0.status == .planned && !$0.isHidden && !replacedIDs.contains($0.id) && !new.contains($0.id) }
         if applyMode == .askFirst, !staying.isEmpty { out["also_stay_planned"] = .array(staying.map { .string("\(read.ref($0)) \($0.title)") }) }
         if !rejected.isEmpty { out["note"] = "Some workouts were rejected. Call plan_workouts again with only those, fixed." }
