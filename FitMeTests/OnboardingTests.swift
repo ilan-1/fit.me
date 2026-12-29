@@ -14,68 +14,6 @@ final class OnboardingTests: XCTestCase {
         ExerciseCatalog.ensure(in: context)
     }
 
-    // MARK: Fixtures
-
-    private static func json(_ object: Any) -> String {
-        String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
-    }
-
-    private func planJSON(days: [String], sessions count: Int? = nil, firstKey: String = "db_shoulder_press") -> String {
-        let n = count ?? 2
-        let sessions: [[String: Any]] = (0..<n).map { i in
-            [
-                "date": days[i * 2], "title": i == 0 ? "Full body A" : "Full body B", "summary": "Finds your press weight.",
-                "duration_min": 45,
-                "pre_workout": [
-                    Self.activity("arm_circle", seconds: 30),
-                    Self.activity("leg_swing_front", reps: 10),
-                    Self.activity("inchworm", reps: 5),
-                ],
-                "cardio": [Self.activity("jump_rope", rounds: 4, seconds: 60, rest: 60, note: "Moderate, 7 out of 10")],
-                "post_workout": [
-                    Self.activity("standing_quad_stretch", seconds: 30),
-                    Self.activity("doorway_chest_stretch", seconds: 30),
-                ],
-                "exercises": [
-                    ["key": firstKey, "rest_seconds": 90, "warm_up": [["load_kg": 8, "reps": 10]],
-                     "working": [["load_kg": 15, "reps": 10], ["load_kg": 15, "reps": 10], ["load_kg": 15, "reps": 10]]],
-                    ["key": "goblet_squat", "rest_seconds": 90, "warm_up": [],
-                     "working": [["load_kg": 16, "reps": 10], ["load_kg": 16, "reps": 10]]],
-                    ["key": "incline_push_up", "rest_seconds": 60, "warm_up": [],
-                     "working": [["load_kg": 5, "reps": 12], ["load_kg": 0, "reps": 12]]],
-                ],
-            ]
-        }
-        return Self.json([
-            "message": "Here's your first week.",
-            "about_you": "You trained on and off for a year. Desk job. Full gym with dumbbells and cables.",
-            "experience_level": "6 months to 2 years",
-            "goal": ["statement": "Dumbbell shoulder press 20 kg × 10", "kind": "lift", "exercise_key": "db_shoulder_press",
-                     "target_load_kg": 20, "target_reps": 10, "body_metric": NSNull(), "target_change": NSNull(),
-                     "weeks_in_a_row": NSNull(), "review_weeks": 8, "reason": "You pressed 16 kg × 10.",
-                     "user_words": "Stronger shoulders", "secondary": NSNull()],
-            "schedule": ["gym_days_per_week": 2, "preferred_days": [1, 4], "session_length_min": 45,
-                         "sports": [["name": "Football", "main": true, "days": [6]]]],
-            "equipment": ["name": "Gym", "items": ["dumbbells", "bench", "cable"],
-                          "steps": [["equipment": "dumbbells", "step_kg": 2]]],
-            "restrictions": [["exercise_key": "db_split_squat", "reason": "pain"]],
-            "week_summary": "Two gym days, football on Saturday.",
-            "week_focus": "Week 1 finds your press weight.",
-            "week2_outline": "Add 2 kg when you hit 10 reps.",
-            "sessions": sessions,
-        ])
-    }
-
-    private static func activity(_ key: String, rounds: Int = 1, reps: Int? = nil, seconds: Int? = nil,
-                                 rest: Int = 0, note: String = "") -> [String: Any] {
-        ["key": key, "rounds": rounds, "reps": reps.map { $0 as Any } ?? NSNull(),
-         "seconds": seconds.map { $0 as Any } ?? NSNull(), "rest_seconds": rest, "note": note]
-    }
-
-    private func catalog() -> [String: CatalogItem] {
-        ExerciseCatalog.make().mapValues(CatalogItem.init)
-    }
-
     // MARK: Short onboarding
 
     private func answers(days: Int = 4, goal: MainGoal = .buildMuscle) -> OnboardingAnswers {
@@ -224,82 +162,71 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(loaded.answers, a)
     }
 
-    // MARK: Validation
+    // MARK: Checks on a planned workout
 
-    func testValidatorAcceptsAPlanAndSnapsLoads() throws {
-        let days = (0..<7).map { "2026-12-\(10 + $0)" }
-        let proposal = try PlanProposal.parse(planJSON(days: days))
-        let result = PlanValidator(catalog: catalog(), allowedDates: days).validate(proposal)
-        XCTAssertTrue(result.isValid, result.errors.joined(separator: "\n"))
-        let press = result.proposal.sessions[0].exercises[0]
-        XCTAssertEqual(press.working.first?.loadKg, 16, "15 kg snaps to the 2 kg dumbbell step")
-        XCTAssertEqual(result.proposal.sessions[0].exercises[2].working.first?.loadKg, 0, "bodyweight is 0 kg")
-        XCTAssertTrue(result.proposal.equipment.items.contains("bodyweight"))
+    private func workout(first: String = "db_shoulder_press") -> PlannedWorkout {
+        PlannedWorkout(date: "2026-12-10", title: "Full body A", summary: "", durationMin: 45, items: [
+            SampleData.extra("arm_circle", .preWorkout, seconds: 30),
+            SampleData.extra("leg_swing_front", .preWorkout, reps: 10),
+            SampleData.lift(first, warmUp: [(8, 10)], 15, 10, sets: 3, rest: 90),
+            SampleData.lift("goblet_squat", 16, 10, sets: 2, rest: 90),
+            SampleData.lift("incline_push_up", 5, 12, sets: 2, rest: 60),
+            SampleData.extra("jump_rope", .cardio, seconds: 240),
+            SampleData.extra("standing_quad_stretch", .postWorkout, seconds: 30),
+            SampleData.extra("doorway_chest_stretch", .postWorkout, seconds: 30),
+        ])
     }
 
-    func testValidatorRejectsCountEquipmentAndRestrictions() throws {
-        let days = (0..<7).map { "2026-12-\(10 + $0)" }
-        var proposal = try PlanProposal.parse(planJSON(days: days, sessions: 1, firstKey: "barbell_back_squat"))
-        proposal.sessions[0].exercises.append(.init(key: "db_split_squat", restSeconds: 60, warmUp: [],
-                                                    working: [.init(loadKg: 10, reps: 8)]))
-        proposal.sessions[0].date = "2027-01-30"
-        let errors = PlanValidator(catalog: catalog(), allowedDates: days).validate(proposal).errors.joined(separator: "\n")
-        XCTAssertTrue(errors.contains("gym_days_per_week is 2"), errors)
+    private func check(_ w: inout PlannedWorkout) -> String {
+        PlanValidator(catalog: ExerciseCatalog.make(), available: ["dumbbells", "bench", "cable", "bodyweight"],
+                      restricted: ["db_split_squat"], steps: [LoadStep(equipment: "dumbbells", stepKg: 2)])
+            .check(&w, sessionLengthMin: 45).joined(separator: "\n")
+    }
+
+    func testValidatorAcceptsAWorkoutAndSnapsLoads() {
+        var w = workout()
+        XCTAssertEqual(check(&w), "")
+        XCTAssertEqual(w.lifts[0].top?.loadKg, 16, "15 kg snaps to the 2 kg dumbbell step")
+        XCTAssertEqual(w.lifts[2].top?.loadKg, 0, "bodyweight is 0 kg")
+    }
+
+    func testValidatorRejectsEquipmentAndRestrictions() {
+        var w = workout(first: "barbell_back_squat")
+        w.items.append(SampleData.lift("db_split_squat", 10, 8, sets: 1, rest: 60))
+        let errors = check(&w)
         XCTAssertTrue(errors.contains("barbell_back_squat needs"), errors)
         XCTAssertTrue(errors.contains("db_split_squat is restricted"), errors)
-        XCTAssertTrue(errors.contains("date must be one of"), errors)
     }
 
-    func testValidatorChecksGoalFormat() throws {
-        let days = (0..<7).map { "2026-12-\(10 + $0)" }
-        var proposal = try PlanProposal.parse(planJSON(days: days))
-        proposal.goal.kind = "consistency"
-        proposal.goal.weeksInARow = nil
-        let result = PlanValidator(catalog: catalog(), allowedDates: days).validate(proposal)
-        XCTAssertTrue(result.errors.contains { $0.contains("weeks_in_a_row") })
-        proposal.goal.weeksInARow = 8
-        let ok = PlanValidator(catalog: catalog(), allowedDates: days).validate(proposal)
-        XCTAssertTrue(ok.isValid, ok.errors.joined(separator: "\n"))
-        XCTAssertNil(ok.proposal.goal.exerciseKey, "only the one target of its kind is kept")
-    }
-
-    func testValidatorChecksWarmUpsCardioAndStretches() throws {
-        let days = (0..<7).map { "2026-12-\(10 + $0)" }
-        var proposal = try PlanProposal.parse(planJSON(days: days))
-        var s = proposal.sessions[0]
-        s.exercises[0].warmUp = []                                     // first loaded lift, no warm-up
-        s.exercises[1].warmUp = [.init(loadKg: 30, reps: 5)]           // heavier than working
-        s.exercises.append(.init(key: "pigeon_stretch", restSeconds: 0, warmUp: [], working: [.init(loadKg: 0, reps: 1)]))
-        s.preWorkout = [s.preWorkout[0]]                               // too few
-        s.cardio = [.init(key: "jump_rope", rounds: 1, reps: 100, restSeconds: 0, note: ""),
-                    .init(key: "goblet_squat", rounds: 1, seconds: 60, restSeconds: 0, note: "")]
-        s.postWorkout.append(.init(key: "treadmill_run", rounds: 1, seconds: 600, restSeconds: 0, note: ""))
-        proposal.sessions[0] = s
-        let errors = PlanValidator(catalog: catalog(), allowedDates: days).validate(proposal).errors.joined(separator: "\n")
+    func testValidatorChecksWarmUpsCardioAndStretches() {
+        var w = workout()
+        w.items = [
+            SampleData.extra("arm_circle", .preWorkout, seconds: 30),                       // too few
+            SampleData.lift("db_shoulder_press", 15, 10, sets: 3, rest: 90),                // first loaded lift, no warm-up
+            SampleData.lift("goblet_squat", warmUp: [(30, 5)], 16, 10, sets: 2, rest: 90),  // heavier than working
+            SampleData.extra("pigeon_stretch", .main, seconds: 30),
+            SampleData.extra("jump_rope", .cardio, reps: 100),
+            SampleData.extra("goblet_squat", .cardio, seconds: 60),
+            SampleData.extra("doorway_chest_stretch", .postWorkout, seconds: 30),
+            SampleData.extra("treadmill_run", .postWorkout, seconds: 600),
+        ]
+        let errors = check(&w)
         XCTAssertTrue(errors.contains("db_shoulder_press is the first loaded lift and needs"), errors)
         XCTAssertTrue(errors.contains("goblet_squat has a warm-up set heavier"), errors)
-        XCTAssertTrue(errors.contains("pigeon_stretch is stretch, not strength"), errors)
-        XCTAssertTrue(errors.contains("pre_workout needs 2 to 8"), errors)
+        XCTAssertTrue(errors.contains("pigeon_stretch is stretch and can't go in main"), errors)
+        XCTAssertTrue(errors.contains("warm_up needs 2 to 8"), errors)
         XCTAssertTrue(errors.contains("jump_rope is cardio; give seconds"), errors)
         XCTAssertTrue(errors.contains("goblet_squat is strength and can't go in cardio"), errors)
-        XCTAssertTrue(errors.contains("treadmill_run is cardio and can't go in post_workout"), errors)
+        XCTAssertTrue(errors.contains("treadmill_run is cardio and can't go in stretches"), errors)
         XCTAssertTrue(errors.contains("treadmill_run needs machines"), errors)
     }
 
-    func testCardioOnlySessionIsAllowedAndCounted() throws {
-        let days = (0..<7).map { "2026-12-\(10 + $0)" }
-        var proposal = try PlanProposal.parse(planJSON(days: days))
-        proposal.sessions[1].exercises = []
-        proposal.sessions[1].cardio = [.init(key: "brisk_walk", rounds: 1, seconds: 30 * 60, restSeconds: 0, note: "Easy")]
-        let result = PlanValidator(catalog: catalog(), allowedDates: days).validate(proposal)
-        XCTAssertTrue(result.isValid, result.errors.joined(separator: "\n"))
-        XCTAssertEqual(PlanValidator.cardioMinutes(result.proposal.sessions[1]), 30)
-    }
-
-    func testProposalSavedBeforeSessionBlocksStillDecodes() throws {
-        let old = #"{"date":"2026-12-10","title":"A","summary":"","duration_min":45,"exercises":[]}"#
-        let s = try JSONDecoder().decode(PlanProposal.SessionPart.self, from: Data(old.utf8))
-        XCTAssertTrue(s.preWorkout.isEmpty && s.cardio.isEmpty && s.postWorkout.isEmpty)
+    func testCardioOnlyWorkoutIsAllowedAndCounted() {
+        var w = workout()
+        w.items = w.items.filter { $0.block == .preWorkout || $0.block == .postWorkout }
+            + [SampleData.extra("brisk_walk", .cardio, seconds: 30 * 60, note: "Easy")]
+        XCTAssertEqual(check(&w), "")
+        XCTAssertEqual(w.cardioMinutes, 30)
     }
 
     func testAboutYouEditWritesAChangeRecord() throws {

@@ -328,12 +328,12 @@ struct WeekSessionLifts: View {
             if spec.phase == WeekPhase.deload.rawValue {
                 Pill(text: "Deload week", tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
             }
-            ForEach(Array(spec.session.exercises.enumerated()), id: \.offset) { _, e in
+            ForEach(Array(spec.session.lifts.enumerated()), id: \.offset) { _, e in
                 VStack(alignment: .leading, spacing: 1) {
-                    LiftLine(part: e, names: names)
+                    LiftLine(item: e, names: names)
                     // A lift that stays the same needs no explaining.
                     if let was = spec.changedFrom(e) {
-                        Text(["Was \(Load.kg(was)).", spec.exerciseReasons[e.key]?.text].compactMap { $0 }.joined(separator: " "))
+                        Text(["Was \(Load.kg(was)).", spec.exerciseReasons[e.exerciseKey]?.text].compactMap { $0 }.joined(separator: " "))
                             .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -345,15 +345,15 @@ struct WeekSessionLifts: View {
 
 /// "Bench press          3 × 80 kg × 5"
 struct LiftLine: View {
-    let part: PlanProposal.ExercisePart
+    let item: WorkoutItem
     let names: [String: String]
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-            Text(names[part.key] ?? part.key).font(Theme.Typography.body)
+            Text(names[item.exerciseKey] ?? item.exerciseKey).font(Theme.Typography.body)
             Spacer(minLength: 0)
-            if let top = part.working.max(by: { $0.loadKg < $1.loadKg }) {
-                Text("\(part.working.count) × \(top.text)")
+            if let top = item.top {
+                Text("\(item.working.count) × \(top.text)")
                     .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).fixedSize()
             }
         }

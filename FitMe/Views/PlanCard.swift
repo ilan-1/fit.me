@@ -66,8 +66,8 @@ struct PlanCard: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Text([spec.dayName, spec.lengthLine].joined(separator: " · "))
                 .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-            ForEach(Array(spec.session.exercises.enumerated()), id: \.offset) { _, e in
-                LiftLine(part: e, names: names)
+            ForEach(Array(spec.session.lifts.enumerated()), id: \.offset) { _, e in
+                LiftLine(item: e, names: names)
             }
         }
     }
@@ -108,10 +108,10 @@ struct PlanDetailsSheet: View {
                 if let spec = c.weekSession {
                     Section("\(spec.dayName) · \(spec.session.title)") {
                         Text(c.reason.text).font(Theme.Typography.body)
-                        part("Warm-up", spec.session.preWorkout, names)
+                        part("Warm-up", spec.session.items(in: .preWorkout), names)
                         WeekSessionLifts(spec: spec, names: names)
-                        part("Cardio", spec.session.cardio, names)
-                        part("Stretches", spec.session.postWorkout, names)
+                        part("Cardio", spec.session.items(in: .cardio), names)
+                        part("Stretches", spec.session.items(in: .postWorkout), names)
                         if c.isPending {
                             Button("Add only this one") { chat.applyProposal(proposal, change: c.id) }
                         } else if c.isApplied {
@@ -127,15 +127,14 @@ struct PlanDetailsSheet: View {
     }
 
     @ViewBuilder
-    private func part(_ title: String, _ items: [PlanProposal.ActivityPart], _ names: [String: String]) -> some View {
+    private func part(_ title: String, _ items: [WorkoutItem], _ names: [String: String]) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).eyebrow()
                 Text(items.map { i in
-                    let name = names[i.key] ?? i.key
+                    let name = names[i.exerciseKey] ?? i.exerciseKey
                     // Minutes matter for cardio; a stretch's seconds are only noise here.
-                    guard let sec = i.seconds, sec >= 120 else { return name }
-                    return "\(name) \(Load.duration(sec * i.rounds))"
+                    return i.seconds >= 120 ? "\(name) \(Load.duration(i.seconds))" : name
                 }.joined(separator: ", ")).font(Theme.Typography.caption)
             }
         }
@@ -170,22 +169,22 @@ extension WeekSessionSpec {
     }
 
     /// The last load of a lift whose top working weight changes; nil when it stays or is new.
-    func changedFrom(_ e: PlanProposal.ExercisePart) -> Double? {
-        guard let last = lastLoads[e.key], let top = e.working.map(\.loadKg).max(), abs(top - last) > 0.001 else { return nil }
+    func changedFrom(_ e: WorkoutItem) -> Double? {
+        guard let last = lastLoads[e.exerciseKey], let top = e.top?.loadKg, abs(top - last) > 0.001 else { return nil }
         return last
     }
 
     /// "75 min with 20 min cardio": the cardio is part of the length.
     var lengthLine: String {
-        let cardio = PlanValidator.cardioMinutes(session)
+        let cardio = session.cardioMinutes
         return "\(session.durationMin) min" + (cardio > 0 ? " with \(cardio) min cardio" : "")
     }
 
     /// The lifts whose top working weight goes up from last time, in workout order.
     var increases: [(key: String, from: Double, to: Double)] {
-        session.exercises.compactMap { e in
-            guard let last = changedFrom(e), let top = e.working.map(\.loadKg).max(), top > last else { return nil }
-            return (e.key, last, top)
+        session.lifts.compactMap { e in
+            guard let last = changedFrom(e), let top = e.top?.loadKg, top > last else { return nil }
+            return (e.exerciseKey, last, top)
         }
     }
 }

@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v11"
+    static let version = "agent-v12"
 
     /// Which overlay applies.
     enum Mode: String {
@@ -97,7 +97,7 @@ enum CoachAgentPrompt {
     is only for fatigue: being behind the roadmap, or a long block on its own, is never a reason for one. Never plan an exercise a remembered fact or \
     a restriction rules out; put a suitable alternative for the same muscles in its place. A plain question \
     about the week gets an answer, not a plan.
-    - Leave pre_workout, cardio and post_workout empty to use the routine's own. Fill one only to change it. For a \
+    - Leave out the warm-up, cardio and stretches to use the routine's own; give a part only to change it. For a \
     session without a routine the app adds a warm-up and stretches for its muscles; cardio is yours to plan: \
     10 to 20 easy minutes after the lifts on at least two days of a normal week, more for a fat loss or fitness \
     goal, on equipment the gym has. Plan none only when time, a deload or the user's words rule it out, and say why.
@@ -107,7 +107,8 @@ enum CoachAgentPrompt {
     the earlier conversation. Use them; don't ask again for what they already say.
     - When the user tells you a lasting fact (an injury history, a preference, a day or equipment \
     constraint, a life event that affects training), call remember once with one short sentence, and say so \
-    in a few words. If they say a fact is no longer true, call forget.
+    in a few words. Something temporary (travel, a busy week) gets an until date. Plans and gym days aren't \
+    memories: the app already keeps them. If they say a fact is no longer true, call forget.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \

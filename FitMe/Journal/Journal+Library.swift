@@ -1,27 +1,6 @@
 import Foundation
 import SwiftData
 
-/// One exercise of a workout the user builds by hand: its sets as load and reps.
-struct WorkoutDraftItem: Identifiable, Equatable, Codable {
-    struct Set: Identifiable, Equatable, Codable {
-        var id = UUID()
-        var loadKg: Double
-        var reps: Int
-        /// Timed (stretch hold, cardio) when above 0; then load and reps are ignored.
-        var seconds: Int = 0
-        var isWarmUp = false
-    }
-
-    var id = UUID()
-    var exerciseKey: String
-    var sets: [Set]
-    /// Rest after each set; nil is the default for the exercise kind (90 s for strength, none otherwise).
-    var restSeconds: Int?
-    /// The part of the workout it belongs to, so a warm-up stays a warm-up. nil (items added by
-    /// hand or imported) is filed by kind, and in a routine by order too (`Journal.placed`).
-    var block: SessionBlock?
-}
-
 /// Building workouts and exercises by hand. Works offline and without a ChatGPT account.
 @MainActor
 extension Journal {
@@ -100,12 +79,12 @@ extension Journal {
 
     /// Starting sets for an exercise: the last session's working sets, else a default by kind:
     /// strength 3 × 10 at 0 kg, mobility 1 × 10 reps, stretch 2 × 30 s, cardio 20 minutes.
-    func draftItem(for exercise: Exercise, before date: Date = .now) -> WorkoutDraftItem {
+    func draftItem(for exercise: Exercise, before date: Date = .now) -> WorkoutItem {
         let last = history(exerciseKey: exercise.key, before: date, sessions: 1).first ?? []
-        let sets: [WorkoutDraftItem.Set]
+        let sets: [WorkoutItem.Set]
         if !last.isEmpty {
             sets = last.map {
-                WorkoutDraftItem.Set(loadKg: $0.actualLoadKg ?? $0.targetLoadKg, reps: $0.actualReps ?? $0.targetReps,
+                WorkoutItem.Set(loadKg: $0.actualLoadKg ?? $0.targetLoadKg, reps: $0.actualReps ?? $0.targetReps,
                                      seconds: $0.isTimed ? ($0.actualSeconds ?? $0.targetSeconds) : 0)
             }
         } else {
@@ -116,11 +95,11 @@ extension Journal {
             case .cardio: sets = [.init(loadKg: 0, reps: 0, seconds: 20 * 60)]
             }
         }
-        return WorkoutDraftItem(exerciseKey: exercise.key, sets: sets)
+        return WorkoutItem(exerciseKey: exercise.key, sets: sets)
     }
 
     /// A warm-up set for the top of a strength item: about half the first working load, for 8.
-    static func warmUpSet(for item: WorkoutDraftItem, step: Double = 2.5) -> WorkoutDraftItem.Set {
+    static func warmUpSet(for item: WorkoutItem, step: Double = 2.5) -> WorkoutItem.Set {
         let work = item.sets.first { !$0.isWarmUp }?.loadKg ?? 0
         let half = step > 0 ? ((work / 2) / step).rounded() * step : work / 2
         return .init(loadKg: max(0, half), reps: 8, isWarmUp: true)
@@ -130,7 +109,7 @@ extension Journal {
 
     /// Adds a workout the user built to the plan, as a planned gym session on `date`.
     @discardableResult
-    func planWorkout(title: String, on date: Date, minutes: Int, items: [WorkoutDraftItem]) throws -> Session {
+    func planWorkout(title: String, on date: Date, minutes: Int, items: [WorkoutItem]) throws -> Session {
         let session = try buildSession(title: title, on: date, minutes: minutes, items: items, status: .planned)
         record(.planWorkout, actor: .user, targets: [session.id], session: session,
                after: ["date": JournalCalendar.ymd.string(from: session.date), "exercises": String(items.count)], scope: .today)
@@ -139,7 +118,7 @@ extension Journal {
 
     /// Logs a workout done earlier: every set is saved as done at the load and reps given.
     @discardableResult
-    func logWorkout(title: String, on date: Date, minutes: Int, effort: Int?, items: [WorkoutDraftItem]) throws -> Session {
+    func logWorkout(title: String, on date: Date, minutes: Int, effort: Int?, items: [WorkoutItem]) throws -> Session {
         let cal = JournalCalendar.calendar
         guard cal.startOfDay(for: date) <= cal.startOfDay(for: now()) else { throw LibraryError.futureLog }
         let session = try buildSession(title: title, on: date, minutes: minutes, items: items, status: .done)
@@ -162,27 +141,33 @@ extension Journal {
         return session
     }
 
-    private func buildSession(title: String, on date: Date, minutes: Int, items: [WorkoutDraftItem],
+    private func buildSession(title: String, on date: Date, minutes: Int, items: [WorkoutItem],
                               status: SessionStatus) throws -> Session {
-        let usable = items.filter { !$0.sets.isEmpty }
+        let usable = items.filter { !$0.sets.isEmpty && exercise(key: $0.exerciseKey) != nil }
         guard !usable.isEmpty else { throw LibraryError.noSets }
-        let byKey = Dictionary(allExercises().map { ($0.key, $0) }) { a, _ in a }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let session = Session(date: date, kind: .gym, title: name.isEmpty ? "Workout" : name,
-                              status: status, source: .manual, plannedDurationMin: max(1, minutes))
+        return insert(Session(date: date, kind: .gym, title: name.isEmpty ? "Workout" : name,
+                              status: status, source: .manual, plannedDurationMin: max(1, minutes)), items: usable)
+    }
+
+    /// Writes a new workout with its exercises and sets. Every workout goes through here: built or logged
+    /// by hand, from a routine, planned by the coach, or imported. `onSet` gets each set as it is written,
+    /// with the position of its item and of the set in it.
+    @discardableResult
+    func insert(_ session: Session, items: [WorkoutItem],
+                onSet: (WorkoutSet, _ item: Int, _ set: Int) -> Void = { _, _, _ in }) -> Session {
+        let byKey = Dictionary(allExercises().map { ($0.key, $0) }) { a, _ in a }
         context.insert(session)
-        var order = 0
-        for item in usable {
+        for (i, item) in items.enumerated() {
             guard let exercise = byKey[item.exerciseKey] else { continue }
-            let entry = ExerciseEntry(order: order, exercise: exercise,
+            let entry = ExerciseEntry(order: i, exercise: exercise,
                                       restSeconds: item.restSeconds ?? (exercise.kind == .strength ? 90 : 0),
-                                      block: item.block ?? exercise.kind.defaultBlock)
-            order += 1
+                                      block: item.block ?? exercise.kind.defaultBlock, note: item.note ?? "")
             context.insert(entry)
             session.entries.append(entry)
             var warmUps = 0
             var working = 0
-            for s in item.sets {
+            for (j, s) in item.sets.enumerated() {
                 let timed = s.seconds > 0
                 let warm = s.isWarmUp && exercise.kind == .strength && !timed
                 if warm { warmUps += 1 } else { working += 1 }
@@ -191,11 +176,8 @@ extension Journal {
                                      plannedReps: timed ? 0 : max(1, s.reps), plannedSeconds: max(0, s.seconds))
                 context.insert(set)
                 entry.sets.append(set)
+                onSet(set, i, j)
             }
-        }
-        guard order > 0 else {
-            context.delete(session)
-            throw LibraryError.noSets
         }
         return session
     }
@@ -204,7 +186,7 @@ extension Journal {
 
     /// Saves a new routine, or updates `existing`.
     @discardableResult
-    func saveRoutine(name: String, items: [WorkoutDraftItem], minutes: Int, madeBy: String = "you",
+    func saveRoutine(name: String, items: [WorkoutItem], minutes: Int, madeBy: String = "you",
                      existing: Routine? = nil) throws -> Routine {
         let usable = items.filter { !$0.sets.isEmpty }
         guard !usable.isEmpty else { throw LibraryError.noSets }
@@ -227,22 +209,22 @@ extension Journal {
 
     /// A finished or planned session as routine items: its strength and timed work, in order, at
     /// what was done (or planned, where nothing was logged).
-    func routineItems(from session: Session) -> [WorkoutDraftItem] {
+    func routineItems(from session: Session) -> [WorkoutItem] {
         session.orderedEntries.compactMap { e in
             guard let key = (e.performedExercise ?? e.plannedExercise)?.key else { return nil }
             let sets = e.orderedSets.filter { $0.status != .skipped }.map { s in
-                WorkoutDraftItem.Set(loadKg: s.actualLoadKg ?? s.targetLoadKg, reps: s.actualReps ?? s.targetReps,
+                WorkoutItem.Set(loadKg: s.actualLoadKg ?? s.targetLoadKg, reps: s.actualReps ?? s.targetReps,
                                      seconds: s.isTimed ? (s.actualSeconds ?? s.targetSeconds) : 0,
                                      isWarmUp: s.setType == .warmUp)
             }
-            return sets.isEmpty ? nil : WorkoutDraftItem(exerciseKey: key, sets: sets, restSeconds: e.restSeconds, block: e.block)
+            return sets.isEmpty ? nil : WorkoutItem(exerciseKey: key, sets: sets, restSeconds: e.restSeconds, block: e.block)
         }
     }
 
     /// A routine's items with the part of the workout each belongs to. An item that says keeps its part. For the
     /// others the order decides: what comes before the first real lift (one with a load, a warm-up set
     /// or more than one set) is the warm-up; the rest goes by the exercise's kind.
-    func placed(_ items: [WorkoutDraftItem]) -> [WorkoutDraftItem] {
+    func placed(_ items: [WorkoutItem]) -> [WorkoutItem] {
         guard items.contains(where: { $0.block == nil }) else { return items }
         let kinds = Dictionary(allExercises().map { ($0.key, $0.kind) }) { a, _ in a }
         let firstLift = items.firstIndex { i in
@@ -256,6 +238,29 @@ extension Journal {
         }
     }
 
+    /// A routine as it would be done now: each item in its part, and each lift at the last workout's weights.
+    /// The saved weights only count until a lift is done for the first time.
+    func items(of routine: Routine) -> [WorkoutItem] {
+        let equipment = (try? context.fetch(FetchDescriptor<EquipmentProfile>()))?.first
+        return placed(routine.items).map { item in
+            guard item.block == .main, let saved = item.top?.loadKg,
+                  let last = history(exerciseKey: item.exerciseKey, before: now(), sessions: 1).first?.map({ $0.actualLoadKg ?? 0 }),
+                  let top = last.max(), top != saved else { return item }
+            let step = equipment?.step(for: exercise(key: item.exerciseKey)?.equipment ?? []) ?? 2.5
+            var item = item
+            var n = 0
+            for i in item.sets.indices where item.sets[i].seconds == 0 {
+                if item.sets[i].isWarmUp {
+                    if saved > 0 { item.sets[i].loadKg = (item.sets[i].loadKg * top / saved / step).rounded() * step }
+                } else {
+                    item.sets[i].loadKg = last[min(n, last.count - 1)]
+                    n += 1
+                }
+            }
+            return item
+        }
+    }
+
     func routines() -> [Routine] {
         (try? context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.createdAt), SortDescriptor(\.name)]))) ?? []
     }
@@ -263,7 +268,7 @@ extension Journal {
     /// Puts a routine on a day as a planned session.
     @discardableResult
     func schedule(_ routine: Routine, on date: Date) throws -> Session {
-        let session = try planWorkout(title: routine.name, on: date, minutes: routine.plannedMinutes, items: placed(routine.items))
+        let session = try planWorkout(title: routine.name, on: date, minutes: routine.plannedMinutes, items: items(of: routine))
         routine.timesUsed += 1
         routine.lastUsedAt = now()
         return session

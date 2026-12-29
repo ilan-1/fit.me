@@ -23,10 +23,9 @@ extension Journal {
         guard !sameDay.contains(where: { $0.status != .planned }) else { return nil }
         for s in sameDay { s.isHidden = true }
 
-        let catalog = ExerciseCatalog.ensure(in: context)
-        var part = spec.session
-        part.date = spec.session.date
-        guard let session = insertPlannedSession(part, catalog: catalog) else { return nil }
+        let plan = spec.session
+        let session = insert(Session(date: date, kind: .gym, title: plan.title, summary: plan.summary,
+                                     plannedDurationMin: plan.durationMin), items: plan.items)
         let week = trainingWeek(startingOn: spec.weekStart) ?? {
             let w = TrainingWeek(startDate: JournalCalendar.weekStart(for: spec.weekStart), focus: spec.focus)
             context.insert(w)
@@ -36,7 +35,7 @@ extension Journal {
         week.phaseRaw = spec.phase
         week.plannedAt = now()
         session.week = week
-        let after = ["title": part.title, "date": spec.session.date, "phase": spec.phase]
+        let after = ["title": plan.title, "date": plan.date, "phase": spec.phase]
         return insertRecord(.coachPlanSession, actor: .coach, targets: [session.id], session: session,
                             before: ["hidden": sameDay.map(\.id.uuidString).joined(separator: ",")],
                             after: after, scope: .none, why: c.reason, proposalID: proposalID)

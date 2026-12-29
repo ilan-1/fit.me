@@ -243,18 +243,13 @@ extension Journal {
         }
 
         for part in file.sessions ?? [] {
-            guard let s = importSession(part, catalog: catalog, today: today, week: file.week, report: &report) else { continue }
+            guard let s = importSession(part, today: today, week: file.week, report: &report) else { continue }
             targets.append(s.id)
         }
 
         let routineNames = Set(((try? context.fetch(FetchDescriptor<Routine>())) ?? []).map { $0.name.lowercased() })
         for r in file.routines ?? [] where !routineNames.contains(r.name.lowercased()) {
-            let items = r.entries.map { e in
-                WorkoutDraftItem(exerciseKey: e.key, sets: e.sets.map {
-                    .init(loadKg: $0.loadKg ?? 0, reps: $0.reps ?? 0, seconds: $0.seconds ?? 0, isWarmUp: $0.type == "warm_up")
-                }, restSeconds: e.restSeconds, block: e.block.flatMap { SessionBlock(rawValue: Self.camel($0)) })
-            }
-            let routine = Routine(name: r.name, items: items, minutes: max(5, r.minutes ?? 60), madeBy: "coach", createdAt: now())
+            let routine = Routine(name: r.name, items: r.entries.map(Self.item), minutes: max(5, r.minutes ?? 60), madeBy: "coach", createdAt: now())
             context.insert(routine)
             targets.append(routine.id)
             report.routines += 1
@@ -336,7 +331,7 @@ extension Journal {
         }
     }
 
-    private func importSession(_ part: HistoryImport.SessionPart, catalog: [String: Exercise], today: Date,
+    private func importSession(_ part: HistoryImport.SessionPart, today: Date,
                                week: HistoryImport.WeekPart?, report: inout HistoryImport.Report) -> Session? {
         guard let day = JournalCalendar.parseDay(part.date) else { return nil }
         let cal = JournalCalendar.calendar
@@ -372,47 +367,29 @@ extension Journal {
         let session = Session(date: date, kind: kind, title: title.isEmpty ? "Workout" : title,
                               summary: part.summary ?? "", activityType: part.activityType, status: status,
                               source: .plan, plannedDurationMin: part.plannedDurationMin ?? part.durationMin ?? 60)
-        context.insert(session)
         if status.isFinished {
             session.durationMin = part.durationMin
             session.effort = part.effort.map { min(max($0, 1), 10) }
         }
 
-        for (i, e) in (part.entries ?? []).enumerated() {
-            guard let exercise = catalog[e.key] else { continue }
-            let block = SessionBlock(rawValue: Self.camel(e.block ?? "main")) ?? .main
-            let entry = ExerciseEntry(order: i, exercise: exercise,
-                                      restSeconds: e.restSeconds ?? (exercise.kind == .strength ? 90 : 0),
-                                      block: block, note: e.note ?? "")
-            context.insert(entry)
-            entry.session = session
-            var counters: [SetType: Int] = [:]
-            for s in e.sets {
-                let type: SetType = s.type == "warm_up" ? .warmUp : .working
-                counters[type, default: 0] += 1
-                let seconds = max(0, s.seconds ?? 0)
-                let set = WorkoutSet(index: counters[type]!, type: type,
-                                     plannedLoadKg: seconds > 0 ? 0 : max(0, s.loadKg ?? s.actualLoadKg ?? 0),
-                                     plannedReps: seconds > 0 ? 0 : max(0, s.reps ?? s.actualReps ?? 0),
-                                     plannedSeconds: seconds)
-                context.insert(set)
-                set.entry = entry
-                switch s.status {
-                case "done":
-                    set.status = .done
-                    set.actualLoadKg = seconds > 0 ? nil : (s.actualLoadKg ?? s.loadKg ?? 0)
-                    set.actualReps = seconds > 0 ? nil : s.actualReps
-                    set.actualSeconds = seconds > 0 ? s.actualSeconds : nil
-                    set.repsInReserve = type == .working ? s.rir.map { min(max($0, 0), 4) } : nil
-                    set.loggedVia = .setCard
-                    set.loggedAt = date
-                case "skipped":
-                    set.status = .skipped
-                    set.skipReason = .notDone
-                default:
-                    break
-                }
-                report.setsAdded += set.status == .done ? 1 : 0
+        let entries = part.entries ?? []
+        insert(session, items: entries.map(Self.item)) { set, item, index in
+            let s = entries[item].sets[index]
+            switch s.status {
+            case "done":
+                set.status = .done
+                set.actualLoadKg = set.isTimed ? nil : (s.actualLoadKg ?? s.loadKg ?? 0)
+                set.actualReps = set.isTimed ? nil : s.actualReps
+                set.actualSeconds = set.isTimed ? s.actualSeconds : nil
+                set.repsInReserve = set.setType == .working ? s.rir.map { min(max($0, 0), 4) } : nil
+                set.loggedVia = .setCard
+                set.loggedAt = date
+                report.setsAdded += 1
+            case "skipped":
+                set.status = .skipped
+                set.skipReason = .notDone
+            default:
+                break
             }
         }
 
@@ -433,6 +410,13 @@ extension Journal {
             report.sessionsAdded += 1
         }
         return session
+    }
+
+    private static func item(_ e: HistoryImport.EntryPart) -> WorkoutItem {
+        WorkoutItem(exerciseKey: e.key, sets: e.sets.map {
+            .init(loadKg: $0.loadKg ?? $0.actualLoadKg ?? 0, reps: $0.reps ?? $0.actualReps ?? 0,
+                  seconds: $0.seconds ?? 0, isWarmUp: $0.type == "warm_up")
+        }, restSeconds: e.restSeconds, block: e.block.flatMap { SessionBlock(rawValue: camel($0)) }, note: e.note)
     }
 
     /// "pre_workout" → "preWorkout".

@@ -17,16 +17,13 @@ final class SessionBlockTests: XCTestCase {
         context = container.mainContext
         journal = Journal(context: context)
         catalog = ExerciseCatalog.ensure(in: context)
-        session = SampleData.gym(context, catalog, date: .now, title: "Upper", plan: [
-            .init(key: "db_shoulder_press", warmUps: [(8, 10)], working: Array(repeating: (16, 10), count: 2), rest: 90),
+        session = SampleData.gym(context, date: .now, title: "Upper", items: [
+            SampleData.extra("arm_circle", .preWorkout, seconds: 30),
+            SampleData.extra("scap_push_up", .preWorkout, reps: 10),
+            SampleData.lift("db_shoulder_press", warmUp: [(8, 10)], 16, 10, sets: 2, rest: 90),
+            SampleData.extra("rowing_machine", .cardio, seconds: 600, note: "Easy"),
+            WorkoutItem(exerciseKey: "doorway_chest_stretch", sets: (0..<2).map { _ in .init(loadKg: 0, reps: 0, seconds: 30) }, block: .postWorkout),
         ])
-        journal.addActivities([.init(key: "arm_circle", rounds: 1, seconds: 30, restSeconds: 0, note: ""),
-                               .init(key: "scap_push_up", rounds: 1, reps: 10, restSeconds: 0, note: "")],
-                              block: .preWorkout, to: session, catalog: catalog)
-        journal.addActivities([.init(key: "rowing_machine", rounds: 1, seconds: 600, restSeconds: 0, note: "Easy")],
-                              block: .cardio, to: session, catalog: catalog)
-        journal.addActivities([.init(key: "doorway_chest_stretch", rounds: 2, seconds: 30, restSeconds: 0, note: "")],
-                              block: .postWorkout, to: session, catalog: catalog)
     }
 
     func testLibraryHasMobilityStretchesAndCardio() {
@@ -100,13 +97,13 @@ final class SessionBlockTests: XCTestCase {
     }
 
     func testEstimateCountsPreCardioAndPost() {
-        let base = PlanProposal.SessionPart(date: "2026-12-10", title: "A", summary: "", durationMin: 45, exercises: [])
-        var withExtras = base
-        withExtras.cardio = [.init(key: "stationary_bike", rounds: 1, seconds: 600, restSeconds: 0, note: "")]
-        withExtras.postWorkout = [.init(key: "pigeon_stretch", rounds: 2, seconds: 30, restSeconds: 0, note: "")]
-        let catalog = ExerciseCatalog.make().mapValues(CatalogItem.init)
+        let check = PlanValidator(catalog: catalog, available: [], restricted: [], steps: [])
+        let extras = [
+            SampleData.extra("stationary_bike", .cardio, seconds: 600),
+            WorkoutItem(exerciseKey: "pigeon_stretch", sets: (0..<2).map { _ in .init(loadKg: 0, reps: 0, seconds: 30) }, block: .postWorkout),
+        ]
         // 600 + 15 for the bike; 2 rounds × 30 s × 2 sides + 15 for the stretch.
-        XCTAssertEqual(PlanValidator.estimatedMinutes(withExtras, catalog: catalog) - PlanValidator.estimatedMinutes(base),
+        XCTAssertEqual(check.estimatedMinutes(extras) - check.estimatedMinutes([]),
                        Int((Double(600 + 15 + 120 + 15) / 60).rounded()))
     }
 }

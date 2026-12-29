@@ -19,10 +19,9 @@ final class JournalTests: XCTestCase {
         let clock = TestClock()
         journal.now = { clock.tick() }
 
-        let catalog = SampleData.makeCatalog()
-        for exercise in catalog.values { context.insert(exercise) }
-        session = SampleData.gym(context, catalog, date: .now, title: "Upper", plan: [
-            .init(key: "db_shoulder_press", warmUps: [(8, 10)], working: Array(repeating: (20, 10), count: 3), rest: 90),
+        ExerciseCatalog.ensure(in: context)
+        session = SampleData.gym(context, date: .now, title: "Upper", items: [
+            SampleData.lift("db_shoulder_press", warmUp: [(8, 10)], 20, 10, sets: 3, rest: 90),
         ])
         entry = session.orderedEntries.first
     }

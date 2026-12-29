@@ -56,7 +56,7 @@ extension CoachScenarioCatalog {
 
     /// Two saved routines with their own warm-up, cardio and stretches; the last one also a plank.
     static func seedRoutines(_ f: ScenarioFixture) {
-        typealias Item = WorkoutDraftItem
+        typealias Item = WorkoutItem
         func timed(_ key: String, _ sec: Int, _ b: SessionBlock) -> Item { Item(exerciseKey: key, sets: [.init(loadKg: 0, reps: 0, seconds: sec)], block: b) }
         func drill(_ key: String) -> Item { Item(exerciseKey: key, sets: [.init(loadKg: 0, reps: 10)], block: .preWorkout) }
         func lift(_ key: String, _ kg: Double, _ reps: Int) -> Item {

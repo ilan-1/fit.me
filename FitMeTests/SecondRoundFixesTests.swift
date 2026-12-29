@@ -95,7 +95,7 @@ final class SecondRoundFixesTests: XCTestCase {
 
     private func pullUps(_ loads: [Double], daysAgo: Int = 0) throws -> Session {
         let day = JournalCalendar.calendar.date(byAdding: .day, value: -daysAgo, to: .now)!
-        let item = WorkoutDraftItem(exerciseKey: "pull_up", sets: loads.map { .init(loadKg: $0, reps: 8) })
+        let item = WorkoutItem(exerciseKey: "pull_up", sets: loads.map { .init(loadKg: $0, reps: 8) })
         return try journal.planWorkout(title: "Pull", on: day, minutes: 30, items: [item])
     }
 

@@ -13,10 +13,10 @@ final class Routine {
     var timesUsed: Int = 0
     var lastUsedAt: Date?
     var plannedMinutes: Int = 45
-    /// The exercises in order, as `[WorkoutDraftItem]` JSON.
+    /// The exercises in order, as `[WorkoutItem]` JSON.
     var itemsData: Data
 
-    init(id: UUID = UUID(), name: String, items: [WorkoutDraftItem], minutes: Int = 45, madeBy: String = "you",
+    init(id: UUID = UUID(), name: String, items: [WorkoutItem], minutes: Int = 45, madeBy: String = "you",
          createdAt: Date = .now) {
         self.id = id
         self.name = name
@@ -26,8 +26,8 @@ final class Routine {
         self.itemsData = (try? JSONEncoder().encode(items)) ?? Data("[]".utf8)
     }
 
-    var items: [WorkoutDraftItem] {
-        get { (try? JSONDecoder().decode([WorkoutDraftItem].self, from: itemsData)) ?? [] }
+    var items: [WorkoutItem] {
+        get { (try? JSONDecoder().decode([WorkoutItem].self, from: itemsData)) ?? [] }
         set { itemsData = (try? JSONEncoder().encode(newValue)) ?? Data("[]".utf8) }
     }
 

@@ -235,13 +235,10 @@ struct CoachScenarioRunner {
             out.append(("week phase \(e.weekPhase!)", false))
         }
         for key in e.weekExcludes {
-            out.append(("no \(key) in the week", !week.contains { $0.session.exercises.contains { $0.key == key } }))
+            out.append(("no \(key) in the week", !week.contains { $0.session.lifts.contains { $0.exerciseKey == key } }))
         }
         for key in e.weekIncludes {
-            out.append(("\(key) in the week", week.contains { spec in
-                let s = spec.session
-                return s.exercises.contains { $0.key == key } || (s.preWorkout + s.cardio + s.postWorkout).contains { $0.key == key }
-            }))
+            out.append(("\(key) in the week", week.contains { $0.session.items.contains { $0.exerciseKey == key } }))
         }
         if !e.weekAvoidWeekdays.isEmpty {
             let cal = JournalCalendar.calendar
@@ -254,8 +251,7 @@ struct CoachScenarioRunner {
         }
         for key in e.weekNoIncrease {
             let ups = week.filter { spec in
-                guard let last = spec.lastLoads[key], let ex = spec.session.exercises.first(where: { $0.key == key }),
-                      let top = ex.working.map(\.loadKg).max() else { return false }
+                guard let last = spec.lastLoads[key], let top = spec.session.lifts.first(where: { $0.exerciseKey == key })?.top?.loadKg else { return false }
                 return top > last + 0.001
             }
             out.append(("no increase on \(key) in the week", ups.isEmpty))

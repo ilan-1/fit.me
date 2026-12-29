@@ -84,56 +84,6 @@ extension Journal {
                         LoadStep(equipment: "machines", stepKg: 5)]))
     }
 
-    /// Writes one planned gym session from a plan's session part: pre-workout, cardio, post-workout
-    /// and the strength exercises with warm-up and working sets.
-    @discardableResult
-    func insertPlannedSession(_ part: PlanProposal.SessionPart, catalog: [String: Exercise]) -> Session? {
-        guard let date = JournalCalendar.parseDay(part.date) else { return nil }
-        let session = Session(date: date, kind: .gym, title: part.title, summary: part.summary,
-                              plannedDurationMin: part.durationMin)
-        context.insert(session)
-        addActivities(part.preWorkout, block: .preWorkout, to: session, catalog: catalog)
-        addActivities(part.cardio, block: .cardio, to: session, catalog: catalog)
-        addActivities(part.postWorkout, block: .postWorkout, to: session, catalog: catalog)
-        for (i, ex) in part.exercises.enumerated() {
-            guard let exercise = catalog[ex.key] else { continue }
-            let entry = ExerciseEntry(order: i, exercise: exercise, restSeconds: ex.restSeconds)
-            context.insert(entry)
-            entry.session = session
-            for (j, s) in ex.warmUp.enumerated() {
-                let set = WorkoutSet(index: j + 1, type: .warmUp, plannedLoadKg: s.loadKg, plannedReps: s.reps)
-                context.insert(set)
-                set.entry = entry
-            }
-            for (j, s) in ex.working.enumerated() {
-                let set = WorkoutSet(index: j + 1, type: .working, plannedLoadKg: s.loadKg, plannedReps: s.reps,
-                                     plannedSeconds: s.seconds ?? 0)
-                context.insert(set)
-                set.entry = entry
-            }
-        }
-        return session
-    }
-
-    /// Writes pre-workout, cardio or post-workout items: one set per round, in reps or seconds.
-    func addActivities(_ parts: [PlanProposal.ActivityPart], block: SessionBlock, to session: Session,
-                       catalog: [String: Exercise]) {
-        for (i, part) in parts.enumerated() {
-            guard let exercise = catalog[part.key] else { continue }
-            let entry = ExerciseEntry(order: i, exercise: exercise, restSeconds: part.restSeconds,
-                                      block: block, note: part.note)
-            context.insert(entry)
-            entry.session = session
-            for round in 0..<max(part.rounds, 1) {
-                let set = WorkoutSet(index: round + 1, type: .working, plannedLoadKg: 0,
-                                     plannedReps: part.seconds == nil ? (part.reps ?? 1) : 0,
-                                     plannedSeconds: part.seconds ?? 0)
-                context.insert(set)
-                set.entry = entry
-            }
-        }
-    }
-
     /// Erase training data in Settings: the whole journal, the coach's conversation, proposals and memory,
     /// and the finished onboarding. The exercise library and Apple Health activities stay.
     func eraseTrainingData() {

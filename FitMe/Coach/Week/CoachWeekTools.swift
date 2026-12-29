@@ -291,24 +291,34 @@ struct CoachWeekTools {
 
     static func ref(_ r: Routine) -> String { "rt:" + String(r.id.uuidString.prefix(8)).lowercased() }
 
-    /// The saved routines as the coach plans from them: every part, in order.
+    /// The saved routines as the coach plans from them, in the shape propose_week takes.
     private func routineRows() -> [JSONValue] {
         journal.routines().map { r in
-            let items = journal.placed(r.items)
-            func keys(_ block: SessionBlock) -> JSONValue { .array(items.filter { $0.block == block }.map { .string($0.exerciseKey) }) }
-            let lifts = items.filter { $0.block == .main }.map { i -> JSONValue in
-                let work = i.sets.filter { !$0.isWarmUp }
-                var o: [String: JSONValue] = ["key": .string(i.exerciseKey), "sets": .number(Double(work.count)),
-                                              "rest_seconds": .number(Double(i.restSeconds ?? 90))]
-                if let sec = work.first?.seconds, sec > 0 { o["seconds"] = .number(Double(sec)) } else {
-                    o["reps"] = .number(Double(work.first?.reps ?? 0))
-                    o["saved_load_kg"] = .number(work.map(\.loadKg).max() ?? 0)
-                }
-                return .object(o)
-            }
-            return ["ref": .string(Self.ref(r)), "name": .string(r.name), "minutes": .number(Double(r.plannedMinutes)),
-                    "warm_up": keys(.preWorkout), "lifts": .array(lifts), "cardio": keys(.cardio), "stretches": keys(.postWorkout)]
+            ["ref": .string(Self.ref(r)), "name": .string(r.name), "minutes": .number(Double(r.plannedMinutes)),
+             "exercises": .array(journal.items(of: r).map(Self.row))]
         }
+    }
+
+    /// One exercise as the coach's tools show it; equal sets in a row are one line with a count.
+    static func row(_ item: WorkoutItem) -> JSONValue {
+        var sets: [(set: WorkoutItem.Set, count: Int)] = []
+        for s in item.sets {
+            if let last = sets.last?.set, last.text == s.text, last.isWarmUp == s.isWarmUp { sets[sets.count - 1].count += 1 }
+            else { sets.append((s, 1)) }
+        }
+        return [
+            "key": .string(item.exerciseKey), "part": .string(PlanValidator.partName(item.block ?? .main)),
+            "rest_seconds": item.restSeconds.map { .number(Double($0)) } ?? .null,
+            "sets": .array(sets.map { s, count in
+                var o: [String: JSONValue] = ["count": .number(Double(count))]
+                if s.seconds > 0 { o["seconds"] = .number(Double(s.seconds)) } else {
+                    o["load_kg"] = .number(s.loadKg)
+                    o["reps"] = .number(Double(s.reps))
+                }
+                if s.isWarmUp { o["warm_up"] = true }
+                return .object(o)
+            }),
+        ]
     }
 
     /// The routine a planned session is made from, by ref or name; nil when it isn't made from one.
@@ -319,19 +329,10 @@ struct CoachWeekTools {
         throw ToolInputError(message: "No routine \(raw). Use a ref from plan_week.routines, or null.")
     }
 
-    /// A routine's warm-up, cardio or stretches in the plan's shape: one round per set.
-    static func activities(_ items: [WorkoutDraftItem], _ block: SessionBlock) -> [PlanProposal.ActivityPart] {
-        items.filter { $0.block == block }.compactMap { i in
-            guard let first = i.sets.first else { return nil }
-            return PlanProposal.ActivityPart(key: i.exerciseKey, rounds: i.sets.count, reps: first.seconds > 0 ? nil : first.reps,
-                                             seconds: first.seconds > 0 ? first.seconds : nil, restSeconds: i.restSeconds ?? 0, note: "")
-        }
-    }
-
     /// The app's own warm-up drills and cool-down stretches for a session without a routine, used
     /// when the coach leaves them out: three of each, for the muscles its lifts train.
     func warmUpAndCoolDown(for lifts: [String], available: Set<String>, restricted: Set<String>)
-        -> (pre: [PlanProposal.ActivityPart], post: [PlanProposal.ActivityPart]) {
+        -> (pre: [WorkoutItem], post: [WorkoutItem]) {
         let catalog = ExerciseCatalog.ensure(in: context)
         let usable = catalog.values.filter { Set($0.equipment).isSubset(of: available) && !restricted.contains($0.key) }
             .sorted { $0.key < $1.key }
@@ -354,19 +355,20 @@ struct CoachWeekTools {
             return picked
         }
         return (three(.mobility).map {
-            PlanProposal.ActivityPart(key: $0.key, rounds: 1, reps: $0.isPerSide ? 5 : 10, seconds: nil, restSeconds: 0, note: "Easy, full range")
+            WorkoutItem(exerciseKey: $0.key, sets: [.init(loadKg: 0, reps: $0.isPerSide ? 5 : 10)], restSeconds: 0, block: .preWorkout, note: "Easy, full range")
         }, three(.stretch).map {
-            PlanProposal.ActivityPart(key: $0.key, rounds: 1, reps: nil, seconds: 30, restSeconds: 0, note: "Hold gently")
+            WorkoutItem(exerciseKey: $0.key, sets: [.init(loadKg: 0, reps: 0, seconds: 30)], restSeconds: 0, block: .postWorkout, note: "Hold gently")
         })
     }
 
     // MARK: propose_week
 
     static let proposeDescription = """
-    Plan the week from get_week_review (plan_week): every gym session in one call, with exercises (warm-up and \
-    working sets). routine: the ref of the routine it is made from, or null. Parts left empty (pre_workout, cardio, \
-    post_workout) come from the routine; without one the app adds a warm-up and stretches for the muscles trained, \
-    and cardio is only what you give. A set held for time (a plank) has seconds, else seconds is null. \
+    Plan the week from get_week_review (plan_week): every gym session in one call. routine: the ref of the \
+    routine it is made from, or null. exercises: each has its part (warm_up, main, cardio, stretches) and its sets; \
+    count is how many equal sets. A set is load_kg and reps, or seconds when it is timed (cardio, stretches, a plank); \
+    warm_up marks a lift's lighter first sets. Always give the main lifts. A part you leave out comes from the routine; \
+    without one the app adds a warm-up and stretches for the muscles trained, and cardio is only what you give. \
     block_phase: accumulate (normal), deload (about half the sets, same or a little less load) or test. Each \
     session has a reason; you choose each load, and an exercise needs a reason when it differs from the engine (else null). \
     The app checks it and shows a card, or applies it (apply mode).
@@ -379,27 +381,25 @@ struct CoachWeekTools {
             o["type"] = ["object", "null"]
             return .object(o)
         }()
-        let set: JSONValue = ["type": "object", "additionalProperties": false, "required": ["load_kg", "reps", "seconds"],
-                              "properties": ["load_kg": ["type": "number"], "reps": ["type": "integer"], "seconds": ["type": ["integer", "null"]]]]
-        let activity: JSONValue = [
-            "type": "object", "additionalProperties": false, "required": ["key", "rounds", "reps", "seconds", "rest_seconds", "note"],
-            "properties": ["key": ["type": "string"], "rounds": ["type": "integer"], "reps": ["type": ["integer", "null"]],
-                           "seconds": ["type": ["integer", "null"]], "rest_seconds": ["type": "integer"], "note": ["type": "string"]],
+        let set: JSONValue = [
+            "type": "object", "additionalProperties": false, "required": ["count", "load_kg", "reps", "seconds", "warm_up"],
+            "properties": ["count": ["type": "integer"], "load_kg": ["type": ["number", "null"]], "reps": ["type": ["integer", "null"]],
+                           "seconds": ["type": ["integer", "null"]], "warm_up": ["type": "boolean"]],
         ]
         let exercise: JSONValue = [
-            "type": "object", "additionalProperties": false, "required": ["key", "rest_seconds", "warm_up", "working", "reason"],
-            "properties": ["key": ["type": "string"], "rest_seconds": ["type": "integer"],
-                           "warm_up": ["type": "array", "items": set], "working": ["type": "array", "items": set],
-                           "reason": nullableReason],
+            "type": "object", "additionalProperties": false, "required": ["key", "part", "rest_seconds", "note", "sets", "reason"],
+            "properties": ["key": ["type": "string"],
+                           "part": ["type": "string", "enum": .array(SessionBlock.allCases.map { .string(PlanValidator.partName($0)) })],
+                           "rest_seconds": ["type": "integer"], "note": ["type": ["string", "null"]],
+                           "sets": ["type": "array", "items": set], "reason": nullableReason],
         ]
         let session: JSONValue = [
             "type": "object", "additionalProperties": false,
-            "required": ["date", "routine", "title", "summary", "reason", "pre_workout", "exercises", "cardio", "post_workout"],
+            "required": ["date", "routine", "title", "summary", "reason", "exercises"],
             "properties": ["date": ["type": "string", "description": "yyyy-MM-dd, one of plan_week.dates"],
                            "routine": ["type": ["string", "null"]],
                            "title": ["type": "string"], "summary": ["type": "string"], "reason": reason,
-                           "pre_workout": ["type": "array", "items": activity], "exercises": ["type": "array", "items": exercise],
-                           "cardio": ["type": "array", "items": activity], "post_workout": ["type": "array", "items": activity]],
+                           "exercises": ["type": "array", "items": exercise]],
         ]
         return ["type": "object", "additionalProperties": false,
                 "required": ["summary", "week_start", "block_phase", "focus", "sessions"],
@@ -428,16 +428,13 @@ struct CoachWeekTools {
         if parts.count > gymDays + 1 {
             throw ToolInputError(message: "\(parts.count) sessions is more than the schedule (\(gymDays) gym days). Plan at most \(gymDays + 1), and more than \(gymDays) only if the user asked.")
         }
-        let catalogModels = ExerciseCatalog.ensure(in: context)
-        let catalog = catalogModels.mapValues(CatalogItem.init)
+        let catalog = ExerciseCatalog.ensure(in: context)
         let equipment = (try? context.fetch(FetchDescriptor<EquipmentProfile>()))?.first
         let available = Set((equipment?.equipment ?? []) + ["bodyweight"])
-        let steps = (equipment?.loadSteps ?? []).map { PlanProposal.StepPart(equipment: $0.equipment, stepKg: $0.stepKg) }
         let restricted = Set(((try? context.fetch(FetchDescriptor<Restriction>())) ?? []).filter(\.isActive).map(\.exerciseKey))
         let firstDay = max(planStart, today)
         let allowed = stride(from: 0, to: 7, by: 1).compactMap { cal.date(byAdding: .day, value: $0, to: planStart) }
             .filter { $0 >= firstDay }.map { ymd.string(from: $0) }
-        let validator = PlanValidator(catalog: catalog, allowedDates: allowed)
         let targets = Dictionary(liftTargets(planStart: planStart).map { ($0.key, $0) }) { a, _ in a }
         let pendingDates = Set(ProposalActions(context: context, now: now).proposals(turn: turnID).flatMap(\.changes)
             .filter { $0.op == .planSession && $0.isPending }.compactMap { $0.weekSession?.session.date })
@@ -463,31 +460,37 @@ struct CoachWeekTools {
                     throw ToolInputError(message: "\(date) already has a started or finished workout.")
                 }
                 let sessionReason = try plan.validateReason(item["reason"])
-                var part = try Self.sessionPart(item, date: date)
+                var part = Self.workout(item, date: date)
                 // At most 3 warm-up sets: keep the heaviest three rather than reject the session.
-                for i in part.exercises.indices where part.exercises[i].warmUp.count > 3 {
-                    part.exercises[i].warmUp = Array(part.exercises[i].warmUp.sorted { $0.loadKg < $1.loadKg }.suffix(3))
+                for i in part.items.indices where part.items[i].block == .main && part.items[i].warmUps.count > 3 {
+                    let heaviest = part.items[i].warmUps.sorted { $0.loadKg < $1.loadKg }.suffix(3)
+                    part.items[i].sets = Array(heaviest) + part.items[i].working
                 }
                 let routine = try self.routine(item["routine"])
-                let routineItems = journal.placed(routine?.items ?? []).filter { !restricted.contains($0.exerciseKey) }
+                let routineItems = (routine.map { journal.items(of: $0) } ?? []).filter { !restricted.contains($0.exerciseKey) }
                 // A saved routine shows what the gym has, whatever the equipment list says.
-                let available = available.union(routineItems.flatMap { catalogModels[$0.exerciseKey]?.equipment ?? [] })
-                if part.preWorkout.isEmpty { part.preWorkout = Self.activities(routineItems, .preWorkout) }
-                if part.cardio.isEmpty { part.cardio = Self.activities(routineItems, .cardio) }
-                if part.postWorkout.isEmpty { part.postWorkout = Self.activities(routineItems, .postWorkout) }
-                let defaults = warmUpAndCoolDown(for: part.exercises.map(\.key), available: available, restricted: restricted)
-                if part.preWorkout.count < 2 { part.preWorkout += defaults.pre.filter { d in !part.preWorkout.contains { $0.key == d.key } } }
-                if part.postWorkout.count < 2 { part.postWorkout += defaults.post.filter { d in !part.postWorkout.contains { $0.key == d.key } } }
-                var errors = validator.validateSession(&part, sessionLengthMin: max(schedule?.sessionLengthMin ?? 60, routine?.plannedMinutes ?? 0),
-                                                       available: available, restricted: restricted, steps: steps,
-                                                       routineLifts: routineItems.filter { $0.block == .main }.count, weighted: weighted)
+                let available = available.union(routineItems.flatMap { catalog[$0.exerciseKey]?.equipment ?? [] })
+                for block in [SessionBlock.preWorkout, .cardio, .postWorkout] where part.items(in: block).isEmpty {
+                    part.items += routineItems.filter { $0.block == block }
+                }
+                let defaults = warmUpAndCoolDown(for: part.lifts.map(\.exerciseKey), available: available, restricted: restricted)
+                for (block, extra) in [(SessionBlock.preWorkout, defaults.pre), (.postWorkout, defaults.post)] where part.items(in: block).count < 2 {
+                    let has = Set(part.items(in: block).map(\.exerciseKey))
+                    part.items += extra.filter { !has.contains($0.exerciseKey) }
+                }
+                var errors = PlanValidator(catalog: catalog, available: available, restricted: restricted,
+                                           steps: equipment?.loadSteps ?? [], weighted: weighted)
+                    .check(&part, sessionLengthMin: max(schedule?.sessionLengthMin ?? 60, routine?.plannedMinutes ?? 0),
+                           routineLifts: routineItems.filter { $0.block == .main }.count)
                 // Every lift against the engine (or a reason), and deload weeks lighter.
                 var reasons: [String: CoachReason] = [:]
                 var lastLoads: [String: Double] = [:]
-                for (i, ex) in part.exercises.enumerated() {
-                    guard let t = targets[ex.key], let top = ex.working.max(by: { $0.loadKg < $1.loadKg }), top.seconds == nil else { continue }
-                    if let l = t.lastLoad { lastLoads[ex.key] = l }
-                    let given = (item["exercises"]?.arrayValue ?? []).indices.contains(i) ? item["exercises"]?.arrayValue?[i]["reason"] : nil
+                for ex in part.lifts {
+                    let key = ex.exerciseKey
+                    guard let t = targets[key], let top = ex.top, top.seconds == 0 else { continue }
+                    if let l = t.lastLoad { lastLoads[key] = l }
+                    let given = item["exercises"]?.arrayValue?
+                        .first { $0["key"]?.stringValue == key && $0["part"]?.stringValue == "main" }?["reason"]
                     let ownReason: CoachReason? = given.flatMap { g in
                         if case .object = g { return try? plan.validateReason(g) }
                         return nil
@@ -496,7 +499,7 @@ struct CoachWeekTools {
                         errors.append("\(t.name): its reason is invalid (code, one sentence, evidence refs from this turn, principle).")
                         continue
                     }
-                    let step = equipment?.step(for: catalogModels[ex.key]?.equipment ?? []) ?? 2.5
+                    let step = equipment?.step(for: catalog[ex.exerciseKey]?.equipment ?? []) ?? 2.5
                     switch phase {
                     case .deload:
                         let lastSets = t.lastSets
@@ -506,7 +509,7 @@ struct CoachWeekTools {
                         } else if let l = t.lastLoad, top.loadKg > l + 0.01 {
                             errors.append("\(t.name): a deload week keeps the load at or below last time (\(Load.kg(l))).")
                         } else {
-                            reasons[ex.key] = ownReason ?? CoachReason(
+                            reasons[key] = ownReason ?? CoachReason(
                                 code: "deload", text: "Deload week: \(ex.working.count) sets instead of \(lastSets), at or below last time's load, to shed fatigue.",
                                 evidence: t.lastRef.map { [$0] } ?? [], principle: "deload-and-fatigue/deload-week")
                         }
@@ -518,11 +521,11 @@ struct CoachWeekTools {
                         if let l = t.lastLoad, l > 0, top.loadKg > l * (1 + Progression.maxJumpFraction) + step {
                             errors.append("\(t.name): \(Load.kg(top.loadKg)) is too big a jump from last time (\(Load.kg(l))).")
                         } else if follows {
-                            reasons[ex.key] = ownReason ?? CoachReason(code: t.code, text: s.text, evidence: s.evidence, principle: s.principle)
+                            reasons[key] = ownReason ?? CoachReason(code: t.code, text: s.text, evidence: s.evidence, principle: s.principle)
                         } else if let ownReason {
-                            reasons[ex.key] = ownReason
+                            reasons[key] = ownReason
                         } else if phase == .test && reps <= 3 {
-                            reasons[ex.key] = CoachReason(code: "goal", text: "Test week: a heavy single or triple to check progress.",
+                            reasons[key] = CoachReason(code: "goal", text: "Test week: a heavy single or triple to check progress.",
                                                           evidence: t.lastRef.map { [$0] } ?? [], principle: "testing/top-set")
                         } else {
                             errors.append("\(t.name): this differs from the engine (engine target is \(s.target): \(s.text)). Give this exercise your reason for it.")
@@ -532,7 +535,7 @@ struct CoachWeekTools {
                 if !errors.isEmpty { throw ToolInputError(message: errors.joined(separator: " ")) }
                 let spec = WeekSessionSpec(weekStart: planStart, phase: phase.rawValue, focus: focus, session: part,
                                            exerciseReasons: reasons, lastLoads: lastLoads)
-                let names = catalogModels.mapValues(\.name)
+                let names = catalog.mapValues(\.name)
                 let fmt = Date.FormatStyle().weekday(.abbreviated).day().month(.abbreviated)
                 valid.append(ProposedChange(
                     op: .planSession, sessionID: UUID(), sessionRef: "s:" + date,
@@ -577,31 +580,22 @@ struct CoachWeekTools {
         ]
     }
 
-    /// Reads one session of propose_week's arguments into the plan's session shape.
-    static func sessionPart(_ item: JSONValue, date: String) throws -> PlanProposal.SessionPart {
-        func sets(_ v: JSONValue?) -> [PlanProposal.SetPart] {
-            (v?.arrayValue ?? []).compactMap { s in
-                guard let load = s["load_kg"]?.doubleValue, let reps = s["reps"]?.intValue else { return nil }
-                return PlanProposal.SetPart(loadKg: load, reps: reps, seconds: s["seconds"]?.intValue.flatMap { $0 > 0 ? $0 : nil })
+    /// Reads one session of propose_week's arguments.
+    static func workout(_ item: JSONValue, date: String) -> PlannedWorkout {
+        let items = (item["exercises"]?.arrayValue ?? []).compactMap { e -> WorkoutItem? in
+            guard let key = e["key"]?.stringValue else { return nil }
+            let sets = (e["sets"]?.arrayValue ?? []).flatMap { s in
+                (0..<min(max(s["count"]?.intValue ?? 1, 1), 12)).map { _ in
+                    WorkoutItem.Set(loadKg: s["load_kg"]?.doubleValue ?? 0, reps: s["reps"]?.intValue ?? 0,
+                                    seconds: max(s["seconds"]?.intValue ?? 0, 0), isWarmUp: s["warm_up"]?.boolValue ?? false)
+                }
             }
-        }
-        func activities(_ v: JSONValue?) -> [PlanProposal.ActivityPart] {
-            (v?.arrayValue ?? []).compactMap { a in
-                guard let key = a["key"]?.stringValue else { return nil }
-                return PlanProposal.ActivityPart(key: key, rounds: a["rounds"]?.intValue ?? 1, reps: a["reps"]?.intValue,
-                                                 seconds: a["seconds"]?.intValue, restSeconds: a["rest_seconds"]?.intValue ?? 0,
-                                                 note: a["note"]?.stringValue ?? "")
-            }
+            let note = e["note"]?.stringValue ?? ""
+            return WorkoutItem(exerciseKey: key, sets: sets, restSeconds: e["rest_seconds"]?.intValue,
+                               block: PlanValidator.block(named: e["part"]?.stringValue) ?? .main, note: note.isEmpty ? nil : note)
         }
         let title = (item["title"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let exercises = (item["exercises"]?.arrayValue ?? []).compactMap { e -> PlanProposal.ExercisePart? in
-            guard let key = e["key"]?.stringValue else { return nil }
-            return PlanProposal.ExercisePart(key: key, restSeconds: e["rest_seconds"]?.intValue ?? 120,
-                                             warmUp: sets(e["warm_up"]), working: sets(e["working"]))
-        }
-        return PlanProposal.SessionPart(date: date, title: title.isEmpty ? "Workout" : title,
-                                        summary: item["summary"]?.stringValue ?? "", durationMin: 60,
-                                        preWorkout: activities(item["pre_workout"]), exercises: exercises,
-                                        cardio: activities(item["cardio"]), postWorkout: activities(item["post_workout"]))
+        return PlannedWorkout(date: date, title: title.isEmpty ? "Workout" : title,
+                              summary: item["summary"]?.stringValue ?? "", durationMin: 60, items: items)
     }
 }
