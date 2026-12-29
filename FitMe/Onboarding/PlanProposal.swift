@@ -81,8 +81,11 @@ struct PlanProposal: Codable, Equatable {
     struct SetPart: Codable, Equatable {
         var loadKg: Double
         var reps: Int
+        /// A lift held for time (a plank) instead of counted in reps.
+        var seconds: Int?
+        var text: String { seconds.map(Load.duration) ?? Load.set(loadKg, reps) }
         enum CodingKeys: String, CodingKey {
-            case reps
+            case reps, seconds
             case loadKg = "load_kg"
         }
     }
@@ -323,11 +326,13 @@ struct PlanValidator {
     }
 
     /// Checks one gym session (exercises, warm-ups, stretches, cardio, length) and tidies its numbers.
-    /// Used for the onboarding week and for every week the coach plans after it.
+    /// Used for the onboarding week and for every week the coach plans after it. `routineLifts` is how
+    /// many lifts the routine it is made from has; `weighted` are body weight lifts done with added weight.
     func validateSession(_ s: inout PlanProposal.SessionPart, sessionLengthMin: Int, available: Set<String>,
-                         restricted: Set<String>, steps: [PlanProposal.StepPart]) -> [String] {
+                         restricted: Set<String>, steps: [PlanProposal.StepPart], routineLifts: Int = 0,
+                         weighted: Set<String> = []) -> [String] {
         var errors: [String] = []
-        let cap = Self.exerciseCap(minutes: sessionLengthMin)
+        let cap = max(Self.exerciseCap(minutes: sessionLengthMin), routineLifts - 1)
         let label = "Session on \(s.date)"
         if s.title.trimmingCharacters(in: .whitespaces).isEmpty { errors.append("\(label): title is empty.") }
         if s.exercises.isEmpty && s.cardio.isEmpty { errors.append("\(label): no exercises and no cardio.") }
@@ -349,12 +354,17 @@ struct PlanValidator {
             if restricted.contains(e.key) { errors.append("\(label): \(e.key) is restricted.") }
             if e.working.isEmpty || e.working.count > 6 { errors.append("\(label): \(e.key) needs 1 to 6 working sets.") }
             if e.warmUp.count > 3 { errors.append("\(label): \(e.key) has more than 3 warm-up sets.") }
-            for set in e.warmUp + e.working where !(1...30).contains(set.reps) {
-                errors.append("\(label): \(e.key) has a set of \(set.reps) reps; use 1 to 30.")
+            for set in e.warmUp + e.working {
+                if let sec = set.seconds {
+                    if !(5...600).contains(sec) { errors.append("\(label): \(e.key) has a set of \(sec) seconds; use 5 to 600.") }
+                } else if !(1...30).contains(set.reps) {
+                    errors.append("\(label): \(e.key) has a set of \(set.reps) reps; use 1 to 30.")
+                }
             }
             e.restSeconds = min(max(e.restSeconds, 30), 300)
-            e.warmUp = e.warmUp.map { snapSet($0, item: item, steps: steps) }
-            e.working = e.working.map { snapSet($0, item: item, steps: steps) }
+            let isWeighted = weighted.contains(e.key)
+            e.warmUp = e.warmUp.map { snapSet($0, item: item, steps: steps, weighted: isWeighted) }
+            e.working = e.working.map { snapSet($0, item: item, steps: steps, weighted: isWeighted) }
             if let top = e.working.map(\.loadKg).max(), e.warmUp.contains(where: { $0.loadKg > top }) {
                 errors.append("\(label): \(e.key) has a warm-up set heavier than its working sets.")
             }
@@ -367,11 +377,11 @@ struct PlanValidator {
         }
 
         // Pre-workout stretches and mobility, cardio, post-workout stretches.
-        if s.preWorkout.count < 2 || s.preWorkout.count > 6 {
-            errors.append("\(label): pre_workout needs 2 to 6 stretches or mobility drills.")
+        if s.preWorkout.count < 2 || s.preWorkout.count > 8 {
+            errors.append("\(label): pre_workout needs 2 to 8 stretches or mobility drills.")
         }
-        if s.postWorkout.count < 2 || s.postWorkout.count > 6 {
-            errors.append("\(label): post_workout needs 2 to 6 stretches.")
+        if s.postWorkout.count < 2 || s.postWorkout.count > 8 {
+            errors.append("\(label): post_workout needs 2 to 8 stretches.")
         }
         if s.cardio.count > 3 { errors.append("\(label): cardio has more than 3 pieces.") }
         s.preWorkout = s.preWorkout.map {
@@ -462,7 +472,9 @@ struct PlanValidator {
             errors.append("\(label): \(block) key \(a.key) is not in the catalog.")
             return a
         }
-        if !allowed.contains(item.kind) {
+        // Easy body weight moves (squats, band pull-aparts) are a normal warm-up.
+        let easyMove = block == "pre_workout" && item.kind == .strength && item.isBodyweight
+        if !allowed.contains(item.kind) && !easyMove {
             errors.append("\(label): \(a.key) is \(item.kind.rawValue) and can't go in \(block); use \(Self.blockKey(for: item.kind)).")
         }
         if !Set(item.equipment).isSubset(of: available) {
@@ -493,11 +505,16 @@ struct PlanValidator {
         return a
     }
 
-    /// Snaps a load to the equipment's step. Body weight is always 0.
-    private func snapSet(_ set: PlanProposal.SetPart, item: CatalogItem, steps: [PlanProposal.StepPart]) -> PlanProposal.SetPart {
+    /// Snaps a load to the equipment's step. Body weight is 0 unless it is done with added weight.
+    private func snapSet(_ set: PlanProposal.SetPart, item: CatalogItem, steps: [PlanProposal.StepPart],
+                         weighted: Bool) -> PlanProposal.SetPart {
         var out = set
-        if item.isBodyweight { out.loadKg = 0; return out }
+        if set.seconds != nil { out.loadKg = 0; out.reps = 0; return out }
         let step = steps.first { item.equipment.contains($0.equipment) }?.stepKg ?? 2.5
+        if item.isBodyweight {
+            out.loadKg = weighted ? (max(set.loadKg, 0) / step).rounded() * step : 0
+            return out
+        }
         let snapped = (max(set.loadKg, 0) / step).rounded() * step
         out.loadKg = max((snapped * 100).rounded() / 100, step)
         return out

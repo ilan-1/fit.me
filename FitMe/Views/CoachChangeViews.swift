@@ -334,7 +334,7 @@ struct WeekSessionLifts: View {
                     let top = e.working.max { $0.loadKg < $1.loadKg }
                     HStack(spacing: 4) {
                         Text(names[e.key] ?? e.key).font(Theme.Typography.caption)
-                        if let top { Text("\(e.working.count) × \(Load.set(top.loadKg, top.reps))").font(Theme.Typography.dataSmall) }
+                        if let top { Text("\(e.working.count) × \(top.text)").font(Theme.Typography.dataSmall) }
                         if let was = spec.lastLoads[e.key] {
                             Text("· was \(Load.kg(was))").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
                         }

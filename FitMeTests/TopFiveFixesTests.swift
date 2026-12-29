@@ -133,21 +133,13 @@ final class TopFiveFixesTests: XCTestCase {
         XCTAssertEqual(s.strengthEntries.count, 1)
     }
 
-    func testAnOlderRoutineTakesItsSectionsFromTheWorkoutOfTheSameName() throws {
+    func testARoutineWithoutSectionsIsFiledByOrder() throws {
         let pull = WorkoutDraftItem(exerciseKey: "band_pull_apart", sets: [.init(loadKg: 0, reps: 15)])
-        var warm = pull
-        warm.block = .preWorkout
-        let original = try journal.planWorkout(title: "Upper B", on: .now, minutes: 60, items: [bike(5, .preWorkout), warm, press(), bike(20, .cardio)])
-        original.source = .plan
-
         let old = try journal.saveRoutine(name: "Upper B", items: [bike(5), pull, press(), bike(20)], minutes: 60)
         XCTAssertTrue(old.items.allSatisfy { $0.block == nil })
         let s = try journal.schedule(old, on: .now)
         XCTAssertEqual(s.orderedEntries.map(\.block), [.preWorkout, .preWorkout, .main, .cardio])
-        XCTAssertEqual(old.items.map(\.block), [.preWorkout, .preWorkout, .main, .cardio], "and keeps them")
-
-        let unknown = try journal.saveRoutine(name: "Other", items: [bike(5), press()], minutes: 60)
-        XCTAssertEqual(try journal.schedule(unknown, on: .now).orderedEntries.map(\.block), [.main, .cardio], "by kind, as before")
+        XCTAssertEqual(s.cardioMinutes, 20, "the warm-up bike is not the cardio")
     }
 
     func testRoutinesSavedBeforeSectionsStillOpen() throws {

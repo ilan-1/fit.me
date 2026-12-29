@@ -128,12 +128,12 @@ struct WeekSessionSpec: Codable, Equatable {
     /// The last done top working load per lift, for the card ("was 80 kg").
     var lastLoads: [String: Double] = [:]
 
-    /// "Bench press 3 × 80 kg × 5" for each lift, then the stretch and cardio counts.
+    /// "Bench press 3 × 80 kg × 5" for each lift.
     func lines(names: [String: String]) -> [String] {
         session.exercises.map { e in
             let name = names[e.key] ?? e.key
             guard let top = e.working.max(by: { $0.loadKg < $1.loadKg }) else { return name }
-            return "\(name) \(e.working.count) × \(Load.set(top.loadKg, top.reps))"
+            return "\(name) \(e.working.count) × \(top.text)"
         }
     }
 }

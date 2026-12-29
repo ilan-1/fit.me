@@ -18,7 +18,7 @@ struct WorkoutDraftItem: Identifiable, Equatable, Codable {
     /// Rest after each set; nil is the default for the exercise kind (90 s for strength, none otherwise).
     var restSeconds: Int?
     /// The part of the workout it belongs to, so a warm-up stays a warm-up. nil (items added by
-    /// hand, routines saved before this was kept) files it by the exercise's kind.
+    /// hand or imported) is filed by order and kind (`Journal.placed`).
     var block: SessionBlock?
 }
 
@@ -164,7 +164,7 @@ extension Journal {
 
     private func buildSession(title: String, on date: Date, minutes: Int, items: [WorkoutDraftItem],
                               status: SessionStatus) throws -> Session {
-        let usable = items.filter { !$0.sets.isEmpty }
+        let usable = placed(items.filter { !$0.sets.isEmpty })
         guard !usable.isEmpty else { throw LibraryError.noSets }
         let byKey = Dictionary(allExercises().map { ($0.key, $0) }) { a, _ in a }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -239,36 +239,31 @@ extension Journal {
         }
     }
 
-    /// A routine's items with the part of the workout each belongs to. Routines saved before that
-    /// was kept take it from the newest workout of the same name that wasn't built from a routine
-    /// or by hand, matching repeats of an exercise (bike to warm up, bike as cardio) in order.
-    func items(of routine: Routine) -> [WorkoutDraftItem] {
-        var items = routine.items
+    /// Items with the part of the workout each belongs to. An item that says keeps its part. For the
+    /// others the order decides: what comes before the first real lift (one with a load, a warm-up set
+    /// or more than one set) is the warm-up; the rest goes by the exercise's kind.
+    func placed(_ items: [WorkoutDraftItem]) -> [WorkoutDraftItem] {
         guard items.contains(where: { $0.block == nil }) else { return items }
-        let name = routine.name.lowercased()
-        guard let twin = allSessions().last(where: {
-            $0.kind == .gym && $0.source != .manual && !$0.entries.isEmpty && $0.title.lowercased() == name
-        }) else { return items }
-        var blocks: [String: [SessionBlock]] = [:]
-        for e in twin.orderedEntries {
-            if let key = (e.plannedExercise ?? e.performedExercise)?.key { blocks[key, default: []].append(e.block) }
+        let kinds = Dictionary(allExercises().map { ($0.key, $0.kind) }) { a, _ in a }
+        let firstLift = items.firstIndex { i in
+            kinds[i.exerciseKey] == .strength && i.block != .preWorkout
+                && (i.sets.count > 1 || i.sets.contains { $0.isWarmUp || $0.loadKg > 0 })
+        } ?? 0
+        return items.enumerated().map { n, item in
+            var item = item
+            item.block = item.block ?? (n < firstLift ? .preWorkout : (kinds[item.exerciseKey] ?? .strength).defaultBlock)
+            return item
         }
-        var seen: [String: Int] = [:]
-        for i in items.indices {
-            let key = items[i].exerciseKey
-            let n = seen[key, default: 0]
-            seen[key] = n + 1
-            if items[i].block == nil, let found = blocks[key], found.indices.contains(n) { items[i].block = found[n] }
-        }
-        return items
+    }
+
+    func routines() -> [Routine] {
+        (try? context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.createdAt), SortDescriptor(\.name)]))) ?? []
     }
 
     /// Puts a routine on a day as a planned session.
     @discardableResult
     func schedule(_ routine: Routine, on date: Date) throws -> Session {
-        let items = self.items(of: routine)
-        let session = try planWorkout(title: routine.name, on: date, minutes: routine.plannedMinutes, items: items)
-        if items != routine.items { routine.items = items }
+        let session = try planWorkout(title: routine.name, on: date, minutes: routine.plannedMinutes, items: routine.items)
         routine.timesUsed += 1
         routine.lastUsedAt = now()
         return session

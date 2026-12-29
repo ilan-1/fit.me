@@ -121,7 +121,7 @@ struct WorkoutBuilderView: View {
         loaded = true
         if let routine {
             title = routine.name
-            items = journal.items(of: routine)
+            items = journal.placed(routine.items)
             minutes = routine.plannedMinutes
         } else {
             title = startTitle
