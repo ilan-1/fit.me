@@ -18,7 +18,7 @@ struct WorkoutDraftItem: Identifiable, Equatable, Codable {
     /// Rest after each set; nil is the default for the exercise kind (90 s for strength, none otherwise).
     var restSeconds: Int?
     /// The part of the workout it belongs to, so a warm-up stays a warm-up. nil (items added by
-    /// hand or imported) is filed by order and kind (`Journal.placed`).
+    /// hand or imported) is filed by kind, and in a routine by order too (`Journal.placed`).
     var block: SessionBlock?
 }
 
@@ -164,7 +164,7 @@ extension Journal {
 
     private func buildSession(title: String, on date: Date, minutes: Int, items: [WorkoutDraftItem],
                               status: SessionStatus) throws -> Session {
-        let usable = placed(items.filter { !$0.sets.isEmpty })
+        let usable = items.filter { !$0.sets.isEmpty }
         guard !usable.isEmpty else { throw LibraryError.noSets }
         let byKey = Dictionary(allExercises().map { ($0.key, $0) }) { a, _ in a }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -239,7 +239,7 @@ extension Journal {
         }
     }
 
-    /// Items with the part of the workout each belongs to. An item that says keeps its part. For the
+    /// A routine's items with the part of the workout each belongs to. An item that says keeps its part. For the
     /// others the order decides: what comes before the first real lift (one with a load, a warm-up set
     /// or more than one set) is the warm-up; the rest goes by the exercise's kind.
     func placed(_ items: [WorkoutDraftItem]) -> [WorkoutDraftItem] {
@@ -263,7 +263,7 @@ extension Journal {
     /// Puts a routine on a day as a planned session.
     @discardableResult
     func schedule(_ routine: Routine, on date: Date) throws -> Session {
-        let session = try planWorkout(title: routine.name, on: date, minutes: routine.plannedMinutes, items: routine.items)
+        let session = try planWorkout(title: routine.name, on: date, minutes: routine.plannedMinutes, items: placed(routine.items))
         routine.timesUsed += 1
         routine.lastUsedAt = now()
         return session

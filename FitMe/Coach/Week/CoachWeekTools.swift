@@ -469,7 +469,9 @@ struct CoachWeekTools {
                     part.exercises[i].warmUp = Array(part.exercises[i].warmUp.sorted { $0.loadKg < $1.loadKg }.suffix(3))
                 }
                 let routine = try self.routine(item["routine"])
-                let routineItems = journal.placed(routine?.items ?? [])
+                let routineItems = journal.placed(routine?.items ?? []).filter { !restricted.contains($0.exerciseKey) }
+                // A saved routine shows what the gym has, whatever the equipment list says.
+                let available = available.union(routineItems.flatMap { catalogModels[$0.exerciseKey]?.equipment ?? [] })
                 if part.preWorkout.isEmpty { part.preWorkout = Self.activities(routineItems, .preWorkout) }
                 if part.cardio.isEmpty { part.cardio = Self.activities(routineItems, .cardio) }
                 if part.postWorkout.isEmpty { part.postWorkout = Self.activities(routineItems, .postWorkout) }
