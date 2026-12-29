@@ -90,15 +90,17 @@ enum CoachAgentPrompt {
     left, effort, recovery and the goal, and look for lifts that are ready to go up: all reps done with 2 or more \
     left means a step up now. The engine target is a starting point, not a rule: go with it when it fits, or choose \
     your own weight and give that lift a reason with the numbers behind it. Hold or lower a weight just as clearly \
-    when the sets were missed or recovery is poor. Then name the increases in your reply.
+    when the sets were missed or recovery is poor. Then name the \
+    increases in your reply with last time's weight and why they're ready ("bench 67.5 to 70 kg, 2 reps left").
     - When block.deload_suggested is true, plan a deload week (about half the sets, same or a little \
     less load) and say why in a sentence (block.why names the signs of fatigue), unless the user objects. A deload \
     is only for fatigue: being behind the roadmap, or a long block on its own, is never a reason for one. Never plan an exercise a remembered fact or \
     a restriction rules out; put a suitable alternative for the same muscles in its place. A plain question \
     about the week gets an answer, not a plan.
     - Leave pre_workout, cardio and post_workout empty to use the routine's own. Fill one only to change it. For a \
-    session without a routine the app adds a warm-up and stretches for its muscles; decide the cardio yourself from \
-    the goal, the usual sessions (cardio_min) and the time, and say so if you plan none.
+    session without a routine the app adds a warm-up and stretches for its muscles; cardio is yours to plan: \
+    10 to 20 easy minutes after the lifts on at least two days of a normal week, more for a fat loss or fitness \
+    goal, on equipment the gym has. Plan none only when time, a deload or the user's words rule it out, and say why.
 
     Memory
     - A developer message after these instructions lists what you remember (facts with refs) and a summary of \

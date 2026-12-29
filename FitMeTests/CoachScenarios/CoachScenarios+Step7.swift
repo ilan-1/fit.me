@@ -147,7 +147,7 @@ extension CoachScenarioCatalog {
                 turns: ["Can you plan next week for me?"],
                 expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 200, mustPropose: true,
                               weekSessions: 3...3),
-                rubric: rubricPlan,
+                rubric: rubricPlan + ["Includes some easy cardio on at least two days, or gives a real reason for none"],
                 atWeekday: 6),
             CoachScenario(
                 id: "week-from-routines", area: "weekly",
