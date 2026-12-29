@@ -185,7 +185,7 @@ struct CoachWeekTools {
                 "other_activities": .array(activities),
             ],
             "recovery": [
-                "ref": .string("r:" + JournalCalendar.ymd.string(from: today)),
+                "ref": days.isEmpty ? .null : .string("r:" + JournalCalendar.ymd.string(from: today)),
                 "avg_sleep_h": avg(days.compactMap(\.sleepHours)), "avg_rhr": avg(days.compactMap(\.restingHR)),
                 "rhr_baseline": health?.recovery.restingHRBaseline.map { .number($0) } ?? .null,
             ],
@@ -418,7 +418,7 @@ struct CoachWeekTools {
                 "required": ["summary", "block_phase", "focus", "sessions"],
                 "properties": ["summary": ["type": "string"],
                                "block_phase": ["type": ["string", "null"], "enum": ["accumulate", "deload", "test", .null]],
-                               "focus": ["type": ["string", "null"], "description": "One line: how this week moves toward the goal."],
+                               "focus": ["type": ["string", "null"], "description": "One line: how this week moves toward the goal. No weights: they can still change."],
                                "sessions": ["type": "array", "items": session]]]
     }
 

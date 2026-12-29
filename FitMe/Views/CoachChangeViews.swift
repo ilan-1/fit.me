@@ -110,8 +110,8 @@ struct ProposalCard: View {
             ForEach(changes) { c in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
-                        // Arrows only for weights, reps and sets that go up or down.
-                        if [.setTargets, .addSets, .removeSets].contains(c.op), c.direction != .same {
+                        // Arrows only for weights, reps and sets that go up or down, not for minutes.
+                        if [.setTargets, .addSets, .removeSets].contains(c.op), c.seconds == nil, c.direction != .same {
                             Text(arrow(c.direction)).foregroundStyle(c.direction == .up ? Theme.Palette.signalText : Theme.Palette.mute)
                         }
                         Text(c.title).font(Theme.Typography.body).fixedSize(horizontal: false, vertical: true)
@@ -148,6 +148,7 @@ struct ProposalCard: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.l)
         .background(Theme.Palette.background, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.line))

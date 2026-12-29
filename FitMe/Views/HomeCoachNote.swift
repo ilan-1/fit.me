@@ -84,9 +84,9 @@ struct HomeNoteFacts: Encodable {
 
     static let instructions = """
     You are the user's gym coach inside fit.me. Write the short note on the Home screen from the facts given. \
-    before: the one thing to focus on today, with a real number from the lifts as they are planned. \
+    before: the one thing to focus on today, with a real number from the lifts as they are planned (the first is the main one). \
     after: one line on how it went with one real number, then what's next. \
-    Mention recovery only if it is listed. At most 18 words, plain text, no emoji, no greeting, never invent numbers.
+    Mention recovery only if it is listed. At most 12 words, plain text, no emoji, no greeting, never invent numbers.
     """
 
     static let schema: [String: Any] = [
