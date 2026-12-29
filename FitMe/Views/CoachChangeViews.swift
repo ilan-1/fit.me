@@ -83,15 +83,23 @@ struct WhyDetails: View {
 }
 
 /// The coach's proposal in chat: each change with its reason, Apply all / Not now, or, once
-/// applied, a tick and Undo.
+/// applied, a tick and Undo. Planned workouts get their own short card (`PlanCard`).
 struct ProposalCard: View {
     let proposal: CoachProposal
     let chat: any CoachTabModel
 
     var body: some View {
         let changes = proposal.changes
+        if !changes.isEmpty, changes.allSatisfy({ $0.op == .planSession }) {
+            PlanCard(proposal: proposal, chat: chat)
+        } else {
+            changeList(changes)
+        }
+    }
+
+    private func changeList(_ changes: [ProposedChange]) -> some View {
         let pending = changes.filter(\.isPending)
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Text(proposal.summary).font(Theme.Typography.bodyStrong)
             ForEach(changes) { c in
                 VStack(alignment: .leading, spacing: 4) {
@@ -100,7 +108,6 @@ struct ProposalCard: View {
                         Text(c.title).font(Theme.Typography.dataSmall).fixedSize(horizontal: false, vertical: true)
                     }
                     WhyDetails(reason: c.reason, engine: c.engine)
-                    if let week = c.weekSession { WeekSessionLifts(spec: week) }
                     HStack {
                         if c.isApplied {
                             Label("Applied", systemImage: "checkmark").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.success)

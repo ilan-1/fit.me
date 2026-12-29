@@ -27,6 +27,8 @@ struct HomeView: View {
     private var gym: [Session] { sessions.filter { $0.kind == .gym && !$0.isHidden } }
     private var todays: [Session] { gym.filter { cal.isDate($0.date, inSameDayAs: today) } }
     private var gymToday: Session? { Session.upFront(of: todays) }
+    /// Still to do or under way: a finished workout leaves Home and stays in Plan and the calendar.
+    private var openToday: [Session] { todays.filter { !$0.status.isFinished } }
     private var nextPlanned: Session? { gym.first { $0.date > today && $0.status == .planned } }
     private var dueReminders: [CoachReminder] { reminders.filter { $0.day <= today } }
     /// Main goal first, as the journal orders them.
@@ -111,8 +113,10 @@ struct HomeView: View {
 
     @ViewBuilder
     private var todayCard: some View {
-        if let s = gymToday {
+        if let s = Session.upFront(of: openToday) {
             TodayWorkoutCard(session: s) { open(s) }
+        } else if !todays.isEmpty {
+            EmptyView()
         } else if hasUpcomingPlan {
             restCard
         } else {
@@ -123,15 +127,15 @@ struct HomeView: View {
     /// The day's other workouts, and a way to start one more once nothing is left to do.
     @ViewBuilder
     private var moreToday: some View {
-        ForEach(todays.filter { $0.id != gymToday?.id }, id: \.id) { s in
+        ForEach(openToday.filter { $0.id != gymToday?.id }, id: \.id) { s in
             Button { open(s) } label: {
                 HStack(spacing: Theme.Spacing.m) {
-                    Image(systemName: s.status.isFinished ? "checkmark.circle.fill" : s.isPaused ? "pause.circle" : "circle")
+                    Image(systemName: s.isPaused ? "pause.circle" : "circle")
                     Text(s.title).font(Theme.Typography.bodyStrong).lineLimit(1)
                     Spacer()
-                    Text(s.status.isFinished ? "Done" : s.status == .inProgress ? "Continue" : "Start")
+                    Text(s.status == .inProgress ? "Continue" : "Start")
                         .font(Theme.Typography.caption.weight(.semibold))
-                        .foregroundStyle(s.status.isFinished ? Theme.Palette.mute : Theme.Palette.signalText)
+                        .foregroundStyle(Theme.Palette.signalText)
                 }
                 .foregroundStyle(Theme.Palette.ink)
                 .padding(.horizontal, Theme.Spacing.m)
@@ -141,7 +145,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
         }
-        if todays.allSatisfy(\.status.isFinished) {
+        if openToday.isEmpty {
             Button { tool = .start } label: {
                 Label(todays.isEmpty ? "Start a workout" : "Start another workout", systemImage: "plus")
             }
