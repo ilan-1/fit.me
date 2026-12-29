@@ -267,27 +267,4 @@ final class ToolLoopTests: XCTestCase {
         XCTAssertEqual(tagged.first?.latencyMs, 1200)
         XCTAssertEqual(tagged.first?.firstOutputMs, 400)
     }
-
-    // MARK: Lab tools
-
-    func testLabToolsReadTheJournal() async throws {
-        let schema = Schema(JournalSchema.models)
-        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
-        let context = container.mainContext
-        SampleData.seed(context)
-        try context.save()
-        let tools = CoachLabTools.tools(context: context)
-        XCTAssertEqual(tools.map(\.spec.name), ["get_local_time", "count_sessions"])
-
-        let time = try await tools[0].run(ToolCall(callID: "t", name: "get_local_time", arguments: "{}"))
-        XCTAssertNotNil(JSONValue.parse(time)?["weekday"]?.stringValue)
-
-        let count = try await tools[1].run(ToolCall(callID: "c", name: "count_sessions", arguments: #"{"days":30}"#))
-        let parsed = try XCTUnwrap(JSONValue.parse(count))
-        XCTAssertEqual(parsed["days"]?.intValue, 30)
-        let finished = Journal(context: context).allSessions().filter {
-            $0.status.isFinished && !$0.isHidden && $0.date >= Calendar.current.date(byAdding: .day, value: -30, to: Calendar.current.startOfDay(for: .now))!
-        }.count
-        XCTAssertEqual(parsed["finished"]?.intValue, finished)
-    }
 }

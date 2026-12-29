@@ -82,15 +82,6 @@ struct CoachReadTools {
 
     // MARK: Formatting
 
-    static let ymd: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .iso8601)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
     private static let weekday: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -99,7 +90,7 @@ struct CoachReadTools {
         return f
     }()
 
-    private func day(_ d: Date) -> JSONValue { .string(Self.ymd.string(from: d)) }
+    private func day(_ d: Date) -> JSONValue { .string(JournalCalendar.ymd.string(from: d)) }
     private func num(_ v: Double?, _ places: Double = 10) -> JSONValue {
         guard let v, v.isFinite else { return .null }
         return .number((v * places).rounded() / places)
@@ -108,7 +99,7 @@ struct CoachReadTools {
     private func str(_ s: String?) -> JSONValue { s.map { .string($0) } ?? .null }
 
     private func parseDate(_ value: JSONValue?, _ name: String) throws -> Date {
-        guard let text = value?.stringValue, let d = Self.ymd.date(from: String(text.prefix(10))) else {
+        guard let text = value?.stringValue, let d = JournalCalendar.parseDay(text) else {
             throw ToolInputError(message: "\(name) must be a date as yyyy-MM-dd.")
         }
         return cal.startOfDay(for: d)
@@ -150,7 +141,7 @@ struct CoachReadTools {
     }
 
     func ref(_ s: Session) -> String {
-        let base = "s:" + Self.ymd.string(from: s.date)
+        let base = "s:" + JournalCalendar.ymd.string(from: s.date)
         let same = sessions(on: s.date)
         guard same.count > 1, let i = same.firstIndex(where: { $0.id == s.id }), i > 0 else { return base }
         return base + "#\(i + 1)"
@@ -159,7 +150,7 @@ struct CoachReadTools {
     func session(ref: String) -> Session? {
         let body = ref.hasPrefix("s:") ? String(ref.dropFirst(2)) : ref
         let parts = body.split(separator: "#")
-        guard let first = parts.first, let d = Self.ymd.date(from: String(first)) else { return nil }
+        guard let first = parts.first, let d = JournalCalendar.ymd.date(from: String(first)) else { return nil }
         let list = sessions(on: cal.startOfDay(for: d))
         let index = parts.count > 1 ? (Int(parts[1]) ?? 1) - 1 : 0
         return list.indices.contains(index) ? list[index] : nil
@@ -220,7 +211,7 @@ struct CoachReadTools {
             "restrictions": .array(restrictions.map { r -> JSONValue in
                 ["exercise_key": .string(r.exerciseKey), "exercise": str(names[r.exerciseKey]), "reason": .string(r.reason), "since": day(r.startDate)]
             }),
-            "body_mass_kg": num(health?.recovery.bodyMassKg ?? p?.bodyMassKg, 10),
+            "body_mass_kg": num(health?.recovery.bodyMassKg ?? journal.latestBody(fat: false), 10),
             "today": day(today),
         ]
     }
@@ -236,7 +227,7 @@ struct CoachReadTools {
     private func row(_ s: Session) -> JSONValue {
         var o: [String: JSONValue] = [
             "ref": .string(ref(s)), "date": day(s.date), "weekday": .string(Self.weekday.string(from: s.date)),
-            "kind": .string(s.kindRaw), "title": .string(s.activityType ?? s.title), "status": .string(s.statusRaw),
+            "kind": .string(s.kindRaw), "title": .string(s.activityType ?? s.title), "status": .string(s.isMissed(on: today) ? "missed" : s.statusRaw),
             "source": .string(s.sourceRaw),
         ]
         if s.kind != .rest {
@@ -297,7 +288,7 @@ struct CoachReadTools {
     private func changeRow(_ c: ChangeRecord) -> JSONValue {
         var o: [String: JSONValue] = [
             "ref": .string("c:" + String(c.id.uuidString.prefix(8)).lowercased()),
-            "at": .string(Self.ymd.string(from: c.at)), "by": .string(c.actorRaw), "action": .string(c.action),
+            "at": .string(JournalCalendar.ymd.string(from: c.at)), "by": .string(c.actorRaw), "action": .string(c.action),
         ]
         if !c.reason.isEmpty { o["reason"] = .string(c.reason) }
         // An About you edit holds the text itself, which can have the user's name in it.
@@ -337,7 +328,7 @@ struct CoachReadTools {
             if rows.count >= Self.fullHistoryRows {
                 // Older sessions: one compact row, so a year of history stays a few thousand tokens.
                 rows.append([
-                    "ref": .string("h:\(ex.key):\(Self.ymd.string(from: s.date))"),
+                    "ref": .string("h:\(ex.key):\(JournalCalendar.ymd.string(from: s.date))"),
                     "date": day(s.date),
                     "top_set": top.map { JSONValue.string(Load.set($0.loadKg, $0.reps)) } ?? .null,
                     "e1rm_kg": num(top.flatMap { Metrics.epley(loadKg: $0.loadKg, reps: $0.reps) }),
@@ -346,7 +337,7 @@ struct CoachReadTools {
                 continue
             }
             rows.append([
-                "ref": .string("h:\(ex.key):\(Self.ymd.string(from: s.date))"),
+                "ref": .string("h:\(ex.key):\(JournalCalendar.ymd.string(from: s.date))"),
                 "date": day(s.date),
                 "sets": .array(sets.map(setRow)),
                 "top_set": top.map { JSONValue.string(Load.set($0.loadKg, $0.reps)) } ?? .null,
@@ -488,7 +479,7 @@ struct CoachReadTools {
         let load = Metrics.weeklyLoad(recent.compactMap(\.loadSample), now: now(), calendar: cal)
         let hard = recent.filter { $0.status.isFinished && ($0.effort ?? 0) >= 7 && $0.date >= cal.date(byAdding: .day, value: -2, to: today)! }
         return [
-            "ref": .string("r:" + Self.ymd.string(from: today)),
+            "ref": .string("r:" + JournalCalendar.ymd.string(from: today)),
             "days": .array(rows.map { r -> JSONValue in
                 ["date": day(r.date), "sleep_h": num(r.sleepHours), "rhr": num(r.restingHR, 1), "hrv_ms": num(r.hrv, 1), "steps": num(r.steps, 1)]
             }),
@@ -496,7 +487,7 @@ struct CoachReadTools {
             "baselines": ["rhr": num(snap.restingHRBaseline, 1), "hrv_ms": num(snap.hrvBaseline, 1)],
             "flags": .array(snap.flags.map { JSONValue.string($0.label) }),
             "load": ["last_7d": num(load.last7Days, 1), "weekly_avg_28d": num(load.weeklyAverage28, 1), "ratio": num(load.ratio, 100)],
-            "hard_sessions_last_2_days": .array(hard.map { JSONValue.string("\($0.activityType ?? $0.title) on \(Self.ymd.string(from: $0.date)), effort \($0.effort ?? 0)") }),
+            "hard_sessions_last_2_days": .array(hard.map { JSONValue.string("\($0.activityType ?? $0.title) on \(JournalCalendar.ymd.string(from: $0.date)), effort \($0.effort ?? 0)") }),
             "note": health == nil || (rows.isEmpty && snap.isEmpty) ? .string("No Apple Health data: access not given or nothing recorded.") : .null,
         ]
     }
@@ -586,7 +577,7 @@ struct CoachReadTools {
         for s in window where s.kind == .gym {
             let w = cal.component(.weekday, from: s.date)
             if s.status.isFinished { doneByDay[w, default: 0] += 1 }
-            if s.status == .missed || (s.status == .planned && s.date < today) { missedByDay[w, default: 0] += 1 }
+            if s.isMissed(on: today) { missedByDay[w, default: 0] += 1 }
         }
         let usual = doneByDay.sorted { $0.value > $1.value }.prefix(3).map { JSONValue.string(weekdayNames[$0.key]) }
         let mostMissed = missedByDay.max { $0.value < $1.value }.map { weekdayNames[$0.key] }
@@ -597,7 +588,7 @@ struct CoachReadTools {
             byKind[k] = int(v.count)
         }
         return [
-            "ref": .string("k:\(weeks)w:" + Self.ymd.string(from: today)),
+            "ref": .string("k:\(weeks)w:" + JournalCalendar.ymd.string(from: today)),
             "member_since": joined.map(day) ?? .null,
             "weeks_with_app": joined.map { int(max(1, (cal.dateComponents([.day], from: $0, to: now()).day ?? 0) / 7 + 1)) } ?? .null,
             "total_sessions": int(counted.count),

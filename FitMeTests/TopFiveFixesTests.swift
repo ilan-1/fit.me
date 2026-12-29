@@ -74,16 +74,15 @@ final class TopFiveFixesTests: XCTestCase {
 
     // MARK: Move and delete
 
-    func testTheUserCanMoveAMissedWorkoutButTheCoachCannot() throws {
+    func testAMissedWorkoutCanMoveToToday() throws {
         let s = try planned()
         s.date = cal.date(byAdding: .day, value: -3, to: cal.startOfDay(for: .now))!
-        s.status = .missed
-        XCTAssertFalse(journal.moveSession(s, to: .now, actor: .coach, reason: ""))
-        XCTAssertTrue(journal.moveSession(s, to: .now, actor: .user, reason: ""))
-        XCTAssertEqual(s.status, .planned)
+        XCTAssertTrue(s.isMissed())
+        XCTAssertNotNil(journal.moveSession(s, to: .now, actor: .user))
+        XCTAssertFalse(s.isMissed())
         XCTAssertTrue(cal.isDateInToday(s.date))
         journal.log(s.allSets[1], loadKg: 20, reps: 10)
-        XCTAssertFalse(journal.moveSession(s, to: .now, actor: .user, reason: ""), "a workout under way stays")
+        XCTAssertNil(journal.moveSession(s, to: .now, actor: .user), "a workout under way stays")
     }
 
     func testADeletedWorkoutLeavesHistoryRecordsAndTheWeek() throws {
@@ -170,7 +169,7 @@ final class TopFiveFixesTests: XCTestCase {
         let sent = tools.profile().jsonText
         XCTAssertFalse(sent.contains("Robin"), sent)
         XCTAssertNil(tools.profile()["name"])
-        let day = CoachReadTools.ymd.string(from: .now)
+        let day = JournalCalendar.ymd.string(from: .now)
         let changes = try tools.changes(["from": .string(day), "to": .string(day), "limit": 50]).jsonText
         XCTAssertTrue(changes.contains("trains before work"), changes)
         XCTAssertFalse(changes.contains("Robin"), changes)
@@ -186,7 +185,7 @@ final class TopFiveFixesTests: XCTestCase {
         profile.aboutYou = "Robin, male" + before.aboutYou.dropFirst("Male".count)
         var after = before
         after.weightKg = 81
-        journal.applyOnboarding(after, previous: before)
+        journal.applyOnboarding(after)
         XCTAssertEqual(profile.aboutYou, after.aboutYou)
     }
 

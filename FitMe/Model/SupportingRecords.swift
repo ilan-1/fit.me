@@ -139,18 +139,18 @@ struct SportHabit: Codable, Hashable {
 /// Weekly schedule agreed in onboarding.
 @Model
 final class Schedule {
-    var gymDaysPerWeek: Int
-    /// ISO weekdays, 1 = Monday.
+    /// The gym days as ISO weekdays, 1 = Monday.
     var preferredDays: [Int]
     var sessionLengthMin: Int
     var otherSports: [SportHabit]
 
-    init(gymDaysPerWeek: Int, preferredDays: [Int], sessionLengthMin: Int, otherSports: [SportHabit] = []) {
-        self.gymDaysPerWeek = gymDaysPerWeek
+    init(preferredDays: [Int], sessionLengthMin: Int, otherSports: [SportHabit] = []) {
         self.preferredDays = preferredDays
         self.sessionLengthMin = sessionLengthMin
         self.otherSports = otherSports
     }
+
+    var gymDaysPerWeek: Int { preferredDays.count }
 
     /// Sessions per week that make a week count for the streak: gym days plus usual sport days.
     var weeklySessionTarget: Int {
@@ -219,7 +219,7 @@ final class Profile {
     /// "male", "female", "other" or "" when not said.
     var gender: String = ""
     var heightCm: Double?
-    /// Weight the user gave in onboarding. Apple Health's reading wins when there is one.
+    /// Only in journals from before body weight moved to `BodyMeasurement`; `tidyStoredData` empties it.
     var bodyMassKg: Double?
 
     /// The sample user's profile starts with this, so the app can tell it from a real one.

@@ -133,7 +133,7 @@ extension Journal {
     func planWorkout(title: String, on date: Date, minutes: Int, items: [WorkoutDraftItem]) throws -> Session {
         let session = try buildSession(title: title, on: date, minutes: minutes, items: items, status: .planned)
         record(.planWorkout, actor: .user, targets: [session.id], session: session,
-               after: ["date": Self.dayString(session.date), "exercises": String(items.count)], scope: .today)
+               after: ["date": JournalCalendar.ymd.string(from: session.date), "exercises": String(items.count)], scope: .today)
         return session
     }
 
@@ -155,7 +155,7 @@ extension Journal {
         session.durationMin = max(1, minutes)
         session.effort = effort.map { min(max($0, 1), 10) }
         session.endedAt = loggedAt
-        var after = ["date": Self.dayString(session.date), "sets": String(session.allSets.count)]
+        var after = ["date": JournalCalendar.ymd.string(from: session.date), "sets": String(session.allSets.count)]
         if let effort = session.effort { after["effort"] = String(effort) }
         record(.logWorkout, actor: .user, targets: [session.id] + session.allSets.map(\.id), session: session,
                after: after, scope: .today)
@@ -273,12 +273,5 @@ extension Journal {
         record(.deleteRoutine, actor: .user, targets: [routine.id], session: nil,
                before: ["name": routine.name], scope: .todayAndFuture)
         context.delete(routine)
-    }
-
-    private static func dayString(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.calendar = JournalCalendar.calendar
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
     }
 }

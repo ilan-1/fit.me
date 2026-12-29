@@ -117,7 +117,7 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(profile.name, "Ilan")
         XCTAssertEqual(profile.gender, "male")
         XCTAssertEqual(profile.heightCm ?? 0, 175.3, accuracy: 0.01)
-        XCTAssertEqual(profile.bodyMassKg, 72.5)
+        XCTAssertEqual(Journal(context: context).latestBody(fat: false), 72.5)
         XCTAssertEqual(profile.experienceLevel, "6 months to 2 years")
         XCTAssertTrue(profile.aboutYou.contains("5 ft 9 in (175 cm), 72.5 kg"), profile.aboutYou)
         XCTAssertTrue(profile.aboutYou.contains("Main goal: build muscle."), profile.aboutYou)
@@ -158,7 +158,7 @@ final class OnboardingTests: XCTestCase {
         var second = first
         second.daysPerWeek = 3
         second.goal = .getStronger
-        journal.applyOnboarding(second, previous: first)
+        journal.applyOnboarding(second)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Session>()), 1, "history stays")
         XCTAssertEqual(journal.schedule()?.preferredDays, [1, 3, 5])
         XCTAssertEqual(journal.activeGoal()?.userWords, "Get stronger", "the onboarding goal is replaced")
@@ -171,7 +171,7 @@ final class OnboardingTests: XCTestCase {
         journal.activeGoal()?.reason = "From your roadmap."
         var third = second
         third.goal = .loseFat
-        journal.applyOnboarding(third, previous: second)
+        journal.applyOnboarding(third)
         XCTAssertEqual(try context.fetch(FetchDescriptor<Profile>()).first?.aboutYou, "I train before work.")
         XCTAssertEqual(journal.activeGoal()?.userWords, "Get stronger")
     }
@@ -186,13 +186,31 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Session>(predicate: #Predicate { $0.sourceRaw != "appleHealth" })), 0)
     }
 
-    func testLoggedWeightGoesOnTheProfileAndOutOfRangeIsIgnored() throws {
+    func testLoggedWeightIsTheLatestAndOutOfRangeIsIgnored() throws {
         let journal = Journal(context: context)
         journal.applyOnboarding(answers())
         XCTAssertNotNil(journal.logBody(weightKg: 71.4, bodyFatPercent: 18))
-        XCTAssertEqual(try context.fetch(FetchDescriptor<Profile>()).first?.bodyMassKg, 71.4)
+        XCTAssertEqual(journal.latestBody(fat: false), 71.4)
         XCTAssertNil(journal.logBody(weightKg: 900, bodyFatPercent: nil), "nothing sensible to save")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<BodyMeasurement>()), 2, "the onboarding weight and this one")
+    }
+
+    func testTidyMovesTheProfileWeightAndDropsOldAnswers() throws {
+        let profile = Profile(aboutYou: "x", experienceLevel: "")
+        profile.bodyMassKg = 80
+        context.insert(profile)
+        let done = OnboardingRecord()
+        done.answers = answers()
+        done.completedAt = .now
+        context.insert(done)
+        let journal = Journal(context: context)
+        journal.tidyStoredData()
+        journal.tidyStoredData()
+        XCTAssertNil(profile.bodyMassKg)
+        XCTAssertEqual(journal.latestBody(fat: false), 80)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<BodyMeasurement>()), 1)
+        XCTAssertNil(done.answersData)
+        XCTAssertNotNil(done.completedAt)
     }
 
     func testAnswersSurviveARestart() throws {

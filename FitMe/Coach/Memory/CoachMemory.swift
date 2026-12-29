@@ -14,7 +14,8 @@ struct CoachMemory {
 
     func facts() -> [CoachMemoryFact] {
         let d = FetchDescriptor<CoachMemoryFact>(predicate: #Predicate { $0.isActive }, sortBy: [SortDescriptor(\.createdAt)])
-        return Array(((try? context.fetch(d)) ?? []).suffix(Self.maxFacts))
+        let today = JournalCalendar.calendar.startOfDay(for: now())
+        return Array(((try? context.fetch(d)) ?? []).filter { $0.until.map { $0 >= today } ?? true }.suffix(Self.maxFacts))
     }
 
     /// The memory message, or nil when there is nothing to remember yet.
@@ -25,7 +26,7 @@ struct CoachMemory {
         var lines: [String] = []
         if !facts.isEmpty {
             lines.append("What you remember about the user (ref, date, fact):")
-            lines += facts.map { "- \($0.ref) (\(CoachReadTools.ymd.string(from: $0.createdAt))): \($0.text)" }
+            lines += facts.map { "- \($0.ref) (\(JournalCalendar.ymd.string(from: $0.createdAt))): \($0.text)" }
         }
         if !summary.isEmpty {
             lines.append("Summary of the conversation before the messages below:")
@@ -40,9 +41,9 @@ struct CoachMemory {
         [
             AgentTool(spec: ToolSpec(
                 name: "remember",
-                description: "Saves one lasting fact the user told you (an injury history, a preference, a schedule or equipment constraint, a life event that affects training), as one short sentence. Not for what the journal already holds (sets, goal, schedule settings) or passing moods. The user can see and delete facts in Settings.",
-                parameters: ["type": "object", "additionalProperties": false, "required": ["fact", "category"],
-                             "properties": ["fact": ["type": "string"],
+                description: "Saves one fact the user told you that changes how you coach them (an injury history, a preference, a constraint, a life event), as one short sentence. until: the last day it is true (yyyy-MM-dd) for something temporary, such as travel or a busy week; null when it lasts. Not for what the app already holds (sets, goal, gym days, a planned week) or passing moods. The user can see and delete facts in Settings.",
+                parameters: ["type": "object", "additionalProperties": false, "required": ["fact", "category", "until"],
+                             "properties": ["fact": ["type": "string"], "until": ["type": ["string", "null"]],
                                             "category": ["type": "string", "enum": .array(CoachMemoryFact.categories.map { .string($0) })]]])) { call in
                 try remember(call.args).jsonText
             },
@@ -64,7 +65,8 @@ struct CoachMemory {
         if let same = facts().first(where: { $0.text.lowercased() == lower }) {
             return ["status": "already_remembered", "ref": .string(same.ref)]
         }
-        let fact = CoachMemoryFact(text: text, category: category, createdAt: now(), turnID: turnID)
+        let fact = CoachMemoryFact(text: text, category: category, createdAt: now(), turnID: turnID,
+                                   until: args["until"]?.stringValue.flatMap(JournalCalendar.parseDay))
         context.insert(fact)
         try? context.save()
         return ["status": "remembered", "ref": .string(fact.ref),
@@ -100,7 +102,7 @@ struct CoachMemory {
         let folded = items.filter { waitingSet.contains($0.turnID) && $0.seq > throughSeq }
         let transcript = folded.compactMap { item -> String? in
             guard let text = item.text, !text.isEmpty else { return nil }
-            return "\(CoachReadTools.ymd.string(from: item.at)) \(item.kind == .user ? "User" : "Coach"): \(text.prefix(600))"
+            return "\(JournalCalendar.ymd.string(from: item.at)) \(item.kind == .user ? "User" : "Coach"): \(text.prefix(600))"
         }.joined(separator: "\n")
         guard !transcript.isEmpty, let last = folded.last else { return false }
         let input = """

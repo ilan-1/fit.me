@@ -7,7 +7,7 @@ import SwiftUI
 struct PlanCard: View {
     @Environment(\.modelContext) private var context
     let proposal: CoachProposal
-    let chat: any CoachTabModel
+    let chat: CoachAgent
     @State private var showingDetails = false
 
     var body: some View {
@@ -99,7 +99,7 @@ struct PlanDetailsSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     let proposal: CoachProposal
-    let chat: any CoachTabModel
+    let chat: CoachAgent
 
     var body: some View {
         let names = ExerciseNames.all(in: context)
@@ -150,7 +150,7 @@ enum ExerciseNames {
 }
 
 extension WeekSessionSpec {
-    var day: Date? { CoachValidator.parseDay(session.date) }
+    var day: Date? { JournalCalendar.parseDay(session.date) }
 
     /// "Today", or "Thu 31 Dec".
     var dayName: String {

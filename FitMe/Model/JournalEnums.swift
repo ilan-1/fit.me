@@ -17,7 +17,6 @@ enum SessionStatus: String, Codable, CaseIterable {
     case done
     /// Covers "short on time".
     case endedEarly
-    case missed
 
     var isFinished: Bool { self == .done || self == .endedEarly }
 
@@ -28,7 +27,6 @@ enum SessionStatus: String, Codable, CaseIterable {
         case .inProgress: "in progress"
         case .done: "done"
         case .endedEarly: "ended early"
-        case .missed: "missed"
         }
     }
 }
@@ -182,7 +180,6 @@ enum JournalAction: String, Codable {
     case extendRest = "extend_rest"
     case shortenSession = "shorten_session"
     case stopExercise = "stop_exercise"
-    case setReminder = "set_reminder"
     case endSession = "end_session"
     case importActivity = "import_activity"
     case undo = "undo"

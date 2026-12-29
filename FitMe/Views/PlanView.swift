@@ -233,8 +233,8 @@ struct PlanView: View {
             }
             return "\(s.durationMin ?? s.plannedDurationMin) min\(s.source == .appleHealth ? " · Apple Health" : "")"
         case .inProgress: return "In progress"
-        case .missed: return "Missed"
         case .planned:
+            if s.isMissed() { return "Missed" }
             var parts: [String] = []
             if !s.strengthEntries.isEmpty { parts.append("\(s.strengthEntries.count) exercises") }
             if s.cardioMinutes > 0 { parts.append("\(s.cardioMinutes) min cardio") }

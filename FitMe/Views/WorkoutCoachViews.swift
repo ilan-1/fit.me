@@ -198,7 +198,7 @@ struct WorkoutCoachStrip: View {
         } else if ToolSupportProbe.cached(for: account.activeModel) == .unsupported {
             Text("Pick another model in Settings to ask the coach mid-workout. The coach line and nudges still work.")
                 .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-        } else if (UserDefaults.standard.object(forKey: CoachAgent.enabledKey) as? Bool ?? true) {
+        } else {
             HStack(spacing: Theme.Spacing.s) {
                 CoachAvatar(size: 20)
                 Text("Coach is getting ready. The coach line and nudges already work.")
@@ -382,11 +382,4 @@ struct WorkoutCoachSheet: View {
         .background(Theme.Palette.background)
         .presentationDetents([.medium, .large])
     }
-}
-
-/// Lets one view pick between button styles.
-struct AnyButtonStyle: ButtonStyle {
-    private let make: (Configuration) -> AnyView
-    init<S: ButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
-    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }

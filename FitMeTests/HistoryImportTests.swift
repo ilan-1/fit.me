@@ -7,7 +7,7 @@ final class HistoryImportTests: XCTestCase {
     private var container: ModelContainer!
     private var context: ModelContext!
     private var journal: Journal!
-    private let today = CoachValidator.parseDay("2026-12-15")!.addingTimeInterval(9 * 3600)
+    private let today = JournalCalendar.parseDay("2026-12-15")!.addingTimeInterval(9 * 3600)
 
     override func setUp() async throws {
         let schema = Schema(JournalSchema.models)
@@ -128,7 +128,7 @@ final class HistoryImportTests: XCTestCase {
     }
 
     func testReplacingErasesTheJournalFirst() throws {
-        let mine = Session(date: CoachValidator.parseDay("2026-12-02")!, kind: .gym, title: "Mine", status: .done)
+        let mine = Session(date: JournalCalendar.parseDay("2026-12-02")!, kind: .gym, title: "Mine", status: .done)
         context.insert(mine)
         context.insert(Routine(name: "Old routine", items: []))
         context.insert(CoachMemoryFact(text: "Old fact", category: "other"))

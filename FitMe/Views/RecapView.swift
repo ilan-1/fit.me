@@ -108,8 +108,8 @@ struct RecapView: View {
     private func start() {
         if session.status != .inProgress {
             let today = AppClock.now
-            if session.status == .missed || !JournalCalendar.calendar.isDate(session.date, inSameDayAs: today) {
-                guard journal.moveSession(session, to: today, actor: .user, reason: "Started today") else { return }
+            if !JournalCalendar.calendar.isDate(session.date, inSameDayAs: today) {
+                guard journal.moveSession(session, to: today, actor: .user, reason: "Started today") != nil else { return }
                 try? context.save()
             }
         }
@@ -304,7 +304,6 @@ struct RecapView: View {
         case .extendRest: return "Rest set to \(c.after["restSeconds"] ?? "") seconds"
         case .shortenSession: return "Shortened the session, \(c.after["skippedSets"] ?? "0") sets skipped"
         case .stopExercise: return "Stopped \(entryName(c.targetIDs.first)) for pain"
-        case .setReminder: return "Reminder set"
         case .moveSession: return "Moved to another day"
         case .planWorkout: return "Planned by you"
         case .discardSession: return "Put back in the plan"

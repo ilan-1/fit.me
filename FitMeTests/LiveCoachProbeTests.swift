@@ -147,18 +147,4 @@ final class LiveCoachProbeTests: XCTestCase {
                                                   slug: slug, defaults: defaults)
         record(id, ["default model supports tools": result.support == .supported], text: result.detail)
     }
-
-    /// Baseline for later token comparisons: one Coach tab message on today's path (snapshot JSON).
-    func testBaselineLegacyChat() async throws {
-        let id = "baseline-legacy-chat"
-        CoachUsageLog.shared.scenarioID = id
-        let schema = Schema(JournalSchema.models)
-        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
-        SampleData.seed(container.mainContext)
-        try container.mainContext.save()
-        let chat = CoachChat(context: container.mainContext, model: ChatGPTResponses(account: account, mode: "chat"), storeURL: nil)
-        await chat.send("How did my training go this week?", recovery: RecoverySnapshot())
-        let reply = chat.messages.last { $0.role == .coach }?.text ?? ""
-        record(id, ["legacy chat answered": chat.error == nil && !reply.isEmpty], text: reply)
-    }
 }

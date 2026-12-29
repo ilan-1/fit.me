@@ -47,7 +47,7 @@ struct ProgressionAdvisor {
                                       reps: w.status == .done ? (w.actualReps ?? 0) : nil, rir: w.repsInReserve)
             }
             guard !sets.isEmpty else { continue }
-            out.append(Progression.Exposure(date: s.date, ref: "h:\(key):\(CoachReadTools.ymd.string(from: s.date))", sets: sets))
+            out.append(Progression.Exposure(date: s.date, ref: "h:\(key):\(JournalCalendar.ymd.string(from: s.date))", sets: sets))
             if out.count >= depth { break }
         }
         return out
@@ -57,8 +57,7 @@ struct ProgressionAdvisor {
         let today = cal.startOfDay(for: now)
         let all = journal.allSessions().filter { !$0.isHidden }
         let missed = all.filter { s in
-            s.kind == .gym && s.date < today && (lastDone.map { s.date > $0 } ?? true)
-                && (s.status == .missed || (s.status == .planned && s.date < today))
+            s.isMissed(on: today) && (lastDone.map { s.date > $0 } ?? true)
                 && s.orderedEntries.contains { ($0.plannedExercise ?? $0.performedExercise)?.key == ex.key }
         }.count
         let key = ex.key
@@ -77,9 +76,9 @@ struct ProgressionAdvisor {
             exerciseKey: ex.key, exerciseName: ex.name, stepKg: step, isBodyweight: ex.isBodyweight,
             isLowerBody: Self.lowerBody.contains(ex.muscleGroup) || Self.lowerPatterns.contains(ex.movementPattern),
             planned: planned, now: now, recoveryFlags: flags,
-            recoveryRef: flags.isEmpty ? nil : "r:" + CoachReadTools.ymd.string(from: today),
+            recoveryRef: flags.isEmpty ? nil : "r:" + JournalCalendar.ymd.string(from: today),
             recentHardActivity: hard.map { "\($0.activityType ?? $0.title), \($0.durationMin ?? 0) min, effort \($0.effort ?? 0)" },
-            recentHardActivityRef: hard.map { "s:" + CoachReadTools.ymd.string(from: $0.date) },
+            recentHardActivityRef: hard.map { "s:" + JournalCalendar.ymd.string(from: $0.date) },
             missedSince: missed, painRestriction: pain)
     }
 }

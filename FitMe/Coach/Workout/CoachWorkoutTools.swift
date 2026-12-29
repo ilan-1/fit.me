@@ -247,12 +247,29 @@ struct CoachWorkoutTools {
             var line = "- \(mark)\(entry.exerciseName) (\(key), \(entry.block.rawValue)): " + sets.joined(separator: "; ")
             if entry.block == .main, entry.isStrength,
                !entry.orderedSets.contains(where: { $0.status == .done }) || entry.id == current?.id {
-                let alts = CoachValidator.alternatives(for: entry, catalog: catalog, equipment: equipment)
+                let alts = Self.alternatives(for: entry, catalog: catalog, equipment: equipment)
                     .filter { !restricted.contains($0.key) }.prefix(4)
                 if !alts.isEmpty { line += ". Swap options: " + alts.map(\.key).joined(separator: ", ") }
             }
             lines.append(line)
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// Swaps for an entry: the catalog alternatives of the planned and performed exercise that the
+    /// user's equipment allows. Never the exercise already being done.
+    static func alternatives(for entry: ExerciseEntry, catalog: [String: Exercise], equipment: EquipmentProfile?) -> [Exercise] {
+        var keys: [String] = []
+        for ex in [entry.plannedExercise, entry.performedExercise].compactMap({ $0 }) {
+            keys.append(ex.key)
+            keys.append(contentsOf: ex.alternativeKeys)
+        }
+        var seen = Set<String>()
+        let available = Set(equipment?.equipment ?? [])
+        return keys.compactMap { key -> Exercise? in
+            guard seen.insert(key).inserted, key != entry.performedExercise?.key, let ex = catalog[key] else { return nil }
+            if equipment != nil, !Set(ex.equipment).isSubset(of: available) { return nil }
+            return ex
+        }
     }
 }

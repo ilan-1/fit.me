@@ -84,7 +84,7 @@ struct CoachPlanTools {
                 ],
             ]
         }
-        return ["session": .string(read.ref(s)), "date": .string(CoachReadTools.ymd.string(from: s.date)),
+        return ["session": .string(read.ref(s)), "date": .string(JournalCalendar.ymd.string(from: s.date)),
                 "status": .string(s.statusRaw), "lifts": .array(rows),
                 "apply_mode": .string(applyMode == .askFirst ? "ask_first" : "automatic")]
     }
@@ -222,7 +222,7 @@ struct CoachPlanTools {
         }
 
         if op == .moveSession {
-            guard session.status == .planned, let d = c["new_date"]?.stringValue.flatMap({ CoachReadTools.ymd.date(from: $0) }),
+            guard session.status == .planned, let d = c["new_date"]?.stringValue.flatMap({ JournalCalendar.ymd.date(from: $0) }),
                   cal.startOfDay(for: d) >= cal.startOfDay(for: now()) else {
                 throw ToolInputError(message: "move_session needs a planned session and new_date today or later.")
             }

@@ -39,15 +39,14 @@ final class SecondRoundFixesTests: XCTestCase {
         let profile = try XCTUnwrap(context.fetch(FetchDescriptor<Profile>()).first)
         let schedule = try XCTUnwrap(journal.schedule())
         profile.heightCm = 183
-        profile.bodyMassKg = 76.3
-        schedule.gymDaysPerWeek = 4
+        journal.logBody(weightKg: 76.3, bodyFatPercent: nil)
         schedule.preferredDays = [1, 2, 4, 6]
         return (first, profile, schedule)
     }
 
     func testChangingAnswersStartsFromWhatTheAppKnowsNow() throws {
-        let (first, profile, schedule) = try setUpThenLearnMore()
-        let shown = OnboardingAnswers.current(profile: profile, schedule: schedule, last: first)
+        let (_, profile, schedule) = try setUpThenLearnMore()
+        let shown = OnboardingAnswers.current(profile: profile, schedule: schedule, weightKg: journal.latestBody(fat: false))
         XCTAssertEqual([shown.heightFeet, shown.heightInches], [6, 0])
         XCTAssertEqual(shown.weightKg, 76.3)
         XCTAssertEqual(shown.daysPerWeek, 4)
@@ -58,15 +57,15 @@ final class SecondRoundFixesTests: XCTestCase {
     }
 
     func testTappingThroughWithoutAChangeWritesNothing() throws {
-        let (first, profile, schedule) = try setUpThenLearnMore()
+        let (_, profile, schedule) = try setUpThenLearnMore()
         let about = profile.aboutYou
         let changes = try context.fetchCount(FetchDescriptor<ChangeRecord>())
-        let shown = OnboardingAnswers.current(profile: profile, schedule: schedule, last: first)
+        let shown = OnboardingAnswers.current(profile: profile, schedule: schedule, weightKg: journal.latestBody(fat: false))
         var answers = shown
         answers.step = 5
-        journal.applyOnboarding(answers, previous: first, shown: shown)
+        journal.applyOnboarding(answers, shown: shown)
         XCTAssertEqual(profile.heightCm, 183, "not rounded to 6 ft 0 in")
-        XCTAssertEqual(profile.bodyMassKg, 76.3)
+        XCTAssertEqual(journal.latestBody(fat: false), 76.3)
         XCTAssertEqual(profile.aboutYou, about)
         XCTAssertEqual(schedule.gymDaysPerWeek, 4)
         XCTAssertEqual(schedule.preferredDays, [1, 2, 4, 6])
@@ -74,22 +73,22 @@ final class SecondRoundFixesTests: XCTestCase {
     }
 
     func testOnlyTheChangedAnswerIsWritten() throws {
-        let (first, profile, schedule) = try setUpThenLearnMore()
-        let shown = OnboardingAnswers.current(profile: profile, schedule: schedule, last: first)
+        let (_, profile, schedule) = try setUpThenLearnMore()
+        let shown = OnboardingAnswers.current(profile: profile, schedule: schedule, weightKg: journal.latestBody(fat: false))
         var answers = shown
         answers.weightKg = 77
-        journal.applyOnboarding(answers, previous: first, shown: shown)
-        XCTAssertEqual(profile.bodyMassKg, 77)
+        journal.applyOnboarding(answers, shown: shown)
+        XCTAssertEqual(journal.latestBody(fat: false), 77)
         XCTAssertEqual(profile.heightCm, 183)
         XCTAssertEqual(schedule.preferredDays, [1, 2, 4, 6])
         XCTAssertTrue(profile.aboutYou.contains("77 kg"), profile.aboutYou)
 
-        let again = OnboardingAnswers.current(profile: profile, schedule: schedule, last: answers)
+        let again = OnboardingAnswers.current(profile: profile, schedule: schedule, weightKg: journal.latestBody(fat: false))
         var fewer = again
         fewer.daysPerWeek = 2
-        journal.applyOnboarding(fewer, previous: answers, shown: again)
+        journal.applyOnboarding(fewer, shown: again)
         XCTAssertEqual(schedule.preferredDays, [1, 4])
-        XCTAssertEqual(profile.bodyMassKg, 77)
+        XCTAssertEqual(journal.latestBody(fat: false), 77)
     }
 
     // MARK: Added weight

@@ -75,7 +75,7 @@ struct CoachWeekTools {
         let inWeek = journal.sessions(from: reviewStart, to: reviewEnd).filter { !$0.isHidden }
         let gym = inWeek.filter { $0.kind == .gym }
         let done = gym.filter { $0.status.isFinished }
-        let missed = gym.filter { $0.status == .missed || ($0.status == .planned && $0.date < today) }
+        let missed = gym.filter { $0.isMissed(on: today) }
 
         // Sessions with their lifts.
         let sessionRows: [JSONValue] = gym.map { s in
@@ -96,8 +96,8 @@ struct CoachWeekTools {
                 ]
             }
             return [
-                "ref": .string(read.ref(s)), "date": .string(CoachReadTools.ymd.string(from: s.date)), "title": .string(s.title),
-                "status": .string(s.status == .planned && s.date < today ? "missed" : s.statusRaw),
+                "ref": .string(read.ref(s)), "date": .string(JournalCalendar.ymd.string(from: s.date)), "title": .string(s.title),
+                "status": .string(s.isMissed(on: today) ? "missed" : s.statusRaw),
                 "sets": .string("\(s.doneSetCount) of \(s.workingSetCount)"),
                 "effort": s.effort.map { .number(Double($0)) } ?? .null,
                 "cardio_min": .number(Double(s.cardioMinutes)),
@@ -105,7 +105,7 @@ struct CoachWeekTools {
             ]
         }
         let activities: [JSONValue] = inWeek.filter { $0.kind == .activity && $0.status.isFinished }.map { s in
-            ["ref": .string(read.ref(s)), "date": .string(CoachReadTools.ymd.string(from: s.date)),
+            ["ref": .string(read.ref(s)), "date": .string(JournalCalendar.ymd.string(from: s.date)),
              "name": .string(s.activityType ?? s.title), "min": .number(Double(s.durationMin ?? 0)),
              "effort": s.effort.map { .number(Double($0)) } ?? .null]
         }
@@ -133,7 +133,7 @@ struct CoachWeekTools {
             if let s = r.status(of: g), let current = r.current(for: g) {
                 roadmap = ["goal": .string(g.statement), "status": .string(s.status.rawValue),
                            "current": .string(GoalRoadmap.format(current.value, m)), "expected_today": .string(GoalRoadmap.format(s.expected, m)),
-                           "next_checkpoint": .string("week \(s.next.week): \(GoalRoadmap.format(s.next.target, m)) by \(CoachReadTools.ymd.string(from: s.next.dueDate))")]
+                           "next_checkpoint": .string("week \(s.next.week): \(GoalRoadmap.format(s.next.target, m)) by \(JournalCalendar.ymd.string(from: s.next.dueDate))")]
             } else {
                 roadmap = ["goal": .string(g.statement), "status": "no_roadmap"]
             }
@@ -173,9 +173,9 @@ struct CoachWeekTools {
         let restrictions = ((try? context.fetch(FetchDescriptor<Restriction>())) ?? []).filter(\.isActive)
 
         return [
-            "ref": .string("w:" + CoachReadTools.ymd.string(from: reviewStart)),
+            "ref": .string("w:" + JournalCalendar.ymd.string(from: reviewStart)),
             "review_week": [
-                "start": .string(CoachReadTools.ymd.string(from: reviewStart)),
+                "start": .string(JournalCalendar.ymd.string(from: reviewStart)),
                 "phase": .string(journal.trainingWeek(startingOn: reviewStart)?.phase.rawValue ?? "accumulate"),
                 "gym_planned": .number(Double(gym.count)), "gym_done": .number(Double(done.count)),
                 "missed": .number(Double(missed.count)),
@@ -185,7 +185,7 @@ struct CoachWeekTools {
                 "other_activities": .array(activities),
             ],
             "recovery": [
-                "ref": .string("r:" + CoachReadTools.ymd.string(from: today)),
+                "ref": .string("r:" + JournalCalendar.ymd.string(from: today)),
                 "avg_sleep_h": avg(days.compactMap(\.sleepHours)), "avg_rhr": avg(days.compactMap(\.restingHR)),
                 "rhr_baseline": health?.recovery.restingHRBaseline.map { .number($0) } ?? .null,
             ],
@@ -197,10 +197,10 @@ struct CoachWeekTools {
                 "why": deloadWhy.isEmpty ? .null : .string(deloadWhy.joined(separator: "; ")),
             ],
             "plan_week": [
-                "start": .string(CoachReadTools.ymd.string(from: planStart)),
+                "start": .string(JournalCalendar.ymd.string(from: planStart)),
                 "dates": .array(dates.map { d in
                     let iso = cal.component(.weekday, from: d) == 1 ? 7 : cal.component(.weekday, from: d) - 1
-                    return .string("\(CoachReadTools.ymd.string(from: d)) \(dayNames[iso])")
+                    return .string("\(JournalCalendar.ymd.string(from: d)) \(dayNames[iso])")
                 }),
                 "gym_days": schedule.map { .number(Double($0.gymDaysPerWeek)) } ?? .null,
                 "preferred_days": .array((schedule?.preferredDays ?? []).map { .string(dayNames.indices.contains($0) ? dayNames[$0] : "\($0)") }),
@@ -232,7 +232,7 @@ struct CoachWeekTools {
             let phase = journal.trainingWeek(startingOn: week)?.phase ?? .accumulate
             if doneGym.isEmpty || phase == .deload { break }
             count += 1
-            labels.append("\(CoachReadTools.ymd.string(from: week)): \(doneGym.count) sessions")
+            labels.append("\(JournalCalendar.ymd.string(from: week)): \(doneGym.count) sessions")
             week = cal.date(byAdding: .day, value: -7, to: week)!
         }
         return (count, labels)
@@ -281,7 +281,7 @@ struct CoachWeekTools {
             let history = advisor.exposures(of: key)
             guard let last = history.first else { return nil }
             let sug = Progression.next(history: history, context: advisor.inputs(for: ex, planned: nil, lastDone: last.date))
-            func line(_ e: Progression.Exposure) -> String { "\(Progression.describe(e)) on \(CoachReadTools.ymd.string(from: e.date))" }
+            func line(_ e: Progression.Exposure) -> String { "\(Progression.describe(e)) on \(JournalCalendar.ymd.string(from: e.date))" }
             return LiftTarget(key: key, name: ex.name, last: line(last), before: history.dropFirst().prefix(2).map(line),
                               lastLoad: last.load, lastSets: last.sets.count, lastRef: last.ref, suggestion: sug)
         }
@@ -411,7 +411,7 @@ struct CoachWeekTools {
 
     func propose(_ args: JSONValue) throws -> JSONValue {
         let (_, planStart) = weeks()
-        let ymd = CoachReadTools.ymd
+        let ymd = JournalCalendar.ymd
         guard let raw = args["week_start"]?.stringValue, let start = ymd.date(from: String(raw.prefix(10))),
               cal.isDate(JournalCalendar.weekStart(for: start), inSameDayAs: planStart) else {
             throw ToolInputError(message: "week_start must be plan_week.start from get_week_review (\(ymd.string(from: planStart))).")

@@ -36,7 +36,7 @@ struct PlannedWorkoutCard: View {
 
     private var stateLine: String {
         if underWay { return session.isPaused ? "Paused" : "In progress" }
-        if session.status == .missed { return "Missed" }
+        if session.isMissed() { return "Missed" }
         return isToday ? "Today's workout" : isPast ? "Not done" : "Planned"
     }
 

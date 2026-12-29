@@ -19,13 +19,13 @@ extension Journal {
 
     struct GoalInputError: Error, Equatable { let message: String }
 
-    /// The latest body weight or body fat: a value logged in fit.me, else the profile's weight.
+    /// The latest body weight or body fat logged in fit.me.
     func latestBody(fat: Bool) -> Double? {
         var d = FetchDescriptor<BodyMeasurement>(sortBy: [SortDescriptor(\.date, order: .reverse)])
         d.fetchLimit = 60
         let rows = (try? context.fetch(d)) ?? []
         if fat { return rows.lazy.compactMap(\.bodyFatPercent).first }
-        return rows.lazy.compactMap(\.weightKg).first ?? (try? context.fetch(FetchDescriptor<Profile>()).first)?.bodyMassKg
+        return rows.lazy.compactMap(\.weightKg).first
     }
 
     /// Adds a goal from the user's own choice (up to five), or puts it in place of `replacing`, which is

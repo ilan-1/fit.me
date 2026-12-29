@@ -14,7 +14,7 @@ extension Journal {
     }
 
     func applyWeekSession(_ c: ProposedChange, proposalID: UUID) -> ChangeRecord? {
-        guard let spec = c.weekSession, let date = CoachValidator.parseDay(spec.session.date) else { return nil }
+        guard let spec = c.weekSession, let date = JournalCalendar.parseDay(spec.session.date) else { return nil }
         let cal = JournalCalendar.calendar
         guard cal.startOfDay(for: date) >= cal.startOfDay(for: now()) else { return nil }
         let dayEnd = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date))!
@@ -36,8 +36,7 @@ extension Journal {
         week.phaseRaw = spec.phase
         week.plannedAt = now()
         session.week = week
-        var after = ["title": part.title, "date": spec.session.date, "phase": spec.phase]
-        for (key, r) in spec.exerciseReasons { after["why.\(key)"] = r.text }
+        let after = ["title": part.title, "date": spec.session.date, "phase": spec.phase]
         return insertRecord(.coachPlanSession, actor: .coach, targets: [session.id], session: session,
                             before: ["hidden": sameDay.map(\.id.uuidString).joined(separator: ",")],
                             after: after, scope: .none, why: c.reason, proposalID: proposalID)

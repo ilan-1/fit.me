@@ -18,7 +18,7 @@ final class CoachAgentTests: XCTestCase {
     private func fixture() -> ScenarioFixture { ScenarioFixture(context: context, now: now) }
 
     private func agent(_ model: CoachModel) -> CoachAgent {
-        let a = CoachAgent(context: context, model: model, health: FixedHealth(recovery: RecoverySnapshot()), legacyChatURL: nil)
+        let a = CoachAgent(context: context, model: model, health: FixedHealth(recovery: RecoverySnapshot()))
         a.now = { self.now }
         return a
     }
@@ -74,27 +74,20 @@ final class CoachAgentTests: XCTestCase {
 
         store.remove(turnID: turns[4])
         XCTAssertFalse(store.items().contains { $0.turnID == turns[4] })
-        XCTAssertEqual(store.items().count, 20)
+        XCTAssertEqual(store.items().count, 16, "reasoning is never stored")
     }
 
-    func testLegacyChatMigratesOnceAndKeepsFile() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("legacy-\(UUID()).json")
-        let messages = [
-            CoachChatMessage(role: .user, text: "How's my week?", at: now),
-            CoachChatMessage(role: .coach, text: "Two of three done.", at: now),
-            CoachChatMessage(role: .user, text: "My shoulder hurts", at: now),
-            CoachChatMessage(role: .coach, text: CoachSafety.chatPainMessage, at: now, isSafety: true),
-        ]
-        try JSONEncoder().encode(messages).write(to: url)
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "migrate-\(UUID())"))
+    func testPruneKeepsOnlyTheLastThreeTurnsToolOutputs() {
         let store = CoachThreadStore(context: context)
-        store.migrateLegacyChat(from: url, defaults: defaults)
-        store.migrateLegacyChat(from: url, defaults: defaults)
-        let items = store.items()
-        XCTAssertEqual(items.compactMap(\.text), messages.map(\.text))
-        XCTAssertEqual(Set(items.map(\.turnID)).count, 2)
-        XCTAssertTrue(items.last!.isSafety)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let long = String(repeating: "x", count: 500)
+        for i in 0..<5 {
+            store.append([ResponseItem.user("q\(i)"), ResponseItem.functionOutput(callID: "c\(i)", output: long),
+                          ResponseItem.assistant("a\(i)")], turnID: UUID())
+        }
+        store.prune()
+        let outputs = store.items().filter { $0.kind == .functionOutput }.compactMap { $0.payload["output"]?.stringValue }
+        XCTAssertEqual(outputs, [CoachThreadStore.omittedOutput, CoachThreadStore.omittedOutput, long, long, long])
+        XCTAssertEqual(store.items().count, 15, "messages stay")
     }
 
     // MARK: Agent

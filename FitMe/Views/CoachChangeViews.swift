@@ -8,7 +8,7 @@ enum EvidenceText {
     static func line(_ ref: String, context: ModelContext) -> String {
         let parts = ref.split(separator: ":", maxSplits: 2).map(String.init)
         let fmt = Date.FormatStyle().weekday(.abbreviated).day().month(.abbreviated)
-        func date(_ s: String) -> Date? { CoachReadTools.ymd.date(from: String(s.prefix(10))) }
+        func date(_ s: String) -> Date? { JournalCalendar.parseDay(s) }
         switch parts.first {
         case "h" where parts.count == 3:
             let key = parts[1]
@@ -86,7 +86,7 @@ struct WhyDetails: View {
 /// applied, a tick and Undo. Planned workouts get their own short card (`PlanCard`).
 struct ProposalCard: View {
     let proposal: CoachProposal
-    let chat: any CoachTabModel
+    let chat: CoachAgent
 
     var body: some View {
         let changes = proposal.changes

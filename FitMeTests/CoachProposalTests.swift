@@ -23,7 +23,7 @@ final class CoachProposalTests: XCTestCase {
                        turnID: UUID(), applyMode: mode)
     }
 
-    private var todayRef: String { "s:" + CoachReadTools.ymd.string(from: fixture().today) }
+    private var todayRef: String { "s:" + JournalCalendar.ymd.string(from: fixture().today) }
 
     /// Bench 55 → 57.5 → 60 all hit, planned today at 60.
     private func seedBench() -> Session {
@@ -136,7 +136,7 @@ final class CoachProposalTests: XCTestCase {
         _ = seedBench()
         let t = tools()
         let ev = try evidence(t)
-        let past = "s:" + CoachReadTools.ymd.string(from: fixture().day(weeksAgo: 1, weekday: 0))
+        let past = "s:" + JournalCalendar.ymd.string(from: fixture().day(weeksAgo: 1, weekday: 0))
         XCTAssertThrowsError(try t.validate(change(session: past, load: 62.5, evidence: [ev])))
         XCTAssertThrowsError(try t.validate(change(op: "delete_session", evidence: [ev])))
         XCTAssertThrowsError(try t.validate(change(key: "barbell_deadlift", load: 100, evidence: [ev])), "not in session")
@@ -255,7 +255,7 @@ final class CoachProposalTests: XCTestCase {
 
         let cal = JournalCalendar.calendar
         let tomorrow = cal.date(byAdding: .day, value: 1, to: fixture().today)!
-        _ = try t.propose(["summary": "Move", "changes": [change(op: "move_session", key: nil, newDate: CoachReadTools.ymd.string(from: tomorrow), code: "time", evidence: [ev])]])
+        _ = try t.propose(["summary": "Move", "changes": [change(op: "move_session", key: nil, newDate: JournalCalendar.ymd.string(from: tomorrow), code: "time", evidence: [ev])]])
         XCTAssertEqual(cal.startOfDay(for: s.date), tomorrow)
         let move = try XCTUnwrap(actions.proposals(turn: t.turnID).last)
         XCTAssertTrue(actions.undo(move, change: move.changes[0].id))

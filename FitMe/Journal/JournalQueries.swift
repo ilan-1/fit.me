@@ -76,6 +76,19 @@ enum JournalCalendar {
     static func days(ofWeekStarting start: Date) -> [Date] {
         (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
+
+    /// Days as text everywhere: "yyyy-MM-dd".
+    static let ymd: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .iso8601)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    /// Reads a day; anything after it (a time) is ignored.
+    static func parseDay(_ s: String) -> Date? { ymd.date(from: String(s.prefix(10))) }
 }
 
 @MainActor

@@ -8,10 +8,9 @@ extension Journal {
     /// A sample user is removed first. Run again from Settings, it updates the profile and schedule and
     /// keeps history; the goal is replaced only while it is still the onboarding one.
     ///
-    /// `previous` is what the last finished onboarding saved. `shown` is what the questions were filled in
-    /// with this time: an answer that is still the same is left alone, so nothing newer or more exact
+    /// `shown` is what the questions were filled in with this time: an answer that is still the same is left alone, so nothing newer or more exact
     /// (183 cm is shown as 6 ft 0 in) is overwritten.
-    func applyOnboarding(_ a: OnboardingAnswers, previous: OnboardingAnswers? = nil, shown: OnboardingAnswers? = nil) {
+    func applyOnboarding(_ a: OnboardingAnswers, shown: OnboardingAnswers? = nil) {
         if let shown, a.sameAnswers(as: shown) { return }
         func changed<T: Equatable>(_ answer: KeyPath<OnboardingAnswers, T>) -> Bool {
             shown.map { $0[keyPath: answer] != a[keyPath: answer] } ?? true
@@ -24,12 +23,13 @@ extension Journal {
         let today = cal.startOfDay(for: now())
 
         let profile: Profile
+        var aboutBefore: String?
         if let p = try? context.fetch(FetchDescriptor<Profile>()).first {
             profile = p
+            aboutBefore = p.aboutYou
             // Keep an About you the user or the coach edited; refresh the one onboarding wrote.
-            // Older versions opened it with the name, so compare without that and without capitals.
-            let current = Profile.withoutName(p.aboutYou, name: previous?.trimmedName ?? "")
-            if p.aboutYou.isEmpty || current.lowercased() == previous?.aboutYou.lowercased() { p.aboutYou = a.aboutYou }
+            // Older versions opened it with the name.
+            if p.aboutYou.isEmpty || OnboardingAnswers.wroteAboutYou(p.withoutName(p.aboutYou)) { p.aboutYou = a.aboutYou }
         } else {
             profile = Profile(aboutYou: a.aboutYou, experienceLevel: "", createdAt: now())
             context.insert(profile)
@@ -37,26 +37,17 @@ extension Journal {
         if changed(\.trimmedName) { profile.name = a.trimmedName }
         if changed(\.gender) { profile.gender = a.gender?.rawValue ?? "" }
         if changed(\.heightCm) { profile.heightCm = a.heightCm }
-        if changed(\.weightKg) { profile.bodyMassKg = a.weightKg }
+        if changed(\.weightKg) { context.insert(BodyMeasurement(date: now(), weightKg: a.weightKg)) }
         if changed(\.experience) { profile.experienceLevel = a.experience?.label ?? "" }
 
         let days = min(max(a.daysPerWeek, 1), 6)
         if let s = schedule() {
-            if changed(\.daysPerWeek), s.gymDaysPerWeek != days {
-                s.gymDaysPerWeek = days
-                s.preferredDays = OnboardingAnswers.defaultDays(days)
-            }
+            if changed(\.daysPerWeek), s.gymDaysPerWeek != days { s.preferredDays = OnboardingAnswers.defaultDays(days) }
         } else {
-            context.insert(Schedule(gymDaysPerWeek: days, preferredDays: OnboardingAnswers.defaultDays(days), sessionLengthMin: 60))
+            context.insert(Schedule(preferredDays: OnboardingAnswers.defaultDays(days), sessionLengthMin: 60))
         }
 
-        if (try? context.fetch(FetchDescriptor<EquipmentProfile>()))?.isEmpty ?? true {
-            context.insert(EquipmentProfile(
-                name: "Gym", equipment: ExerciseCatalogVocabulary.equipment.sorted(),
-                loadSteps: [LoadStep(equipment: "dumbbells", stepKg: 2), LoadStep(equipment: "barbell", stepKg: 2.5),
-                            LoadStep(equipment: "kettlebells", stepKg: 4), LoadStep(equipment: "cable", stepKg: 2.5),
-                            LoadStep(equipment: "machines", stepKg: 5)]))
-        }
+        ensureGymEquipment()
 
         var targets: [UUID] = []
         if let goal = a.goal, changed(\.goal) || (changed(\.daysPerWeek) && activeGoal() != nil) {
@@ -76,18 +67,28 @@ extension Journal {
         }
 
         record(.editProfile, actor: .user, targets: targets, session: nil,
-               before: previous.map { ["aboutYou": $0.aboutYou] } ?? [:], after: ["aboutYou": a.aboutYou],
+               before: aboutBefore.map { ["aboutYou": $0] } ?? [:], after: ["aboutYou": profile.aboutYou],
                scope: .todayAndFuture, reason: "onboarding")
     }
 
     /// The reason on the goal onboarding sets, until the coach makes a roadmap with real targets.
     static let onboardingGoalReason = "Your starting goal. Plan with the coach to set targets for weeks 4, 8 and 12."
 
+    /// A full gym, until the user says otherwise.
+    func ensureGymEquipment() {
+        guard (try? context.fetch(FetchDescriptor<EquipmentProfile>()))?.isEmpty ?? true else { return }
+        context.insert(EquipmentProfile(
+            name: "Gym", equipment: ExerciseCatalogVocabulary.equipment.sorted(),
+            loadSteps: [LoadStep(equipment: "dumbbells", stepKg: 2), LoadStep(equipment: "barbell", stepKg: 2.5),
+                        LoadStep(equipment: "kettlebells", stepKg: 4), LoadStep(equipment: "cable", stepKg: 2.5),
+                        LoadStep(equipment: "machines", stepKg: 5)]))
+    }
+
     /// Writes one planned gym session from a plan's session part: pre-workout, cardio, post-workout
     /// and the strength exercises with warm-up and working sets.
     @discardableResult
     func insertPlannedSession(_ part: PlanProposal.SessionPart, catalog: [String: Exercise]) -> Session? {
-        guard let date = CoachValidator.parseDay(part.date) else { return nil }
+        guard let date = JournalCalendar.parseDay(part.date) else { return nil }
         let session = Session(date: date, kind: .gym, title: part.title, summary: part.summary,
                               plannedDurationMin: part.durationMin)
         context.insert(session)
@@ -169,12 +170,10 @@ extension Journal {
         wipe(Profile.self)
         wipe(Routine.self)
         wipe(BodyMeasurement.self)
-        wipe(CoachReminder.self)
         wipe(ChangeRecord.self) { $0.journalAction == .importActivity }
     }
 
-    /// The user logged their weight or body fat. The latest weight also goes on the profile, which the
-    /// coach falls back to without Apple Health.
+    /// The user logged their weight or body fat.
     @discardableResult
     func logBody(weightKg: Double?, bodyFatPercent: Double?, on date: Date? = nil) -> BodyMeasurement? {
         let w = weightKg.flatMap { (20...300).contains($0) ? $0 : nil }
@@ -182,7 +181,6 @@ extension Journal {
         guard w != nil || f != nil else { return nil }
         let m = BodyMeasurement(date: date ?? now(), weightKg: w, bodyFatPercent: f)
         context.insert(m)
-        if let w, let p = try? context.fetch(FetchDescriptor<Profile>()).first { p.bodyMassKg = w }
         var after: [String: String] = [:]
         if let w { after["weightKg"] = Load.number(w) }
         if let f { after["bodyFatPercent"] = Load.number(f) }

@@ -81,6 +81,11 @@ final class Session {
         set { sourceRaw = newValue.rawValue }
     }
 
+    /// Planned, and its day has passed.
+    func isMissed(on now: Date = AppClock.now) -> Bool {
+        kind == .gym && status == .planned && date < JournalCalendar.calendar.startOfDay(for: now)
+    }
+
     var isPaused: Bool { status == .inProgress && pausedAt != nil }
 
     /// Time trained so far, without pauses.

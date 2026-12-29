@@ -92,15 +92,8 @@ extension Journal {
         case .setCheckpoint, .setGoal, .planSession:
             return nil
         case .moveSession:
-            guard let day = c.newDate, session.status == .planned else { return nil }
-            let cal = JournalCalendar.calendar
-            guard cal.startOfDay(for: day) >= cal.startOfDay(for: now()) else { return nil }
-            let offset = session.date.timeIntervalSince(cal.startOfDay(for: session.date))
-            let before = ISO8601DateFormatter().string(from: session.date)
-            session.date = cal.startOfDay(for: day).addingTimeInterval(offset)
-            return insertRecord(.moveSession, actor: .coach, targets: [session.id], session: session,
-                                before: ["date": before], after: ["date": ISO8601DateFormatter().string(from: session.date)],
-                                scope: .none, why: c.reason, proposalID: proposalID)
+            guard let day = c.newDate else { return nil }
+            return moveSession(session, to: day, actor: .coach, why: c.reason, proposalID: proposalID)
         }
     }
 

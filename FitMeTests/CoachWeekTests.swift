@@ -89,21 +89,21 @@ final class CoachWeekTests: XCTestCase {
         CoachScenarioCatalog.trainingBlock(fixture(), weeks: 3)
         let cal = JournalCalendar.calendar
         let (r, p) = tools(ledger: TurnLedger()).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: r), "2026-12-07")
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p), nextMonday)
+        XCTAssertEqual(JournalCalendar.ymd.string(from: r), "2026-12-07")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p), nextMonday)
         let monday = cal.date(byAdding: .day, value: 2, to: now)!
         let (r2, p2) = tools(ledger: TurnLedger(), at: monday).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: r2), "2026-12-07")
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p2), nextMonday)
+        XCTAssertEqual(JournalCalendar.ymd.string(from: r2), "2026-12-07")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p2), nextMonday)
     }
 
     func testNewUserPlansThisWeekUntilFriday() {
         let cal = JournalCalendar.calendar
         let wednesday = cal.date(byAdding: .day, value: -3, to: now)!   // 9 December
         let (_, p) = tools(ledger: TurnLedger(), at: wednesday).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p), "2026-12-07", "nothing trained yet: start this week")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p), "2026-12-07", "nothing trained yet: start this week")
         let (_, p2) = tools(ledger: TurnLedger()).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p2), nextMonday, "Saturday is too late in the week")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p2), nextMonday, "Saturday is too late in the week")
     }
 
     func testReviewCountsTheWeekAndGivesEngineTargets() async throws {
@@ -150,7 +150,7 @@ final class CoachWeekTests: XCTestCase {
     func testWeekFollowingTheEngineIsProposedThenAppliedAndUndone() async throws {
         let f = fixture()
         CoachScenarioCatalog.trainingBlock(f, weeks: 4)
-        let old = f.session(CoachReadTools.ymd.date(from: nextMonday)!, "Old plan",
+        let old = f.session(JournalCalendar.ymd.date(from: nextMonday)!, "Old plan",
                             [CoachScenarioCatalog.lift("barbell_bench_press", 60, [5, 5, 5], target: 5)], status: .planned)
         f.save()
         let ledger = TurnLedger()
@@ -168,7 +168,7 @@ final class CoachWeekTests: XCTestCase {
 
         actions.apply(p, ids: nil)
         let journal = Journal(context: context, now: { self.now })
-        let start = CoachReadTools.ymd.date(from: nextMonday)!
+        let start = JournalCalendar.ymd.date(from: nextMonday)!
         let end = JournalCalendar.calendar.date(byAdding: .day, value: 7, to: start)!
         var planned = journal.sessions(from: start, to: end).filter { !$0.isHidden }
         XCTAssertEqual(planned.count, 3)
@@ -253,7 +253,7 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertEqual(result["accepted"]?.arrayValue?.count, 1, rejected(result))
         let actions = ProposalActions(context: context, now: { self.now })
         actions.apply(try XCTUnwrap(actions.proposals(turn: t.turnID).last), ids: nil)
-        let start = CoachReadTools.ymd.date(from: nextMonday)!
+        let start = JournalCalendar.ymd.date(from: nextMonday)!
         let s = try XCTUnwrap(journal.sessions(from: start, to: start.addingTimeInterval(86_400)).first { !$0.isHidden })
         XCTAssertEqual(s.entries(in: .preWorkout).map { $0.performedExercise?.key }, warm.map(\.exerciseKey))
         XCTAssertEqual(s.cardioMinutes, 15)

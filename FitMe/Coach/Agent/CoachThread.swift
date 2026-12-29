@@ -1,8 +1,8 @@
 import Foundation
 import SwiftData
 
-/// The one continuous conversation with the coach. Every Responses item of every turn is
-/// kept, so the history replays exactly (`store: false` means ChatGPT keeps nothing).
+/// The one continuous conversation with the coach, kept on the phone (`store: false` means ChatGPT
+/// keeps nothing): messages, tool calls, and the last few turns' tool outputs.
 @Model
 final class CoachThread {
     @Attribute(.unique) var id: UUID
@@ -123,7 +123,8 @@ struct CoachThreadStore {
                 sessionID: UUID? = nil, entryID: UUID? = nil) -> [CoachItem] {
         let t = thread()
         var seq = (t.items.map(\.seq).max() ?? 0)
-        let made = payloads.map { p -> CoachItem in
+        // The model's reasoning only matters inside the turn that made it, so it is never kept.
+        let made = payloads.filter { CoachItem.kind(of: $0) != .reasoning }.map { p -> CoachItem in
             seq += 1
             let item = CoachItem(at: at, seq: seq, kind: CoachItem.kind(of: p), payload: p, mode: mode,
                                  turnID: turnID, sessionID: sessionID, entryID: entryID, isSafety: isSafety)
@@ -133,6 +134,24 @@ struct CoachThreadStore {
         }
         try? context.save()
         return made
+    }
+
+    /// Drops what is never sent again: reasoning, and tool outputs older than the last few turns.
+    func prune() {
+        let items = items()
+        var turns: [UUID] = []
+        for item in items.reversed() where !turns.contains(item.turnID) { turns.append(item.turnID) }
+        let full = Set(turns.prefix(Self.fullToolOutputTurns))
+        for item in items {
+            if item.kind == .reasoning {
+                context.delete(item)
+            } else if item.kind == .functionOutput, !full.contains(item.turnID), item.payloadJSON.utf8.count > 300,
+                      case .object(var o) = item.payload {
+                o["output"] = .string(Self.omittedOutput)
+                item.payloadJSON = JSONValue.object(o).jsonText
+            }
+        }
+        try? context.save()
     }
 
     /// Removes a whole turn (used to retry a failed one).
@@ -173,25 +192,6 @@ struct CoachThreadStore {
                 }
             }
             return item.payload
-        }
-    }
-
-    // MARK: Old chat file
-
-    static let migratedKey = "coach.thread.migratedLegacyChat"
-
-    /// Copies the Coach tab's old JSON history into the thread once. The file stays, so the
-    /// basic coach (models without tools) keeps its own history.
-    func migrateLegacyChat(from url: URL?, defaults: UserDefaults = .standard) {
-        guard let url, !defaults.bool(forKey: Self.migratedKey) else { return }
-        defer { defaults.set(true, forKey: Self.migratedKey) }
-        guard items().isEmpty, let data = try? Data(contentsOf: url),
-              let messages = try? JSONDecoder().decode([CoachChatMessage].self, from: data), !messages.isEmpty else { return }
-        var turn = UUID()
-        for m in messages {
-            if m.role == .user { turn = UUID() }
-            let payload = m.role == .user ? ResponseItem.user(m.text) : ResponseItem.assistant(m.text)
-            append([payload], turnID: turn, isSafety: m.isSafety, at: m.at)
         }
     }
 }

@@ -447,7 +447,6 @@ struct BodyMap: View {
 struct BodyLogSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Query private var profiles: [Profile]
     @Query(sort: \BodyMeasurement.date) private var measurements: [BodyMeasurement]
     @State private var kg: Double = 70
     @State private var fat: Double = 20
@@ -473,7 +472,7 @@ struct BodyLogSheet: View {
         .padding(Theme.Spacing.xl)
         .presentationDetents([.medium])
         .onAppear {
-            kg = measurements.last(where: { $0.weightKg != nil })?.weightKg ?? profiles.first?.bodyMassKg ?? 70
+            kg = measurements.last(where: { $0.weightKg != nil })?.weightKg ?? 70
             if let f = measurements.last(where: { $0.bodyFatPercent != nil })?.bodyFatPercent { fat = f; withFat = true }
         }
     }

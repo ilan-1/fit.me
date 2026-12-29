@@ -26,7 +26,7 @@ final class PlanCardTests: XCTestCase {
 
     func testHeadingSaysWhichWeek() {
         let week = [spec(cardioSeconds: nil), spec(cardioSeconds: nil)]   // both on Wed 30 December
-        func heading(_ today: String) -> String { WeekSessionSpec.weekHeading(week, now: CoachValidator.parseDay(today)!) }
+        func heading(_ today: String) -> String { WeekSessionSpec.weekHeading(week, now: JournalCalendar.parseDay(today)!) }
         XCTAssertEqual(heading("2026-12-29"), "This week · 2 workouts")
         XCTAssertEqual(heading("2026-12-26"), "Next week · 2 workouts")
         XCTAssertEqual(heading("2026-12-10"), "2 workouts")

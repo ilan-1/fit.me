@@ -15,8 +15,6 @@ struct OnboardingView: View {
 
     @State private var stage: Stage = .welcome
     @State private var answers = OnboardingAnswers()
-    /// What the last finished onboarding saved.
-    @State private var previous: OnboardingAnswers?
     /// What the questions were filled in with when changing answers later.
     @State private var shown: OnboardingAnswers?
     @State private var record: OnboardingRecord?
@@ -57,8 +55,6 @@ struct OnboardingView: View {
     private func load() {
         guard record == nil else { return }
         let all = (try? context.fetch(FetchDescriptor<OnboardingRecord>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)]))) ?? []
-        let lastDone = all.first { $0.completedAt != nil && $0.answersData != nil }
-        previous = lastDone?.answers
         if let open = all.first(where: { $0.completedAt == nil }) {
             record = open
         } else {
@@ -70,15 +66,13 @@ struct OnboardingView: View {
         if let profile = try? context.fetch(FetchDescriptor<Profile>()).first, !profile.isSample {
             // Changing answers: always from what the app knows now, never from a half-finished earlier
             // try, whose values can be out of date.
-            a = OnboardingAnswers.current(profile: profile, schedule: Journal(context: context).schedule(), last: previous)
+            let journal = Journal(context: context)
+            a = OnboardingAnswers.current(profile: profile, schedule: journal.schedule(), weightKg: journal.latestBody(fat: false))
             shown = a
-        } else if record?.answersData == nil, let previous {
-            a = previous
-            a.step = 0
         }
         answers = a
         // Signed in already, or halfway through: straight to the questions.
-        if account.isSignedIn || a.step > 0 || previous != nil || shown != nil { stage = .questions }
+        if account.isSignedIn || a.step > 0 || shown != nil { stage = .questions }
     }
 
     private func save() {
@@ -97,8 +91,8 @@ struct OnboardingView: View {
             // Nothing changed: the last finished onboarding stands.
             context.delete(record)
         } else {
-            journal.applyOnboarding(answers, previous: previous, shown: shown)
-            record.answers = answers
+            journal.applyOnboarding(answers, shown: shown)
+            record.answersData = nil
             record.completedAt = journal.now()
         }
         exploringSample = false

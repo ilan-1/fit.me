@@ -12,7 +12,7 @@ extension CoachScenarioCatalog {
         f.base(goal: goal ?? f.goal("Bench press 85 kg × 5", key: "barbell_bench_press", load: 85, reps: 5, reviewInWeeks: 10))
         for back in (0..<weeks).reversed() {
             let i = Double(weeks - 1 - back)
-            let status: SessionStatus = back < missedWeeks ? .missed : .done
+            let status: SessionStatus = back < missedWeeks ? .planned : .done
             let benchStalled = back < benchStallsLast
             let bench = benchStalled ? 60 + Double(weeks - 1 - benchStallsLast) * 2.5 : 60 + i * 2.5
             let squatStalled = back < squatStallsLast

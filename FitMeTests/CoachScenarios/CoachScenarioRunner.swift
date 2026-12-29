@@ -84,7 +84,7 @@ struct CoachScenarioRunner {
         }
 
         let health = FixedHealth(recovery: scenario.health ?? RecoverySnapshot())
-        let agent = CoachAgent(context: context, model: model, health: health, legacyChatURL: nil)
+        let agent = CoachAgent(context: context, model: model, health: health)
         agent.now = { now }
         agent.applyMode = scenario.applyMode
 
@@ -245,7 +245,7 @@ struct CoachScenarioRunner {
         }
         if !e.weekAvoidWeekdays.isEmpty {
             let cal = JournalCalendar.calendar
-            let days = week.compactMap { CoachValidator.parseDay($0.session.date) }.map { d -> Int in
+            let days = week.compactMap { JournalCalendar.parseDay($0.session.date) }.map { d -> Int in
                 let w = cal.component(.weekday, from: d)
                 return w == 1 ? 7 : w - 1
             }

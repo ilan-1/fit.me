@@ -72,7 +72,7 @@ final class CoachSkillTests: XCTestCase {
         XCTAssertFalse(plan().hasChangeableSession)
 
         let model = ScriptedModel([ScriptedModel.text("Fine.")])
-        let agent = CoachAgent(context: context, model: model, health: FixedHealth(recovery: RecoverySnapshot()), legacyChatURL: nil)
+        let agent = CoachAgent(context: context, model: model, health: FixedHealth(recovery: RecoverySnapshot()))
         agent.now = { self.now }
         await agent.send("How was my week?", recovery: RecoverySnapshot())
         XCTAssertFalse(model.requests[0].tools.contains("propose_plan_changes"))
@@ -88,7 +88,7 @@ final class CoachSkillTests: XCTestCase {
         f.save()
         XCTAssertTrue(plan().hasChangeableSession)
         let model2 = ScriptedModel([ScriptedModel.text("Fine.")])
-        let agent2 = CoachAgent(context: context, model: model2, health: FixedHealth(recovery: RecoverySnapshot()), legacyChatURL: nil)
+        let agent2 = CoachAgent(context: context, model: model2, health: FixedHealth(recovery: RecoverySnapshot()))
         agent2.now = { self.now }
         await agent2.send("Should I go heavier on Friday?", recovery: RecoverySnapshot())
         XCTAssertTrue(model2.requests[0].tools.contains("propose_plan_changes"))
@@ -106,7 +106,7 @@ final class CoachSkillTests: XCTestCase {
             let local = JournalCalendar.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now)!
             s.seed(ScenarioFixture(context: context, now: local))
             let tools = CoachPlanTools(context: context, now: { local }, ledger: TurnLedger(), turnID: UUID())
-            let ref = "s:" + CoachReadTools.ymd.string(from: JournalCalendar.calendar.startOfDay(for: local))
+            let ref = "s:" + JournalCalendar.ymd.string(from: JournalCalendar.calendar.startOfDay(for: local))
             let out = try tools.nextTargets(["session": .string(ref)])
             let squat = try XCTUnwrap(out["lifts"]?.arrayValue?.first { $0["exercise_key"]?.stringValue == "barbell_back_squat" }, out.jsonText)
             XCTAssertEqual(squat["suggested"]?["code"]?.stringValue, "recovery", "at \(hour):00 \(squat.jsonText)")
@@ -160,8 +160,8 @@ final class CoachSkillTests: XCTestCase {
             let tool = try XCTUnwrap(tools.tools.first { $0.spec.name == name })
             return try await tool.run(ToolCall(callID: "c", name: name, arguments: args)).count
         }
-        let from62 = CoachReadTools.ymd.string(from: fixture().daysAgo(60))
-        let to = CoachReadTools.ymd.string(from: fixture().today)
+        let from62 = JournalCalendar.ymd.string(from: fixture().daysAgo(60))
+        let to = JournalCalendar.ymd.string(from: fixture().today)
         var rows: [String] = []
         for weeks in [4, 12, 26, 52] {
             let history = try await size("get_exercise_history", #"{"exercise_key":"barbell_bench_press","weeks":\#(weeks)}"#)

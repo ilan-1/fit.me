@@ -23,7 +23,7 @@ enum SampleData {
             aboutYou: "\(Profile.samplePrefix) Trains twice a week for about 45 minutes at a full gym. Wants a stronger overhead press. Six months to two years of experience.",
             experienceLevel: "6 months to 2 years"
         ))
-        context.insert(Schedule(gymDaysPerWeek: 2, preferredDays: [1, 3], sessionLengthMin: 45))
+        context.insert(Schedule(preferredDays: [1, 3], sessionLengthMin: 45))
         context.insert(EquipmentProfile(
             name: "Gym",
             equipment: ["dumbbells", "cable", "barbell", "bench", "bodyweight"],

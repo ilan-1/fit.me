@@ -35,7 +35,7 @@ struct HomeNoteFacts: Encodable {
 
     @MainActor
     static func make(session: Session?, next: Session?, recovery: RecoverySnapshot, context: ModelContext) -> HomeNoteFacts {
-        let day = CoachReadTools.ymd.string(from: AppClock.now)
+        let day = JournalCalendar.ymd.string(from: AppClock.now)
         var f = HomeNoteFacts(moment: .rest, day: day)
         f.recovery = recovery.flags.map(\.label)
         f.next = next.map { "\($0.date.formatted(.dateTime.weekday(.wide))): \($0.title)" }
