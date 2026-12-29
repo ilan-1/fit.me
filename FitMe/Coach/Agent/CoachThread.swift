@@ -46,6 +46,8 @@ final class CoachItem {
     var payloadJSON: String
     /// The workout this item belongs to, for workout segments (step 8).
     var sessionID: UUID?
+    /// The exercise that was on screen in that workout; nil for chat and for older items.
+    var entryID: UUID?
     /// "chat", "workout" or "review".
     var modeRaw: String
     /// Items of one user turn share this id.
@@ -54,7 +56,7 @@ final class CoachItem {
     var isSafety: Bool
 
     init(id: UUID = UUID(), at: Date = .now, seq: Int, kind: CoachItemKind, payload: JSONValue,
-         mode: String = "chat", turnID: UUID, sessionID: UUID? = nil, isSafety: Bool = false) {
+         mode: String = "chat", turnID: UUID, sessionID: UUID? = nil, entryID: UUID? = nil, isSafety: Bool = false) {
         self.id = id
         self.at = at
         self.seq = seq
@@ -63,6 +65,7 @@ final class CoachItem {
         self.modeRaw = mode
         self.turnID = turnID
         self.sessionID = sessionID
+        self.entryID = entryID
         self.isSafety = isSafety
     }
 
@@ -117,13 +120,13 @@ struct CoachThreadStore {
 
     @discardableResult
     func append(_ payloads: [JSONValue], turnID: UUID, mode: String = "chat", isSafety: Bool = false, at: Date = .now,
-                sessionID: UUID? = nil) -> [CoachItem] {
+                sessionID: UUID? = nil, entryID: UUID? = nil) -> [CoachItem] {
         let t = thread()
         var seq = (t.items.map(\.seq).max() ?? 0)
         let made = payloads.map { p -> CoachItem in
             seq += 1
             let item = CoachItem(at: at, seq: seq, kind: CoachItem.kind(of: p), payload: p, mode: mode,
-                                 turnID: turnID, sessionID: sessionID, isSafety: isSafety)
+                                 turnID: turnID, sessionID: sessionID, entryID: entryID, isSafety: isSafety)
             item.thread = t
             context.insert(item)
             return item

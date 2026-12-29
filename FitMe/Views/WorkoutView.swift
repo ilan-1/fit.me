@@ -30,6 +30,8 @@ struct WorkoutView: View {
     @State private var agent: CoachAgent?
     @State private var link: WorkoutLink?
     @State private var coachSheet = false
+    /// The rest ended while the coach conversation was open: move on when it closes.
+    @State private var moveOnAfterCoach = false
     /// The working set waiting for its one-tap check-in.
     @State private var checkInSetID: UUID?
     @State private var nudge: WorkoutNudge?
@@ -47,7 +49,8 @@ struct WorkoutView: View {
         self.onClose = onClose
         let entries = session.orderedEntries
         let place = WorkoutPlace.load(for: session.id)
-        _current = State(initialValue: entries.firstIndex { $0.id == place?.entryID }
+        // A finished exercise whose rest ran out meanwhile gives way to the next one.
+        _current = State(initialValue: entries.firstIndex { $0.id == place?.entryID && (!$0.isComplete || place?.restEnd != nil) }
                          ?? entries.firstIndex { !$0.isComplete } ?? 0)
         _restEnd = State(initialValue: place?.restEnd)
         _restLength = State(initialValue: place?.restLength ?? 90)
@@ -109,6 +112,7 @@ struct WorkoutView: View {
             keepPlace()
         }
         .onChange(of: restEnd) { keepPlace() }
+        .task(id: restEnd) { await waitForRest() }
         .onChange(of: holdEnd) { keepPlace() }
         .task { await checkCoachModel() }
         .onChange(of: current) {
@@ -116,7 +120,9 @@ struct WorkoutView: View {
             keepPlace()
         }
         .onChange(of: agent?.changeTick) { coachChanged() }
-        .sheet(isPresented: $coachSheet) {
+        .sheet(isPresented: $coachSheet, onDismiss: {
+            if moveOnAfterCoach { moveOn() }
+        }) {
             if let agent { WorkoutCoachSheet(agent: agent, session: session, send: askCoach) }
         }
         .sheet(item: $editing, onDismiss: syncInputs) { SetEditor(set: $0.value) }
@@ -232,6 +238,12 @@ struct WorkoutView: View {
                 NudgeCard(nudge: nudge, appliedText: nudgeRecord.map { _ in appliedText(nudge) }, canAsk: agent != nil,
                           onApply: { applyNudge(nudge) }, onKeep: { self.nudge = nil },
                           onUndo: undoNudge, onAsk: { askCoach("Why \(nudge.text.lowercased())") })
+            }
+            if entry.isSwapped, let planned = entry.plannedExercise {
+                let actions = ProposalActions(context: context)
+                AppliedChangeLine(text: AppliedChangeLine.swapText(from: planned.name, to: entry.exerciseName),
+                                  icon: "arrow.left.arrow.right",
+                                  onUndo: actions.undoableSwap(on: entry).map { r in { actions.undoSwap(r); coachChanged() } })
             }
             WorkoutCoachStrip(agent: agent, session: session, current: entry, send: askCoach,
                               onOpen: { coachSheet = true },
@@ -386,7 +398,10 @@ struct WorkoutView: View {
                     .opacity(over ? 0 : 1)
                 Button("+15 s") { rest(until: max(end, .now).addingTimeInterval(15), length: restLength + 15) }
                     .frame(minHeight: Theme.minTap)
-                Button(over ? "OK" : "Skip") { rest(until: nil) }
+                Button(over ? "OK" : "Skip") {
+                    rest(until: nil)
+                    moveOn()
+                }
                     .frame(minHeight: Theme.minTap)
             }
             .font(Theme.Typography.caption)
@@ -482,6 +497,32 @@ struct WorkoutView: View {
         RestAlert.shared.schedule(at: end, next: upNext)
     }
 
+    /// When the rest ends: on to the next set, or the next exercise if this one is done. The
+    /// "Rest is over" bar stays long enough to be seen, then goes by itself.
+    private func waitForRest() async {
+        guard let end = restEnd else { return }
+        moveOnAfterCoach = false
+        while end.timeIntervalSinceNow > 0 {
+            try? await Task.sleep(for: .seconds(max(0.01, end.timeIntervalSinceNow)), tolerance: .milliseconds(100))
+            if Task.isCancelled { return }
+        }
+        if coachSheet {
+            moveOnAfterCoach = true
+        } else if agent?.isWaiting != true, agent?.painTurn == nil {
+            // A coach reply on its way, or a pain report, belongs to this exercise: stay on it.
+            moveOn()
+        }
+        try? await Task.sleep(for: .seconds(10))
+        if !Task.isCancelled { rest(until: nil) }
+    }
+
+    /// To the next exercise not done, if the one on screen is. The next set is already up otherwise.
+    private func moveOn() {
+        moveOnAfterCoach = false
+        guard entry?.isComplete == true, let next = nextIncompleteIndex else { return }
+        withAnimation { current = next }
+    }
+
     /// "Next: Back squat · set 2 · 55 kg × 8", for the notification.
     private var upNext: String? {
         guard let e = entry?.isComplete == false ? entry : nextIncompleteIndex.map({ entries[$0] }), let set = e.nextSet else { return nil }
@@ -540,9 +581,9 @@ struct WorkoutView: View {
         Task { await agent.send(text, recovery: health.recovery, mode: .workout, workout: link) }
     }
 
-    /// After a coach turn or an apply/undo: stay on the exercise unless it's finished.
+    /// After a coach turn or an apply/undo: stay on the exercise, as the coach's reply is under it.
+    /// When it's finished the end of the rest, or the panel's button, goes to the next one.
     private func coachChanged() {
-        if entry?.isComplete == true, let next = nextIncompleteIndex { current = next }
         syncInputs()
     }
 
@@ -550,6 +591,7 @@ struct WorkoutView: View {
         guard let entry else { return }
         journal.stopExercise(entry, reason: "Pain", coachRequestID: nil)
         try? context.save()
+        if let next = nextIncompleteIndex { current = next }
         coachChanged()
     }
 
