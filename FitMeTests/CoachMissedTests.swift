@@ -66,7 +66,8 @@ final class CoachMissedTests: XCTestCase {
         let s = try journal.planWorkout(title: "Arms", on: JournalCalendar.parseDay("2026-12-12")!, minutes: 30, items: [
             .init(exerciseKey: "db_lateral_raise", sets: [.init(loadKg: 8, reps: 12)], block: .main)])
         XCTAssertTrue(journal.isUsersOwn(s))
-        let week = try XCTUnwrap(await review(tools())["plan_week"])
+        let reviewed = await review(tools())
+        let week = try XCTUnwrap(reviewed["plan_week"])
         XCTAssertEqual(week["start"]?.stringValue, "2026-12-07")
         XCTAssertEqual(week["dates"]?.arrayValue?.count, 4, "Thursday to Sunday")
         XCTAssertEqual(week["gym_days_left"]?.doubleValue, 1, "3 days, less Monday's and the user's own")
