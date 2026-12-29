@@ -155,8 +155,9 @@ struct Journal {
     }
 
     /// A set the user told the coach about after it was already logged: corrected, undoable.
+    @discardableResult
     func coachCorrect(_ set: WorkoutSet, loadKg: Double, reps: Int, repsInReserve: Int?, seconds: Int? = nil,
-                      coachRequestID: UUID?) {
+                      coachRequestID: UUID? = nil, why: CoachReason? = nil, proposalID: UUID? = nil) -> ChangeRecord? {
         let before = Snapshot.of(set)
         set.actualLoadKg = loadKg
         set.actualReps = reps
@@ -166,9 +167,10 @@ struct Journal {
         set.skipReason = nil
         if set.loggedAt == nil { set.loggedAt = now() }
         let d = Snapshot.diff(before, Snapshot.of(set))
-        guard !d.after.isEmpty else { return }
-        record(.editSet, actor: .coach, targets: [set.id], session: set.entry?.session,
-               before: d.before, after: d.after, scope: .thisSet, reason: "Told the coach", coachRequestID: coachRequestID)
+        guard !d.after.isEmpty else { return nil }
+        return insertRecord(.editSet, actor: .coach, targets: [set.id], session: set.entry?.session,
+                            before: d.before, after: d.after, scope: .thisSet, reason: "Told the coach",
+                            coachRequestID: coachRequestID, why: why, proposalID: proposalID)
     }
 
     private func applyTime(_ set: WorkoutSet, seconds: Int?, distanceKm: Double?) {

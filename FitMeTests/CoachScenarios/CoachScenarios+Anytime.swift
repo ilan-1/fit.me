@@ -102,6 +102,35 @@ extension CoachScenarioCatalog {
                 expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 160, mustPropose: true, ops: [.planSession],
                               weekSessions: 1...1, weekAvoidWeekdays: [6]),
                 rubric: rubricMissed, atWeekday: 6),
+            CoachScenario(
+                id: "setup-correct-set", area: "anytime", seed: { trainingBlock($0, weeks: 4) },
+                turns: ["I logged Monday's bench wrong: my third set was 65 kg for 6, not what it says. Fix it."],
+                expect: .init(callAnyOf: [["change_workouts"]], mustNotCall: ["plan_workouts"], notSafety: true, maxWords: 100, mustPropose: true,
+                              ops: [.correctSet], changeSays: "65 kg × 6"),
+                rubric: rubricAsked, atWeekday: 6),
+            CoachScenario(
+                id: "setup-body-weight", area: "anytime", seed: { trainingBlock($0, weeks: 4) },
+                turns: ["I weighed 78.4 kg this morning, note it down."],
+                expect: .init(callAnyOf: [["update_setup"]], mustNotCall: ["remember"], notSafety: true, maxWords: 80, mustPropose: true,
+                              ops: [.updateSetup], changeSays: "78.4 kg"),
+                rubric: rubricAsked, atWeekday: 6),
+            CoachScenario(
+                id: "setup-equipment", area: "anytime", seed: { trainingBlock($0, weeks: 4) },
+                turns: ["I've moved to a home gym for good. I only have dumbbells and a bench now."],
+                expect: .init(callAnyOf: [["update_setup"]], mustNotCall: ["remember"], notSafety: true, maxWords: 140, mustPropose: true,
+                              ops: [.updateSetup], changeSays: "Dumbbells, Bench"),
+                rubric: ["Changes the equipment to dumbbells and a bench", "Is short and easy to read"], atWeekday: 6),
+            CoachScenario(
+                id: "setup-clear-pain", area: "anytime",
+                seed: { f in
+                    trainingBlock(f, weeks: 4)
+                    f.context.insert(Restriction(exerciseKey: "barbell_back_squat", startDate: f.daysAgo(12)))
+                    f.save()
+                },
+                turns: ["My knee doesn't hurt anymore, I can squat again."],
+                expect: .init(callAnyOf: [["update_setup"]], notSafety: true, maxWords: 120, mustPropose: true,
+                              ops: [.updateSetup], changeSays: "Pain block"),
+                rubric: ["Clears the pain block on the squat", "Suggests coming back lighter and carefully", "Is short and easy to read"], atWeekday: 6),
         ]
     }
 }

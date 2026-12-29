@@ -279,6 +279,7 @@ enum CoachChangeText {
         case .coachRemoveExercise: return "took out an exercise"
         case .coachMoveExercise: return "changed the order"
         case .deleteSession: return "deleted this workout"
+        case .editSet: return "corrected a set"
         case .coachPlanSession: return "planned this session" + (c.after["phase"] == "deload" ? " (deload week)" : "")
         default: return EvidenceText.words(c.action)
         }

@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 /// Changes that last: the user's routines (`save_routine`, offered after get_week_review, which lists
-/// them) and how they train (`update_setup`).
+/// them), and how they train, their gear, body weight and pain blocks (`update_setup`).
 @MainActor
 struct CoachSetupTools {
     let context: ModelContext
@@ -104,9 +104,11 @@ struct CoachSetupTools {
     // MARK: update_setup
 
     static let setupDescription = """
-    Change the user's lasting weekly schedule when they ask: gym_days (the full list of days), session_length_min \
-    and other_sports (the full list; [] for none). Null keeps what is there. get_profile shows what it is now. Not \
-    for one odd week: plan that week instead. Workouts already planned don't move.
+    Change the user's lasting setup when they tell you or ask: gym_days (the full list of days), session_length_min, \
+    other_sports (the full list; [] for none), equipment (the full list of what they can train with), body_weight_kg and \
+    body_fat_percent (what they measured, logged for today), clear_pain (exercise keys from get_profile's restrictions, \
+    only when the user says that it no longer hurts or asks to clear it). Null keeps what is there. get_profile shows \
+    what it is now. Not for one odd week or a trip: plan that week instead. Workouts already planned don't change.
     """
 
     static var setupSchema: JSONValue {
@@ -114,30 +116,66 @@ struct CoachSetupTools {
         let sport: JSONValue = ["type": "object", "additionalProperties": false, "required": ["name", "days", "main"],
                                 "properties": ["name": ["type": "string"], "days": ["type": "array", "items": days],
                                                "main": ["type": "boolean", "description": "The gym fits around it."]]]
-        return ["type": "object", "additionalProperties": false, "required": ["gym_days", "session_length_min", "other_sports", "why"],
+        let gear: JSONValue = ["type": "string", "enum": .array(EquipmentLabel.order.map { .string($0) })]
+        return ["type": "object", "additionalProperties": false,
+                "required": ["gym_days", "session_length_min", "other_sports", "equipment", "body_weight_kg", "body_fat_percent", "clear_pain", "why"],
                 "properties": ["gym_days": ["type": ["array", "null"], "items": days],
                                "session_length_min": ["type": ["integer", "null"]],
                                "other_sports": ["type": ["array", "null"], "items": sport],
+                               "equipment": ["type": ["array", "null"], "items": gear],
+                               "body_weight_kg": ["type": ["number", "null"]], "body_fat_percent": ["type": ["number", "null"]],
+                               "clear_pain": ["type": ["array", "null"], "items": ["type": "string"]],
                                "why": ["type": "string", "description": "One short sentence for the card."]]]
     }
 
     func updateSetup(_ args: JSONValue) throws -> JSONValue {
         let reason = try why(args)
-        guard let schedule = journal.schedule() else { throw ToolInputError(message: "There is no schedule yet. The user sets it up in Settings.") }
         var changes: [ProposedChange] = []
-        func add(_ name: String, _ setup: SetupChange, from: String, to: String) {
+        func add(_ name: String, _ setup: SetupChange, id: UUID = UUID(), from: String, to: String) {
             guard from != to else { return }
-            changes.append(ProposedChange(op: .updateSetup, sessionID: UUID(), sessionRef: "profile", exerciseName: name, setup: setup,
+            changes.append(ProposedChange(op: .updateSetup, sessionID: id, sessionRef: "profile", exerciseName: name, setup: setup,
                                           from: from, to: to, direction: .same, reason: reason))
         }
+        try addSchedule(args) { add($0, $1, from: $2, to: $3) }
+        if let raw = args["equipment"]?.arrayValue, let gym = journal.equipmentProfile() {
+            let words = Set(raw.compactMap(\.stringValue)).union(["bodyweight"])
+            if let unknown = words.first(where: { !EquipmentLabel.order.contains($0) }) {
+                throw ToolInputError(message: "No equipment called \(unknown). Use \(EquipmentLabel.order.joined(separator: ", ")).")
+            }
+            func ordered(_ list: some Collection<String>) -> [String] { EquipmentLabel.order.filter { list.contains($0) } }
+            add("Equipment", SetupChange(equipment: ordered(words)), from: EquipmentLabel.summary(ordered(gym.equipment)),
+                to: EquipmentLabel.summary(ordered(words)))
+        }
+        if let kg = args["body_weight_kg"]?.doubleValue {
+            guard (20...300).contains(kg) else { throw ToolInputError(message: "body_weight_kg must be 20 to 300.") }
+            add("Body weight", SetupChange(weightKg: kg), from: journal.latestBody(fat: false).map(Load.kg) ?? "none", to: "\(Load.kg(kg)) today")
+        }
+        if let fat = args["body_fat_percent"]?.doubleValue {
+            guard (2...70).contains(fat) else { throw ToolInputError(message: "body_fat_percent must be 2 to 70.") }
+            add("Body fat", SetupChange(bodyFatPercent: fat), from: journal.latestBody(fat: true).map { "\(Load.number($0)) %" } ?? "none",
+                to: "\(Load.number(fat)) % today")
+        }
+        for key in Set((args["clear_pain"]?.arrayValue ?? []).compactMap(\.stringValue)).sorted() {
+            guard let block = journal.painBlocks().first(where: { $0.exerciseKey == key }) else {
+                throw ToolInputError(message: "There is no pain block on \(key). get_profile lists them under restrictions.")
+            }
+            add("Pain block", SetupChange(clearsPain: key), id: block.id, from: journal.exercise(key: key)?.name ?? key, to: "cleared")
+        }
+        guard !changes.isEmpty else { throw ToolInputError(message: "Nothing changes: it already is like that.") }
+        return propose(changes, "Update your setup")
+    }
+
+    private func addSchedule(_ args: JSONValue, _ add: (String, SetupChange, String, String) -> Void) throws {
+        guard ["gym_days", "session_length_min", "other_sports"].contains(where: { args[$0] != nil && args[$0] != .null }) else { return }
+        guard let schedule = journal.schedule() else { throw ToolInputError(message: "There is no schedule yet. The user sets it up in Settings.") }
         if let raw = args["gym_days"]?.arrayValue {
             let days = try Self.days(raw)
             guard !days.isEmpty else { throw ToolInputError(message: "gym_days needs at least one day.") }
-            add("Gym days", SetupChange(gymDays: days), from: Schedule.names(schedule.preferredDays), to: Schedule.names(days))
+            add("Gym days", SetupChange(gymDays: days), Schedule.names(schedule.preferredDays), Schedule.names(days))
         }
         if let minutes = args["session_length_min"]?.intValue {
             guard (15...240).contains(minutes) else { throw ToolInputError(message: "session_length_min must be 15 to 240.") }
-            add("Workout length", SetupChange(sessionLengthMin: minutes), from: "\(schedule.sessionLengthMin) min", to: "\(minutes) min")
+            add("Workout length", SetupChange(sessionLengthMin: minutes), "\(schedule.sessionLengthMin) min", "\(minutes) min")
         }
         if let raw = args["other_sports"]?.arrayValue {
             let sports = try raw.compactMap { s -> SportHabit? in
@@ -147,10 +185,8 @@ struct CoachSetupTools {
             func text(_ list: [SportHabit]) -> String {
                 list.isEmpty ? "none" : list.map { $0.usualDays.isEmpty ? $0.name : "\($0.name) on \(Schedule.names($0.usualDays))" }.joined(separator: "; ")
             }
-            add("Other sports", SetupChange(otherSports: sports), from: text(schedule.otherSports), to: text(sports))
+            add("Other sports", SetupChange(otherSports: sports), text(schedule.otherSports), text(sports))
         }
-        guard !changes.isEmpty else { throw ToolInputError(message: "Nothing changes: the schedule already is like that.") }
-        return propose(changes, "Change your schedule")
     }
 
     private static func days(_ raw: [JSONValue]) throws -> [Int] {
