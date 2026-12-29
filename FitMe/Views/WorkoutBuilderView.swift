@@ -2,10 +2,10 @@ import SwiftData
 import SwiftUI
 
 /// Build a workout by hand: pick exercises from the library, set load, reps and rest, and drag
-/// to reorder. Plan mode adds it to the plan on a day from today on; log mode saves a workout
+/// to reorder. Start mode trains it right away. Plan mode adds it to the plan on a day from today on; log mode saves a workout
 /// already done; routine mode saves (or edits) a routine to reuse.
 struct WorkoutBuilderView: View {
-    enum Mode { case plan, log, routine }
+    enum Mode { case start, plan, log, routine }
 
     let mode: Mode
     /// The routine to edit, in routine mode.
@@ -51,7 +51,7 @@ struct WorkoutBuilderView: View {
                 Button { picking = true } label: { Label("Add exercises", systemImage: "plus") }
                     .buttonStyle(GhostButtonStyle())
                 if items.isEmpty {
-                    Text(mode == .plan
+                    Text(mode != .log
                          ? "Pick exercises from the library. Each starts with your last session's sets, or 3 × 10."
                          : "Add what you did. Each exercise starts with your last session's sets, so you only change what's different.")
                         .font(Theme.Typography.caption)
@@ -99,6 +99,7 @@ struct WorkoutBuilderView: View {
 
     private var heading: String {
         switch mode {
+        case .start: "Start a workout"
         case .plan: "Plan a workout"
         case .log: "Log a workout"
         case .routine: routine == nil ? "New routine" : "Edit routine"
@@ -108,6 +109,7 @@ struct WorkoutBuilderView: View {
     private var saveLabel: String {
         let what = setCount == 1 ? "1 set" : "\(setCount) sets"
         switch mode {
+        case .start: return setCount == 0 ? "Start workout" : "Start workout · \(what)"
         case .plan: return setCount == 0 ? "Add to plan" : "Add to plan · \(what)"
         case .log: return setCount == 0 ? "Save workout" : "Save workout · \(what)"
         case .routine: return setCount == 0 ? "Save routine" : "Save routine · \(what)"
@@ -137,14 +139,16 @@ struct WorkoutBuilderView: View {
             case .log:
                 DatePicker("Day", selection: $date, in: ...Date.now, displayedComponents: .date)
                 Divider()
-            case .routine:
+            case .start, .routine:
                 EmptyView()
             }
-            Stepper(value: $minutes, in: 5...240, step: 5) {
-                HStack {
-                    Text(mode == .log ? "Length" : "Planned length")
-                    Spacer()
-                    Text("\(minutes) min").font(Theme.Typography.data)
+            if mode != .start {
+                Stepper(value: $minutes, in: 5...240, step: 5) {
+                    HStack {
+                        Text(mode == .log ? "Length" : "Planned length")
+                        Spacer()
+                        Text("\(minutes) min").font(Theme.Typography.data)
+                    }
                 }
             }
             if mode == .log {
@@ -160,8 +164,8 @@ struct WorkoutBuilderView: View {
                     .labelsHidden()
                 }
             }
-            if mode == .plan && routine == nil {
-                Divider()
+            if mode == .plan || mode == .start {
+                if mode == .plan { Divider() }
                 Toggle("Also save as a routine", isOn: $alsoSaveRoutine)
             }
         }
@@ -307,8 +311,8 @@ struct WorkoutBuilderView: View {
         focused = false
         do {
             switch mode {
-            case .plan:
-                let session = try journal.planWorkout(title: title, on: date, minutes: minutes, items: items)
+            case .start, .plan:
+                let session = try journal.planWorkout(title: title, on: mode == .start ? AppClock.now : date, minutes: minutes, items: items)
                 if alsoSaveRoutine { try journal.saveRoutine(name: title, items: items, minutes: minutes) }
                 try? context.save()
                 onSaved(session)
@@ -355,9 +359,9 @@ struct ReorderSheet: View {
     }
 }
 
-/// The hand-built workout tools: log, plan and the exercise library. Shared by Today and Plan.
+/// The hand-built workout tools: start, log, plan and the exercise library. Shared by Today and Plan.
 enum WorkoutTool: String, Identifiable {
-    case log, plan, library
+    case start, log, plan, library
     var id: String { rawValue }
 }
 
@@ -366,6 +370,7 @@ struct WorkoutToolsMenu: View {
 
     var body: some View {
         Menu {
+            Button("Start a workout", systemImage: "play") { tool = .start }
             Button("Log a workout", systemImage: "square.and.pencil") { tool = .log }
             Button("Plan a workout", systemImage: "calendar.badge.plus") { tool = .plan }
             Button("Exercise library", systemImage: "books.vertical") { tool = .library }
@@ -378,19 +383,55 @@ struct WorkoutToolsMenu: View {
 }
 
 extension View {
-    func workoutTools(_ tool: Binding<WorkoutTool?>) -> some View {
-        sheet(item: tool) { which in
-            NavigationStack {
-                switch which {
-                case .log: WorkoutBuilderView(mode: .log)
-                case .plan: WorkoutBuilderView(mode: .plan)
-                case .library:
-                    ExerciseLibraryView()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Close") { tool.wrappedValue = nil } }
-                        }
+    /// The tools' sheets. A workout built to do now opens as soon as its sheet has closed.
+    func workoutTools(_ tool: Binding<WorkoutTool?>) -> some View { modifier(WorkoutTools(tool: tool)) }
+
+    /// Runs a workout full screen, then shows its recap.
+    func runsWorkout(_ workout: Binding<Presented<Session>?>) -> some View { modifier(WorkoutRunner(workout: workout)) }
+}
+
+private struct WorkoutTools: ViewModifier {
+    @Binding var tool: WorkoutTool?
+    @State private var built: Session?
+    @State private var workout: Presented<Session>?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $tool, onDismiss: {
+                if let built { workout = Presented(built) }
+                built = nil
+            }) { which in
+                NavigationStack {
+                    switch which {
+                    case .start: WorkoutBuilderView(mode: .start, onSaved: { built = $0 })
+                    case .log: WorkoutBuilderView(mode: .log)
+                    case .plan: WorkoutBuilderView(mode: .plan)
+                    case .library:
+                        ExerciseLibraryView()
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) { Button("Close") { tool = nil } }
+                            }
+                    }
                 }
             }
-        }
+            .runsWorkout($workout)
+    }
+}
+
+private struct WorkoutRunner: ViewModifier {
+    @Binding var workout: Presented<Session>?
+    @State private var recap: Presented<Session>?
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: $workout) { item in
+                WorkoutView(session: item.value) { finished in
+                    workout = nil
+                    if finished { recap = Presented(item.value) }
+                }
+            }
+            .sheet(item: $recap) { item in
+                NavigationStack { RecapView(session: item.value, showsDone: true) }
+            }
     }
 }

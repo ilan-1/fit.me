@@ -44,6 +44,15 @@ extension Session {
         }
     }
 
+    /// Which of a day's workouts to put first: the one running, then a paused one, then one still
+    /// to do, else the last one finished.
+    static func upFront(of day: [Session]) -> Session? {
+        day.first { $0.status == .inProgress && !$0.isPaused }
+            ?? day.first { $0.status == .inProgress }
+            ?? day.first { !$0.status.isFinished }
+            ?? day.max { ($0.endedAt ?? .distantPast) < ($1.endedAt ?? .distantPast) }
+    }
+
     var loadSample: Metrics.LoadSample? {
         guard countsTowardWeek, let effort else { return nil }
         return Metrics.LoadSample(date: date, minutes: durationMin ?? plannedDurationMin, effort: effort)

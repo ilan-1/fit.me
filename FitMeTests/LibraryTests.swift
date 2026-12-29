@@ -49,6 +49,41 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(all["weighted_pull_up"]?.isBodyweight, true, "load is the added weight")
     }
 
+    // MARK: Several workouts in a day
+
+    func testTwoWorkoutsInADayRunOneAtATimeAndBothCount() throws {
+        let a = try journal.planWorkout(title: "Morning", on: .now, minutes: 45, items: [item("db_bench_press", [(60, 8)])])
+        let b = try journal.planWorkout(title: "Evening", on: .now, minutes: 45, items: [item("barbell_back_squat", [(80, 5)])])
+        journal.start(a)
+        journal.start(b)
+        XCTAssertTrue(a.isPaused, "starting the second pauses the first")
+        XCTAssertFalse(b.isPaused)
+        XCTAssertEqual(Session.upFront(of: [a, b])?.id, b.id, "the running one comes first")
+        journal.resume(a)
+        XCTAssertFalse(a.isPaused)
+        XCTAssertTrue(b.isPaused, "resuming one pauses the other")
+
+        for s in [a, b] {
+            for set in s.allSets { journal.log(set, loadKg: set.targetLoadKg, reps: set.targetReps) }
+            if s.id == a.id {
+                journal.finish(s, effort: nil)
+                XCTAssertEqual(Session.upFront(of: [a, b])?.id, b.id, "then the one left to do")
+            } else {
+                journal.finish(s, effort: nil)
+            }
+        }
+        XCTAssertEqual(journal.sessionsDonePerWeek(weeks: 1, now: .now), [2])
+    }
+
+    func testRoutineStartedNowIsTodaysWorkout() throws {
+        let r = try journal.saveRoutine(name: "Push", items: [item("db_bench_press", [(60, 8)])], minutes: 30)
+        let s = try journal.schedule(r, on: .now)
+        journal.start(s)
+        XCTAssertEqual(s.status, .inProgress)
+        XCTAssertTrue(JournalCalendar.calendar.isDateInToday(s.date))
+        XCTAssertEqual(r.timesUsed, 1)
+    }
+
     // MARK: Goals set by hand
 
     func testHandSetGoalsAddUpToFiveAndCanBeReplacedRemovedAndReordered() throws {

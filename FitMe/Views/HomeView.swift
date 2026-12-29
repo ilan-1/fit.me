@@ -26,10 +26,7 @@ struct HomeView: View {
     /// Gym sessions only: Apple Health workouts stay out of Home for now.
     private var gym: [Session] { sessions.filter { $0.kind == .gym && !$0.isHidden } }
     private var todays: [Session] { gym.filter { cal.isDate($0.date, inSameDayAs: today) } }
-    /// The session to train: the one under way, then an unfinished one, else the last one done.
-    private var gymToday: Session? {
-        todays.first { $0.status == .inProgress } ?? todays.first { !$0.status.isFinished } ?? todays.last
-    }
+    private var gymToday: Session? { Session.upFront(of: todays) }
     private var nextPlanned: Session? { gym.first { $0.date > today && $0.status == .planned } }
     private var dueReminders: [CoachReminder] { reminders.filter { $0.day <= today } }
     /// Main goal first, as the journal orders them.
@@ -59,6 +56,7 @@ struct HomeView: View {
                         .background(Theme.Palette.signalSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                     }
                     todayCard
+                    moreToday
                     RecoveryRow()
                     HStack(alignment: .top, spacing: Theme.Spacing.s) {
                         GoalTile(goals: orderedGoals, streak: streak) { openGoal = GoalChoice(goal: $0) }
@@ -74,12 +72,7 @@ struct HomeView: View {
             .background(Theme.Palette.background)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .fullScreenCover(item: $workout) { item in
-            WorkoutView(session: item.value) { finished in
-                workout = nil
-                if finished { recap = Presented(item.value) }
-            }
-        }
+        .runsWorkout($workout)
         .sheet(item: $recap) { item in
             NavigationStack { RecapView(session: item.value, showsDone: true) }
         }
@@ -119,14 +112,45 @@ struct HomeView: View {
     @ViewBuilder
     private var todayCard: some View {
         if let s = gymToday {
-            TodayWorkoutCard(session: s) {
-                if s.status.isFinished { recap = Presented(s) } else { workout = Presented(s) }
-            }
+            TodayWorkoutCard(session: s) { open(s) }
         } else if hasUpcomingPlan {
             restCard
         } else {
             PlanNudgeCard(signedIn: account.isSignedIn, onCoach: planWithCoach, onBuild: { tool = .plan })
         }
+    }
+
+    /// The day's other workouts, and a way to start one more once nothing is left to do.
+    @ViewBuilder
+    private var moreToday: some View {
+        ForEach(todays.filter { $0.id != gymToday?.id }, id: \.id) { s in
+            Button { open(s) } label: {
+                HStack(spacing: Theme.Spacing.m) {
+                    Image(systemName: s.status.isFinished ? "checkmark.circle.fill" : s.isPaused ? "pause.circle" : "circle")
+                    Text(s.title).font(Theme.Typography.bodyStrong).lineLimit(1)
+                    Spacer()
+                    Text(s.status.isFinished ? "Done" : s.status == .inProgress ? "Continue" : "Start")
+                        .font(Theme.Typography.caption.weight(.semibold))
+                        .foregroundStyle(s.status.isFinished ? Theme.Palette.mute : Theme.Palette.signalText)
+                }
+                .foregroundStyle(Theme.Palette.ink)
+                .padding(.horizontal, Theme.Spacing.m)
+                .frame(minHeight: Theme.minTap)
+                .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
+            }
+            .buttonStyle(.plain)
+        }
+        if todays.allSatisfy(\.status.isFinished) {
+            Button { tool = .start } label: {
+                Label(todays.isEmpty ? "Start a workout" : "Start another workout", systemImage: "plus")
+            }
+            .buttonStyle(GhostButtonStyle())
+        }
+    }
+
+    private func open(_ s: Session) {
+        if s.status.isFinished { recap = Presented(s) } else { workout = Presented(s) }
     }
 
     private var restCard: some View {

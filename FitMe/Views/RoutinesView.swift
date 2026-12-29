@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// Saved routines: made by you, saved from a workout, or from the coach. Schedule one onto a day,
+/// Saved routines: made by you, saved from a workout, or from the coach. Start one now, schedule it,
 /// edit it, or build a new one.
 struct RoutinesList: View {
     @Environment(\.modelContext) private var context
@@ -11,6 +11,7 @@ struct RoutinesList: View {
     @State private var editing: Presented<Routine>?
     @State private var creating = false
     @State private var scheduling: Presented<Routine>?
+    @State private var workout: Presented<Session>?
 
     var body: some View {
         ScrollView {
@@ -40,6 +41,13 @@ struct RoutinesList: View {
         .sheet(item: $scheduling) { item in
             ScheduleRoutineSheet(routine: item.value)
         }
+        .runsWorkout($workout)
+    }
+
+    private func start(_ r: Routine) {
+        guard let session = try? Journal(context: context).schedule(r, on: AppClock.now) else { return }
+        try? context.save()
+        workout = Presented(session)
     }
 
     private func row(_ r: Routine) -> some View {
@@ -77,8 +85,14 @@ struct RoutinesList: View {
                 Spacer()
                 Button("Schedule") { scheduling = Presented(r) }
                     .font(Theme.Typography.bodyStrong)
+                    .foregroundStyle(Theme.Palette.ink)
+                    .frame(minHeight: Theme.minTap)
+                    .padding(.trailing, Theme.Spacing.m)
+                Button("Start now") { start(r) }
+                    .font(Theme.Typography.bodyStrong)
                     .foregroundStyle(Theme.Palette.signalText)
                     .frame(minHeight: Theme.minTap)
+                    .disabled(r.setCount == 0)
             }
         }
         .card()

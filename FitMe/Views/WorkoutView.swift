@@ -104,7 +104,8 @@ struct WorkoutView: View {
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = keepAwake
-            if let restEnd { RestAlert.shared.countDown(to: restEnd) }
+            // With no rest here, one still running belongs to another workout.
+            if let restEnd { RestAlert.shared.countDown(to: restEnd) } else { RestAlert.shared.cancel() }
             journal.start(session)
             try? context.save()
             setUpCoach()
