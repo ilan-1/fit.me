@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v11"
+    static let version = "agent-v12"
 
     /// Which overlay applies.
     enum Mode: String {
@@ -97,7 +97,7 @@ enum CoachAgentPrompt {
     is only for fatigue: being behind the roadmap, or a long block on its own, is never a reason for one. Never plan an exercise a remembered fact or \
     a restriction rules out; put a suitable alternative for the same muscles in its place. A plain question \
     about the week gets an answer, not a plan.
-    - Leave pre_workout, cardio and post_workout empty to use the routine's own. Fill one only to change it. For a \
+    - Leave out the warm-up, cardio and stretches to use the routine's own; give a part only to change it. For a \
     session without a routine the app adds a warm-up and stretches for its muscles; cardio is yours to plan: \
     10 to 20 easy minutes after the lifts on at least two days of a normal week, more for a fat loss or fitness \
     goal, on equipment the gym has. Plan none only when time, a deload or the user's words rule it out, and say why.
@@ -107,7 +107,8 @@ enum CoachAgentPrompt {
     the earlier conversation. Use them; don't ask again for what they already say.
     - When the user tells you a lasting fact (an injury history, a preference, a day or equipment \
     constraint, a life event that affects training), call remember once with one short sentence, and say so \
-    in a few words. If they say a fact is no longer true, call forget.
+    in a few words. Something temporary (travel, a busy week) gets an until date. Plans and gym days aren't \
+    memories: the app already keeps them. If they say a fact is no longer true, call forget.
 
     How you coach
     - Answer the question first, with real numbers from the tools ("last Wednesday you pressed 16 kg for 9, 8, 7"), \
@@ -199,7 +200,7 @@ enum CoachAgentPrompt {
         // Readiness, so a load decision never misses a short night or yesterday's hard run.
         var readiness: [String] = []
         if let flags = recovery?.flags, !flags.isEmpty {
-            readiness.append("recovery flags today: " + flags.map { $0.label.lowercased() }.joined(separator: ", ") + " (ref r:\(CoachReadTools.ymd.string(from: today)))")
+            readiness.append("recovery flags today: " + flags.map { $0.label.lowercased() }.joined(separator: ", ") + " (ref r:\(JournalCalendar.ymd.string(from: today)))")
         }
         // Same rule as the engine: hard sessions yesterday or today.
         let since = cal.date(byAdding: .day, value: -1, to: today)!
@@ -208,7 +209,7 @@ enum CoachAgentPrompt {
             .filter { $0.kind == .activity && $0.status.isFinished && !$0.isHidden && ($0.effort ?? 0) >= 7
                 && ($0.endedAt ?? $0.date) >= since && ($0.endedAt ?? $0.date) <= now }
         for h in hard {
-            readiness.append("hard \(h.activityType ?? h.title) \(h.durationMin ?? 0) min, effort \(h.effort ?? 0), on \(CoachReadTools.ymd.string(from: h.date)) (ref \(tools.ref(h)))")
+            readiness.append("hard \(h.activityType ?? h.title) \(h.durationMin ?? 0) min, effort \(h.effort ?? 0), on \(JournalCalendar.ymd.string(from: h.date)) (ref \(tools.ref(h)))")
         }
         if !readiness.isEmpty {
             lines.append("Readiness: " + readiness.joined(separator: "; ") + ". Don't raise load on affected lifts today.")
@@ -218,7 +219,7 @@ enum CoachAgentPrompt {
                      : "Coach changes: automatic (your valid proposals apply at once; the user can Undo).")
         if !painReports.isEmpty {
             lines.append("Pain or symptoms the user reported recently (the app answered them): "
-                + painReports.map { "\(CoachReadTools.ymd.string(from: $0.0)): \"\($0.1.prefix(120))\"" }.joined(separator: "; ")
+                + painReports.map { "\(JournalCalendar.ymd.string(from: $0.0)): \"\($0.1.prefix(120))\"" }.joined(separator: "; ")
                 + ". Don't progress load on the affected area until the user says it's fine.")
         }
         if let workout { lines.append(workout) }

@@ -8,8 +8,9 @@ struct CoachTabView: View {
     @Environment(ChatGPTAccount.self) private var account
     @Environment(HealthService.self) private var health
     @Environment(AppChrome.self) private var chrome
-    @State private var chat: (any CoachTabModel)?
-    @AppStorage(CoachAgent.enabledKey) private var agentEnabled = true
+    @State private var chat: CoachAgent?
+    /// The chosen model can't run the coach.
+    @State private var needsOtherModel = false
     @State private var text = ""
     @State private var confirmClear = false
     @FocusState private var typing: Bool
@@ -23,6 +24,8 @@ struct CoachTabView: View {
                 } else if let chat {
                     conversation(chat)
                     inputBar(chat)
+                } else if needsOtherModel {
+                    otherModel
                 } else {
                     connecting
                 }
@@ -30,13 +33,13 @@ struct CoachTabView: View {
             .background(Theme.Palette.background)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task(id: "\(account.isSignedIn)|\(account.activeModel)|\(agentEnabled)") {
+        .task(id: "\(account.isSignedIn)|\(account.activeModel)") {
             await chooseCoach()
             sendPendingRequest()
         }
         .onChange(of: chrome.coachRequest) { sendPendingRequest() }
         // Workout turns are saved by the workout screen's coach: show them here too.
-        .onAppear { (chat as? CoachAgent)?.reload() }
+        .onAppear { chat?.reload() }
         .confirmationDialog("Clear the conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear conversation", role: .destructive) { chat?.clear() }
         } message: {
@@ -44,20 +47,18 @@ struct CoachTabView: View {
         }
     }
 
-    /// The agent coach for models that passed the tool probe (checked once per model), the
-    /// basic coach otherwise.
+    /// Starts the coach once the model has passed the tool probe (checked once per model).
     private func chooseCoach() async {
         guard account.isSignedIn else { chat = nil; return }
         let slug = account.activeModel
-        if agentEnabled, ToolSupportProbe.cached(for: slug) == .unknown {
-            await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, mode: "probe", model: slug), slug: slug)
+        if ToolSupportProbe.cached(for: slug) == .unknown {
+            await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, model: slug), slug: slug)
         }
-        if CoachAgent.isAvailable(for: slug) {
-            if !(chat is CoachAgent) {
-                chat = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "chat"), health: health)
-            }
-        } else if !(chat is CoachChat) {
-            chat = CoachChat(context: context, model: ChatGPTResponses(account: account, mode: "chat"))
+        needsOtherModel = ToolSupportProbe.cached(for: slug) == .unsupported
+        if !CoachAgent.isAvailable(for: slug) {
+            chat = nil
+        } else if chat == nil {
+            chat = CoachAgent(context: context, model: ChatGPTResponses(account: account), health: health)
         }
     }
 
@@ -134,7 +135,28 @@ struct CoachTabView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func conversation(_ chat: any CoachTabModel) -> some View {
+    private var otherModel: some View {
+        VStack(spacing: Theme.Spacing.m) {
+            CoachAvatar(size: 48)
+            Text("Pick another model to use the coach").font(Theme.Typography.heading).multilineTextAlignment(.center)
+            Text("The model you chose can't look things up in your journal.")
+                .font(Theme.Typography.body).foregroundStyle(Theme.Palette.mute).multilineTextAlignment(.center)
+            Button("Open Settings") { chrome.showSettings = true }.buttonStyle(PrimaryButtonStyle.signal)
+        }
+        .padding(Theme.Spacing.xxl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Openers shown before the first message.
+    private static let starterTexts = [
+        "Plan my week.",
+        "How's my week looking?",
+        "Am I ready to go heavier on the press?",
+        "I slept badly, should I still train?",
+        "What should I eat after training?",
+    ]
+
+    private func conversation(_ chat: CoachAgent) -> some View {
         let lastUser = chat.messages.last { $0.role == .user }?.id
         let streamingID = chat.isWaiting ? chat.messages.last.flatMap { $0.role == .coach ? $0.id : nil } : nil
         return ScrollViewReader { proxy in
@@ -155,9 +177,6 @@ struct CoachTabView: View {
                                 .buttonStyle(GhostButtonStyle())
                         }
                     }
-                    if let last = chat.messages.last, last.role == .coach, !last.quickReplies.isEmpty, !chat.isWaiting {
-                        chips(last.quickReplies, chat: chat)
-                    }
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.horizontal, Theme.Spacing.l)
@@ -174,14 +193,14 @@ struct CoachTabView: View {
         }
     }
 
-    private func starters(_ chat: any CoachTabModel) -> some View {
+    private func starters(_ chat: CoachAgent) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HStack(alignment: .top, spacing: Theme.Spacing.m) {
                 CoachAvatar(size: 28)
                 Text(chat.intro).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
             Text("Try").overline().padding(.top, Theme.Spacing.s)
-            ForEach(CoachChatPrompt.starters, id: \.self) { starter in
+            ForEach(Self.starterTexts, id: \.self) { starter in
                 Button { send(starter, chat: chat) } label: {
                     HStack {
                         Text(starter).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink)
@@ -198,23 +217,7 @@ struct CoachTabView: View {
         }
     }
 
-    private func chips(_ replies: [String], chat: any CoachTabModel) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.s) {
-                ForEach(replies, id: \.self) { reply in
-                    Button(reply) { send(reply, chat: chat) }
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Palette.ink)
-                        .lineLimit(1)
-                        .padding(.horizontal, Theme.Spacing.m)
-                        .frame(minHeight: 36)
-                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.Palette.line))
-                }
-            }
-        }
-    }
-
-    private func inputBar(_ chat: any CoachTabModel) -> some View {
+    private func inputBar(_ chat: CoachAgent) -> some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
             TextField("Message your coach", text: $text, axis: .vertical)
                 .lineLimit(1...5)
@@ -245,15 +248,11 @@ struct CoachTabView: View {
         guard let request = chrome.coachRequest, let chat, !chat.isWaiting else { return }
         chrome.coachRequest = nil
         Task {
-            if let agent = chat as? CoachAgent {
-                await agent.send(request.text, recovery: health.recovery, mode: request.mode)
-            } else {
-                await chat.send(request.text, recovery: health.recovery)
-            }
+            await chat.send(request.text, recovery: health.recovery, mode: request.mode)
         }
     }
 
-    private func send(_ message: String, chat: any CoachTabModel) {
+    private func send(_ message: String, chat: CoachAgent) {
         let m = message
         text = ""
         Task { await chat.send(m, recovery: health.recovery) }
@@ -265,10 +264,10 @@ struct CoachTabView: View {
 }
 
 /// One message. The user's in a grey bubble on the right; the coach's as plain text under its
-/// mark, with a cursor while it streams, then any proposal cards and suggestions.
+/// mark, with a cursor while it streams, then any proposal cards.
 struct CoachChatBubble: View {
     let message: CoachChatMessage
-    let chat: any CoachTabModel
+    let chat: CoachAgent
     var isStreaming = false
 
     var body: some View {
@@ -303,16 +302,6 @@ struct CoachChatBubble: View {
                 }
                 ForEach(chat.proposals(for: message), id: \.id) { p in
                     ProposalCard(proposal: p, chat: chat)
-                }
-                ForEach(Array(message.suggestions.enumerated()), id: \.offset) { i, s in
-                    if let done = message.applied[i] {
-                        Label(done, systemImage: "checkmark").font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.Palette.success)
-                    } else {
-                        Button(s.label) { chat.apply(messageID: message.id, index: i) }
-                            .buttonStyle(i == 0 ? AnyButtonStyle(PrimaryButtonStyle.signal) : AnyButtonStyle(GhostButtonStyle()))
-                            .disabled(!chat.canApply(s))
-                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

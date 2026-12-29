@@ -51,49 +51,12 @@ extension Journal {
                             reason: reason, coachRequestID: coachRequestID, why: why, proposalID: proposalID)
     }
 
-    /// Back to the planned exercise for today, with the plan's targets on sets still to do.
-    func undoSwap(_ entry: ExerciseEntry, coachRequestID: UUID?) {
-        guard entry.isSwapped, let planned = entry.plannedExercise else { return }
-        let before = ["exercise": entry.performedExercise?.key ?? "", "swapScope": entry.swapScopeRaw]
-        entry.performedExercise = planned
-        entry.swapScope = .none
-        let open = entry.workingSets.filter { $0.status == .toDo }
-        for set in open {
-            set.targetLoadKg = set.plannedLoadKg
-            set.targetReps = set.plannedReps
-        }
-        record(.undoSwap, actor: .coach, targets: [entry.id] + open.map(\.id), session: entry.session,
-               before: before, after: ["exercise": planned.key, "swapScope": SwapScope.none.rawValue],
-               scope: .today, reason: "Back to the original", coachRequestID: coachRequestID)
-    }
-
     func extendRest(_ entry: ExerciseEntry, by seconds: Int, coachRequestID: UUID?) {
         let before = entry.restSeconds
         entry.restSeconds += seconds
         record(.extendRest, actor: .coach, targets: [entry.id], session: entry.session,
                before: ["restSeconds": String(before)], after: ["restSeconds": String(entry.restSeconds)],
                scope: .today, reason: "Rest \(seconds) seconds longer", coachRequestID: coachRequestID)
-    }
-
-    /// Keep this many working sets per exercise; the rest still to do are skipped as short on time.
-    func shorten(_ keeps: [(entry: ExerciseEntry, keep: Int)], reason: String, coachRequestID: UUID?) {
-        var skipped: [WorkoutSet] = []
-        for (entry, keep) in keeps {
-            for set in entry.workingSets where set.index > keep && set.status == .toDo {
-                skipped.append(set)
-            }
-            if keep == 0 {
-                skipped += entry.orderedSets.filter { $0.setType == .warmUp && $0.status == .toDo }
-            }
-        }
-        guard let session = keeps.first?.entry.session, !skipped.isEmpty else { return }
-        for set in skipped {
-            set.status = .skipped
-            set.skipReason = .shortOnTime
-        }
-        record(.shortenSession, actor: .coach, targets: skipped.map(\.id), session: session,
-               after: ["skippedSets": String(skipped.count)], scope: .today,
-               reason: reason.isEmpty ? SkipReason.shortOnTime.label : reason, coachRequestID: coachRequestID)
     }
 
     /// Pain: skip what's left of the exercise and add a restriction that blocks loading it
@@ -117,29 +80,19 @@ extension Journal {
                after: after, scope: .todayAndFuture, reason: reason, coachRequestID: coachRequestID)
     }
 
-    func addReminder(day: Date, text: String, session: Session?, coachRequestID: UUID?) {
-        let reminder = CoachReminder(day: day, text: text, createdAt: now())
-        context.insert(reminder)
-        record(.setReminder, actor: .coach, targets: [reminder.id], session: session,
-               after: ["day": ISO8601DateFormatter().string(from: reminder.day), "text": text],
-               scope: .none, reason: text, coachRequestID: coachRequestID)
-    }
-
-    /// Moves a planned session to another day, keeping its time of day. Done and in-progress
-    /// sessions stay where they happened. The user can also move a missed one, which plans it again.
+    /// Moves a planned session (a missed one too) to today or later, keeping its time of day. Done and
+    /// in-progress sessions stay where they happened. Nil when it can't move.
     @discardableResult
-    func moveSession(_ session: Session, to day: Date, actor: ChangeActor, reason: String, coachRequestID: UUID? = nil) -> Bool {
-        guard session.status == .planned || (session.status == .missed && actor == .user) else { return false }
+    func moveSession(_ session: Session, to day: Date, actor: ChangeActor, reason: String = "",
+                     why: CoachReason? = nil, proposalID: UUID? = nil) -> ChangeRecord? {
         let cal = JournalCalendar.calendar
         let target = cal.startOfDay(for: day)
-        guard target >= cal.startOfDay(for: now()) else { return false }
+        guard session.status == .planned, target >= cal.startOfDay(for: now()) else { return nil }
         let offset = session.date.timeIntervalSince(cal.startOfDay(for: session.date))
         let before = ISO8601DateFormatter().string(from: session.date)
         session.date = target.addingTimeInterval(offset)
-        session.status = .planned
-        record(.moveSession, actor: actor, targets: [session.id], session: session,
-               before: ["date": before], after: ["date": ISO8601DateFormatter().string(from: session.date)],
-               scope: .none, reason: reason, coachRequestID: coachRequestID)
-        return true
+        return insertRecord(.moveSession, actor: actor, targets: [session.id], session: session,
+                            before: ["date": before], after: ["date": ISO8601DateFormatter().string(from: session.date)],
+                            scope: .none, reason: reason, why: why, proposalID: proposalID)
     }
 }

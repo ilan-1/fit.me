@@ -53,7 +53,7 @@ struct CoachRoadmapTools {
             [
                 "ref": .string(Journal.goalRef(o)), "statement": .string(o.statement), "kind": .string(o.kindRaw),
                 "progress": .string(GoalProgress.of(o, streak: streak, context: context).caption),
-                "review_date": .string(CoachReadTools.ymd.string(from: o.reviewDate)),
+                "review_date": .string(JournalCalendar.ymd.string(from: o.reviewDate)),
             ]
         }
         let r = roadmap
@@ -74,14 +74,14 @@ struct CoachRoadmapTools {
                 "current": fmt(current?.value), "current_value": current.map { .number($0.value) } ?? .null,
                 "current_ref": current.map { .string($0.ref) } ?? .null,
                 "end_value": fmt(final), "goal_reached": .bool(reached),
-                "review_date": .string(CoachReadTools.ymd.string(from: g.reviewDate)),
+                "review_date": .string(JournalCalendar.ymd.string(from: g.reviewDate)),
             ],
             "roadmap": cps.isEmpty ? JSONValue.null : JSONValue.object([
-                "start": .string(CoachReadTools.ymd.string(from: cps[0].roadmapStart)),
+                "start": .string(JournalCalendar.ymd.string(from: cps[0].roadmapStart)),
                 "checkpoints": .array(cps.map { c -> JSONValue in
                     [
                         "ref": .string("cp:\(c.week)"), "week": .number(Double(c.week)),
-                        "due": .string(CoachReadTools.ymd.string(from: c.dueDate)),
+                        "due": .string(JournalCalendar.ymd.string(from: c.dueDate)),
                         "target": .string(GoalRoadmap.format(c.target, m)), "target_value": .number(c.target),
                         "set_from": .string(GoalRoadmap.format(c.fromValue, m)),
                         "outcome": .string(r.outcome(c, goal: g).rawValue),

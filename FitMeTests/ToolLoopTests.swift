@@ -246,48 +246,22 @@ final class ToolLoopTests: XCTestCase {
 
     // MARK: Usage log
 
-    func testUsageLogRecordsAndFilters() throws {
-        let log = CoachUsageLog(inMemory: true)
+    func testUsageLogRecordsOnlyForAScenario() throws {
+        let log = CoachUsageLog()
         let turn = ResponseTurn(text: "", items: [], toolCalls: [ToolCall(callID: "c", name: "n", arguments: "{}")],
                                 usage: ResponseUsage(inputTokens: 900, cachedTokens: 512, outputTokens: 30, reasoningTokens: 8),
                                 firstOutputMs: 400, totalMs: 1200)
-        log.record(mode: "lab", model: "gpt-test", turn: turn)
+        log.record(model: "gpt-test", turn: turn)
         log.scenarioID = "probe-one-tool"
-        log.record(mode: "probe", model: "gpt-test", turn: turn)
+        log.record(model: "gpt-test", turn: turn)
         // A turn without usage is not recorded.
-        log.record(mode: "lab", model: "gpt-test", turn: ResponseTurn(text: "", items: [], toolCalls: [], usage: nil))
+        log.record(model: "gpt-test", turn: ResponseTurn(text: "", items: [], toolCalls: [], usage: nil))
 
-        XCTAssertEqual(log.sinceLaunch.count, 2)
-        XCTAssertEqual(log.recent().count, 2)
-        XCTAssertEqual(log.recent(mode: "lab").count, 1)
         let tagged = log.records(scenarioID: "probe-one-tool")
         XCTAssertEqual(tagged.count, 1)
         XCTAssertEqual(tagged.first?.usage, turn.usage)
         XCTAssertEqual(tagged.first?.toolCalls, 1)
         XCTAssertEqual(tagged.first?.latencyMs, 1200)
         XCTAssertEqual(tagged.first?.firstOutputMs, 400)
-    }
-
-    // MARK: Lab tools
-
-    func testLabToolsReadTheJournal() async throws {
-        let schema = Schema(JournalSchema.models)
-        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
-        let context = container.mainContext
-        SampleData.seed(context)
-        try context.save()
-        let tools = CoachLabTools.tools(context: context)
-        XCTAssertEqual(tools.map(\.spec.name), ["get_local_time", "count_sessions"])
-
-        let time = try await tools[0].run(ToolCall(callID: "t", name: "get_local_time", arguments: "{}"))
-        XCTAssertNotNil(JSONValue.parse(time)?["weekday"]?.stringValue)
-
-        let count = try await tools[1].run(ToolCall(callID: "c", name: "count_sessions", arguments: #"{"days":30}"#))
-        let parsed = try XCTUnwrap(JSONValue.parse(count))
-        XCTAssertEqual(parsed["days"]?.intValue, 30)
-        let finished = Journal(context: context).allSessions().filter {
-            $0.status.isFinished && !$0.isHidden && $0.date >= Calendar.current.date(byAdding: .day, value: -30, to: Calendar.current.startOfDay(for: .now))!
-        }.count
-        XCTAssertEqual(parsed["finished"]?.intValue, finished)
     }
 }

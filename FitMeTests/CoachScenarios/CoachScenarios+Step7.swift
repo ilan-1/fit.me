@@ -12,7 +12,7 @@ extension CoachScenarioCatalog {
         f.base(goal: goal ?? f.goal("Bench press 85 kg × 5", key: "barbell_bench_press", load: 85, reps: 5, reviewInWeeks: 10))
         for back in (0..<weeks).reversed() {
             let i = Double(weeks - 1 - back)
-            let status: SessionStatus = back < missedWeeks ? .missed : .done
+            let status: SessionStatus = back < missedWeeks ? .planned : .done
             let benchStalled = back < benchStallsLast
             let bench = benchStalled ? 60 + Double(weeks - 1 - benchStallsLast) * 2.5 : 60 + i * 2.5
             let squatStalled = back < squatStallsLast
@@ -56,7 +56,7 @@ extension CoachScenarioCatalog {
 
     /// Two saved routines with their own warm-up, cardio and stretches; the last one also a plank.
     static func seedRoutines(_ f: ScenarioFixture) {
-        typealias Item = WorkoutDraftItem
+        typealias Item = WorkoutItem
         func timed(_ key: String, _ sec: Int, _ b: SessionBlock) -> Item { Item(exerciseKey: key, sets: [.init(loadKg: 0, reps: 0, seconds: sec)], block: b) }
         func drill(_ key: String) -> Item { Item(exerciseKey: key, sets: [.init(loadKg: 0, reps: 10)], block: .preWorkout) }
         func lift(_ key: String, _ kg: Double, _ reps: Int) -> Item {

@@ -12,7 +12,7 @@ struct WorkoutBuilderView: View {
     var routine: Routine?
     /// What to start from (a routine scheduled from Plan, or "Repeat" on a finished workout).
     var startTitle = ""
-    var startItems: [WorkoutDraftItem] = []
+    var startItems: [WorkoutItem] = []
     var startDate: Date?
     var onSaved: (Session) -> Void = { _ in }
 
@@ -25,7 +25,7 @@ struct WorkoutBuilderView: View {
     @State private var date = Date.now
     @State private var minutes = 45
     @State private var effort = 0
-    @State private var items: [WorkoutDraftItem] = []
+    @State private var items: [WorkoutItem] = []
     @State private var picking = false
     @State private var reordering = false
     @State private var alsoSaveRoutine = false
@@ -121,7 +121,7 @@ struct WorkoutBuilderView: View {
         loaded = true
         if let routine {
             title = routine.name
-            items = journal.placed(routine.items)
+            items = journal.items(of: routine)
             minutes = routine.plannedMinutes
         } else {
             title = startTitle
@@ -173,7 +173,7 @@ struct WorkoutBuilderView: View {
         .card()
     }
 
-    private func itemCard(_ item: Binding<WorkoutDraftItem>) -> some View {
+    private func itemCard(_ item: Binding<WorkoutItem>) -> some View {
         let exercise = byKey[item.wrappedValue.exerciseKey]
         let bodyweight = exercise?.isBodyweight ?? false
         let kind = exercise?.kind ?? .strength
@@ -210,7 +210,7 @@ struct WorkoutBuilderView: View {
                     .accessibilityLabel("Remove \(exercise?.name ?? "exercise")")
             }
             HStack {
-                Text(kind == .strength ? "Set" : "Round").frame(width: 44, alignment: .leading)
+                Text(kind == .strength ? "Set" : "Round").lineLimit(1).minimumScaleFactor(0.7).frame(width: 44, alignment: .leading)
                 if timed {
                     Text(kind == .cardio ? "Minutes" : "Seconds").frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -267,7 +267,7 @@ struct WorkoutBuilderView: View {
     }
 
     /// The part of the workout this exercise is in; tap to move it, for example a bike to the warm-up.
-    private func blockMenu(_ item: Binding<WorkoutDraftItem>, kind: ExerciseKind, detail: String) -> some View {
+    private func blockMenu(_ item: Binding<WorkoutItem>, kind: ExerciseKind, detail: String) -> some View {
         let block = item.wrappedValue.block ?? kind.defaultBlock
         return Menu {
             Picker("Part of the workout", selection: Binding(get: { block }, set: { item.wrappedValue.block = $0 })) {
@@ -284,7 +284,7 @@ struct WorkoutBuilderView: View {
     }
 
     /// "W1", "W2" for warm-ups, then 1, 2, 3 for the rest.
-    private func label(_ set: WorkoutDraftItem.Set, in item: WorkoutDraftItem) -> String {
+    private func label(_ set: WorkoutItem.Set, in item: WorkoutItem) -> String {
         let same = item.sets.filter { $0.isWarmUp == set.isWarmUp }
         let n = (same.firstIndex { $0.id == set.id } ?? 0) + 1
         return set.isWarmUp ? "W\(n)" : "\(n)"
@@ -334,7 +334,7 @@ struct WorkoutBuilderView: View {
 
 /// Drag the exercises into a new order.
 struct ReorderSheet: View {
-    @Binding var items: [WorkoutDraftItem]
+    @Binding var items: [WorkoutItem]
     let names: [String: String]
     @Environment(\.dismiss) private var dismiss
 

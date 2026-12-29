@@ -563,16 +563,15 @@ struct WorkoutView: View {
             rest(until: end, length: max(restLength, end.timeIntervalSinceNow))
         }
         guard agent == nil, account.isSignedIn, CoachAgent.isAvailable(for: account.activeModel) else { return }
-        agent = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "workout"), health: health)
+        agent = CoachAgent(context: context, model: ChatGPTResponses(account: account), health: health)
     }
 
     /// The model check normally runs when the Coach tab opens; a workout started first runs it
     /// here, so the in-workout coach turns on without a visit to the Coach tab.
     private func checkCoachModel() async {
         let slug = account.activeModel
-        let on = UserDefaults.standard.object(forKey: CoachAgent.enabledKey) as? Bool ?? true
-        guard agent == nil, account.isSignedIn, on, ToolSupportProbe.cached(for: slug) == .unknown else { return }
-        await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, mode: "probe", model: slug), slug: slug)
+        guard agent == nil, account.isSignedIn, ToolSupportProbe.cached(for: slug) == .unknown else { return }
+        await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, model: slug), slug: slug)
         setUpCoach()
     }
 

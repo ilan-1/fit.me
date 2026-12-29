@@ -52,9 +52,9 @@ struct GoalRoadmap {
                 ?? bestE1RM(key, from: .distantPast, to: now)
         case "body_mass_kg":
             // Apple Health first, else what the user logged in fit.me (or the profile weight).
-            return (health?.bodyMassKg ?? journal.latestBody(fat: false)).map { ($0, "r:" + CoachReadTools.ymd.string(from: today)) }
+            return (health?.bodyMassKg ?? journal.latestBody(fat: false)).map { ($0, "r:" + JournalCalendar.ymd.string(from: today)) }
         case "body_fat_pct":
-            return (health?.bodyFatPercent ?? journal.latestBody(fat: true)).map { ($0, "r:" + CoachReadTools.ymd.string(from: today)) }
+            return (health?.bodyFatPercent ?? journal.latestBody(fat: true)).map { ($0, "r:" + JournalCalendar.ymd.string(from: today)) }
         default:
             let start = cal.date(byAdding: .day, value: -28, to: today)!
             let done = journal.sessions(from: start, to: today).filter { $0.kind == .gym && $0.status.isFinished && !$0.isHidden }
@@ -82,7 +82,7 @@ struct GoalRoadmap {
         for s in sessions {
             for sample in s.samples where sample.exerciseKey == key && sample.counts {
                 guard let e = Metrics.epley(loadKg: sample.loadKg, reps: sample.reps) else { continue }
-                if e > (best?.0 ?? 0) { best = (e, "h:\(key):\(CoachReadTools.ymd.string(from: s.date))") }
+                if e > (best?.0 ?? 0) { best = (e, "h:\(key):\(JournalCalendar.ymd.string(from: s.date))") }
             }
         }
         return best.map { (($0.0 * 10).rounded() / 10, $0.1) }

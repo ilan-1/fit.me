@@ -50,14 +50,17 @@ final class CoachWeekTests: XCTestCase {
                          ref: String) -> JSONValue {
         let ex = lifts.enumerated().map { i, l -> JSONValue in
             [
-                "key": .string(l.key), "rest_seconds": 120,
-                "warm_up": i == 0 ? [["load_kg": .number((l.load * 0.6 / 2.5).rounded() * 2.5), "reps": 8]] : [],
-                "working": .array((0..<l.sets).map { _ in ["load_kg": .number(l.load), "reps": .number(Double(l.reps))] }),
-                "reason": l.reason,
+                "key": .string(l.key), "part": "main", "rest_seconds": 120, "reason": l.reason,
+                "sets": .array((i == 0 ? [set((l.load * 0.6 / 2.5).rounded() * 2.5, 8, warmUp: true)] : []) + [set(l.load, l.reps, count: l.sets)]),
             ]
         }
         return ["date": .string(date), "title": .string(title), "summary": "Main lifts.", "reason": reason(ref),
-                "pre_workout": [], "exercises": .array(ex), "cardio": [], "post_workout": []]
+                "exercises": .array(ex)]
+    }
+
+    private func set(_ load: Double, _ reps: Int, count: Int = 1, seconds: Int? = nil, warmUp: Bool = false) -> JSONValue {
+        ["count": .number(Double(count)), "load_kg": .number(load), "reps": .number(Double(reps)),
+         "seconds": seconds.map { .number(Double($0)) } ?? .null, "warm_up": .bool(warmUp)]
     }
 
     /// A full week that follows the engine.
@@ -89,21 +92,21 @@ final class CoachWeekTests: XCTestCase {
         CoachScenarioCatalog.trainingBlock(fixture(), weeks: 3)
         let cal = JournalCalendar.calendar
         let (r, p) = tools(ledger: TurnLedger()).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: r), "2026-12-07")
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p), nextMonday)
+        XCTAssertEqual(JournalCalendar.ymd.string(from: r), "2026-12-07")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p), nextMonday)
         let monday = cal.date(byAdding: .day, value: 2, to: now)!
         let (r2, p2) = tools(ledger: TurnLedger(), at: monday).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: r2), "2026-12-07")
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p2), nextMonday)
+        XCTAssertEqual(JournalCalendar.ymd.string(from: r2), "2026-12-07")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p2), nextMonday)
     }
 
     func testNewUserPlansThisWeekUntilFriday() {
         let cal = JournalCalendar.calendar
         let wednesday = cal.date(byAdding: .day, value: -3, to: now)!   // 9 December
         let (_, p) = tools(ledger: TurnLedger(), at: wednesday).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p), "2026-12-07", "nothing trained yet: start this week")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p), "2026-12-07", "nothing trained yet: start this week")
         let (_, p2) = tools(ledger: TurnLedger()).weeks()
-        XCTAssertEqual(CoachReadTools.ymd.string(from: p2), nextMonday, "Saturday is too late in the week")
+        XCTAssertEqual(JournalCalendar.ymd.string(from: p2), nextMonday, "Saturday is too late in the week")
     }
 
     func testReviewCountsTheWeekAndGivesEngineTargets() async throws {
@@ -150,7 +153,7 @@ final class CoachWeekTests: XCTestCase {
     func testWeekFollowingTheEngineIsProposedThenAppliedAndUndone() async throws {
         let f = fixture()
         CoachScenarioCatalog.trainingBlock(f, weeks: 4)
-        let old = f.session(CoachReadTools.ymd.date(from: nextMonday)!, "Old plan",
+        let old = f.session(JournalCalendar.ymd.date(from: nextMonday)!, "Old plan",
                             [CoachScenarioCatalog.lift("barbell_bench_press", 60, [5, 5, 5], target: 5)], status: .planned)
         f.save()
         let ledger = TurnLedger()
@@ -168,7 +171,7 @@ final class CoachWeekTests: XCTestCase {
 
         actions.apply(p, ids: nil)
         let journal = Journal(context: context, now: { self.now })
-        let start = CoachReadTools.ymd.date(from: nextMonday)!
+        let start = JournalCalendar.ymd.date(from: nextMonday)!
         let end = JournalCalendar.calendar.date(byAdding: .day, value: 7, to: start)!
         var planned = journal.sessions(from: start, to: end).filter { !$0.isHidden }
         XCTAssertEqual(planned.count, 3)
@@ -225,12 +228,12 @@ final class CoachWeekTests: XCTestCase {
     func testASessionFromARoutineKeepsItsWarmUpCardioStretchesAndPlank() async throws {
         CoachScenarioCatalog.trainingBlock(fixture(), weeks: 4)
         let journal = Journal(context: context, now: { self.now })
-        func timed(_ key: String, _ sec: Int) -> WorkoutDraftItem { .init(exerciseKey: key, sets: [.init(loadKg: 0, reps: 0, seconds: sec)]) }
-        func move(_ key: String) -> WorkoutDraftItem { .init(exerciseKey: key, sets: [.init(loadKg: 0, reps: 10)]) }
+        func timed(_ key: String, _ sec: Int) -> WorkoutItem { .init(exerciseKey: key, sets: [.init(loadKg: 0, reps: 0, seconds: sec)]) }
+        func move(_ key: String) -> WorkoutItem { .init(exerciseKey: key, sets: [.init(loadKg: 0, reps: 10)]) }
         // Seven warm-up moves, some of them strength exercises, as a real routine has.
         let warm = [timed("stationary_bike", 300), move("leg_swing_front"), move("leg_swing_side"), move("hip_90_90_switch"),
                     move("ankle_rock"), move("bodyweight_squat"), move("glute_bridge")]
-        let squat = WorkoutDraftItem(exerciseKey: "barbell_back_squat", sets: [.init(loadKg: 40, reps: 5, isWarmUp: true), .init(loadKg: 87.5, reps: 5)])
+        let squat = WorkoutItem(exerciseKey: "barbell_back_squat", sets: [.init(loadKg: 40, reps: 5, isWarmUp: true), .init(loadKg: 60, reps: 5)])
         let items = warm + [squat, timed("side_plank", 60), timed("stationary_bike", 900), timed("standing_quad_stretch", 60), timed("calf_wall_stretch", 60)]
         let routine = try journal.saveRoutine(name: "Lower", items: items, minutes: 75)
 
@@ -238,28 +241,46 @@ final class CoachWeekTests: XCTestCase {
         let t = tools(ledger: ledger)
         let out = await review(t, ledger)
         let row = try XCTUnwrap(out["plan_week"]?["routines"]?.arrayValue?.first)
-        XCTAssertEqual(row["warm_up"]?.arrayValue?.count, 7)
-        XCTAssertEqual(row["cardio"]?.arrayValue?.count, 1)
+        let parts = row["exercises"]?.arrayValue ?? []
+        XCTAssertEqual(parts.filter { $0["part"]?.stringValue == "warm_up" }.count, 7)
+        XCTAssertEqual(parts.filter { $0["part"]?.stringValue == "cardio" }.count, 1)
+        let squatRow = try XCTUnwrap(parts.first { $0["key"]?.stringValue == "barbell_back_squat" })
+        XCTAssertEqual(squatRow["sets"]?.arrayValue?.last?["load_kg"]?.doubleValue, 87.5, "last workout's weight, not the saved one")
 
         let squatTarget = try XCTUnwrap(engine(out)["barbell_back_squat"])
         let result = try t.propose(one(out) { s in
             s["routine"] = .string(CoachWeekTools.ref(routine))
             s["exercises"] = [
-                ["key": "barbell_back_squat", "rest_seconds": 120, "warm_up": [["load_kg": 40, "reps": 5, "seconds": .null]],
-                 "working": [["load_kg": .number(squatTarget.0), "reps": .number(Double(squatTarget.1)), "seconds": .null]], "reason": .null],
-                ["key": "side_plank", "rest_seconds": 60, "warm_up": [], "working": [["load_kg": 0, "reps": 0, "seconds": 60]], "reason": .null],
+                ["key": "barbell_back_squat", "part": "main", "rest_seconds": 120, "reason": .null,
+                 "sets": [set(40, 5, warmUp: true), set(squatTarget.0, squatTarget.1)]],
+                ["key": "side_plank", "part": "main", "rest_seconds": 60, "sets": [set(0, 0, seconds: 60)], "reason": .null],
             ]
         })
         XCTAssertEqual(result["accepted"]?.arrayValue?.count, 1, rejected(result))
         let actions = ProposalActions(context: context, now: { self.now })
         actions.apply(try XCTUnwrap(actions.proposals(turn: t.turnID).last), ids: nil)
-        let start = CoachReadTools.ymd.date(from: nextMonday)!
+        let start = JournalCalendar.ymd.date(from: nextMonday)!
         let s = try XCTUnwrap(journal.sessions(from: start, to: start.addingTimeInterval(86_400)).first { !$0.isHidden })
         XCTAssertEqual(s.entries(in: .preWorkout).map { $0.performedExercise?.key }, warm.map(\.exerciseKey))
         XCTAssertEqual(s.cardioMinutes, 15)
         XCTAssertEqual(s.entries(in: .postWorkout).map { $0.performedExercise?.key }, ["standing_quad_stretch", "calf_wall_stretch"])
         XCTAssertEqual(s.entries(in: .main).last?.workingSets.first?.targetSeconds, 60)
         XCTAssertEqual(s.plannedDurationMin, 75)
+    }
+
+    func testTheFirstLiftGetsAWarmUpSetWhenTheCoachLeavesItOut() async throws {
+        CoachScenarioCatalog.trainingBlock(fixture(), weeks: 4)
+        let ledger = TurnLedger()
+        let t = tools(ledger: ledger)
+        let out = await review(t, ledger)
+        let bench = try XCTUnwrap(engine(out)["barbell_bench_press"])
+        let result = try t.propose(one(out) { s in
+            s["exercises"] = [["key": "barbell_bench_press", "part": "main", "rest_seconds": 120, "reason": .null,
+                               "sets": [set(bench.0, bench.1, count: bench.2)]]]
+        })
+        XCTAssertEqual(result["accepted"]?.arrayValue?.count, 1, rejected(result))
+        let p = try XCTUnwrap(ProposalActions(context: context, now: { self.now }).proposals(turn: t.turnID).last)
+        XCTAssertEqual(p.changes.first?.weekSession?.session.lifts.first?.warmUps.map(\.loadKg), [35], "about half of 70 kg")
     }
 
     func testDefaultStretchesMatchTheMusclesTrained() {
@@ -270,7 +291,7 @@ final class CoachWeekTests: XCTestCase {
             let d = t.warmUpAndCoolDown(for: lifts, available: Set(ExerciseCatalogVocabulary.equipment), restricted: [])
             XCTAssertEqual(d.pre.count, 3)
             XCTAssertEqual(d.post.count, 3)
-            return Set((d.pre + d.post).compactMap { catalog[$0.key]?.muscleGroup })
+            return Set((d.pre + d.post).compactMap { catalog[$0.exerciseKey]?.muscleGroup })
         }
         let legs: Set<MuscleGroup> = [.quads, .hamstrings, .glutes, .calves, .fullBody]
         XCTAssertTrue(muscles(["barbell_back_squat", "barbell_rdl", "seated_calf_raise"]).isSubset(of: legs))
@@ -285,13 +306,14 @@ final class CoachWeekTests: XCTestCase {
         var args = week(out)
         if case .object(var o) = args, var sessions = o["sessions"]?.arrayValue, case .object(var s0) = sessions[0],
            var ex = s0["exercises"]?.arrayValue, case .object(var e0) = ex[0] {
-            e0["warm_up"] = [["load_kg": 20, "reps": 10], ["load_kg": 40, "reps": 5], ["load_kg": 50, "reps": 3], ["load_kg": 60, "reps": 2]]
+            e0["sets"] = .array([set(20, 10, warmUp: true), set(40, 5, warmUp: true), set(50, 3, warmUp: true), set(60, 2, warmUp: true)]
+                + (e0["sets"]?.arrayValue ?? []).dropFirst())
             ex[0] = .object(e0); s0["exercises"] = .array(ex); sessions[0] = .object(s0); o["sessions"] = .array(sessions); args = .object(o)
         }
         let result = try t.propose(args)
         XCTAssertEqual(result["accepted"]?.arrayValue?.count, 3, rejected(result))
         let p = try XCTUnwrap(ProposalActions(context: context, now: { self.now }).proposals(turn: t.turnID).last)
-        XCTAssertEqual(p.changes.first?.weekSession?.session.exercises.first?.warmUp.map(\.loadKg), [40, 50, 60])
+        XCTAssertEqual(p.changes.first?.weekSession?.session.lifts.first?.warmUps.map(\.loadKg), [40, 50, 60])
     }
 
     func testDeloadWeekMustBeLighter() async throws {
@@ -361,6 +383,11 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertEqual(try memory.forget(["ref": .string(ref)])["status"]?.stringValue, "forgotten")
         XCTAssertNil(memory.block())
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<CoachMemoryFact>()), 1, "kept, just inactive")
+        let day = JournalCalendar.ymd.string(from: now)
+        _ = try memory.remember(["fact": "Travelling with no gym nearby.", "category": "schedule", "until": .string(day)])
+        XCTAssertNotNil(memory.block(), "true to the end of its last day")
+        let tomorrow = CoachMemory(context: context, now: { self.now.addingTimeInterval(86_400) })
+        XCTAssertNil(tomorrow.block(), "then it is no longer sent")
     }
 
     /// A model whose one-shot call returns a summary, recording what it was given.

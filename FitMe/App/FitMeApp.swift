@@ -18,7 +18,7 @@ struct FitMeApp: App {
         }
         // The catalog the coach plans from. New exercises are added on update; the user's data starts with onboarding.
         ExerciseCatalog.ensure(in: container.mainContext)
-        try? container.mainContext.save()
+        Journal(context: container.mainContext).tidyStoredData()
     }
 
     var body: some Scene {

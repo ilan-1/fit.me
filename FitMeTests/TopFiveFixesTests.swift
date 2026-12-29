@@ -19,14 +19,14 @@ final class TopFiveFixesTests: XCTestCase {
         ExerciseCatalog.ensure(in: context)
     }
 
-    private func press(warmUp: Bool = true) -> WorkoutDraftItem {
-        var sets: [WorkoutDraftItem.Set] = [.init(loadKg: 20, reps: 10), .init(loadKg: 20, reps: 10)]
+    private func press(warmUp: Bool = true) -> WorkoutItem {
+        var sets: [WorkoutItem.Set] = [.init(loadKg: 20, reps: 10), .init(loadKg: 20, reps: 10)]
         if warmUp { sets.insert(.init(loadKg: 10, reps: 8, isWarmUp: true), at: 0) }
-        return WorkoutDraftItem(exerciseKey: "db_bench_press", sets: sets)
+        return WorkoutItem(exerciseKey: "db_bench_press", sets: sets)
     }
 
-    private func bike(_ minutes: Int, _ block: SessionBlock? = nil) -> WorkoutDraftItem {
-        WorkoutDraftItem(exerciseKey: "stationary_bike", sets: [.init(loadKg: 0, reps: 0, seconds: minutes * 60)], block: block)
+    private func bike(_ minutes: Int, _ block: SessionBlock? = nil) -> WorkoutItem {
+        WorkoutItem(exerciseKey: "stationary_bike", sets: [.init(loadKg: 0, reps: 0, seconds: minutes * 60)], block: block)
     }
 
     private func planned(_ title: String = "Push", days: Int = 0) throws -> Session {
@@ -74,16 +74,15 @@ final class TopFiveFixesTests: XCTestCase {
 
     // MARK: Move and delete
 
-    func testTheUserCanMoveAMissedWorkoutButTheCoachCannot() throws {
+    func testAMissedWorkoutCanMoveToToday() throws {
         let s = try planned()
         s.date = cal.date(byAdding: .day, value: -3, to: cal.startOfDay(for: .now))!
-        s.status = .missed
-        XCTAssertFalse(journal.moveSession(s, to: .now, actor: .coach, reason: ""))
-        XCTAssertTrue(journal.moveSession(s, to: .now, actor: .user, reason: ""))
-        XCTAssertEqual(s.status, .planned)
+        XCTAssertTrue(s.isMissed())
+        XCTAssertNotNil(journal.moveSession(s, to: .now, actor: .user))
+        XCTAssertFalse(s.isMissed())
         XCTAssertTrue(cal.isDateInToday(s.date))
         journal.log(s.allSets[1], loadKg: 20, reps: 10)
-        XCTAssertFalse(journal.moveSession(s, to: .now, actor: .user, reason: ""), "a workout under way stays")
+        XCTAssertNil(journal.moveSession(s, to: .now, actor: .user), "a workout under way stays")
     }
 
     func testADeletedWorkoutLeavesHistoryRecordsAndTheWeek() throws {
@@ -121,7 +120,7 @@ final class TopFiveFixesTests: XCTestCase {
     // MARK: Routine sections
 
     func testSchedulingARoutineKeepsWarmUpsInTheWarmUp() throws {
-        var pull = WorkoutDraftItem(exerciseKey: "band_pull_apart", sets: [.init(loadKg: 0, reps: 15)])
+        var pull = WorkoutItem(exerciseKey: "band_pull_apart", sets: [.init(loadKg: 0, reps: 15)])
         pull.block = .preWorkout
         let made = try journal.planWorkout(title: "Upper", on: .now, minutes: 60, items: [bike(5, .preWorkout), pull, press(), bike(20)])
         XCTAssertEqual(made.orderedEntries.map(\.block), [.preWorkout, .preWorkout, .main, .cardio])
@@ -134,7 +133,7 @@ final class TopFiveFixesTests: XCTestCase {
     }
 
     func testARoutineWithoutSectionsIsFiledByOrder() throws {
-        let pull = WorkoutDraftItem(exerciseKey: "band_pull_apart", sets: [.init(loadKg: 0, reps: 15)])
+        let pull = WorkoutItem(exerciseKey: "band_pull_apart", sets: [.init(loadKg: 0, reps: 15)])
         let old = try journal.saveRoutine(name: "Upper B", items: [bike(5), pull, press(), bike(20)], minutes: 60)
         XCTAssertTrue(old.items.allSatisfy { $0.block == nil })
         let s = try journal.schedule(old, on: .now)
@@ -144,7 +143,7 @@ final class TopFiveFixesTests: XCTestCase {
 
     func testRoutinesSavedBeforeSectionsStillOpen() throws {
         let json = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","exerciseKey":"push_up","sets":[],"restSeconds":60}]"#
-        let items = try JSONDecoder().decode([WorkoutDraftItem].self, from: Data(json.utf8))
+        let items = try JSONDecoder().decode([WorkoutItem].self, from: Data(json.utf8))
         XCTAssertEqual(items.first?.restSeconds, 60)
         XCTAssertNil(items.first?.block)
     }
@@ -170,7 +169,7 @@ final class TopFiveFixesTests: XCTestCase {
         let sent = tools.profile().jsonText
         XCTAssertFalse(sent.contains("Robin"), sent)
         XCTAssertNil(tools.profile()["name"])
-        let day = CoachReadTools.ymd.string(from: .now)
+        let day = JournalCalendar.ymd.string(from: .now)
         let changes = try tools.changes(["from": .string(day), "to": .string(day), "limit": 50]).jsonText
         XCTAssertTrue(changes.contains("trains before work"), changes)
         XCTAssertFalse(changes.contains("Robin"), changes)
@@ -186,7 +185,7 @@ final class TopFiveFixesTests: XCTestCase {
         profile.aboutYou = "Robin, male" + before.aboutYou.dropFirst("Male".count)
         var after = before
         after.weightKg = 81
-        journal.applyOnboarding(after, previous: before)
+        journal.applyOnboarding(after)
         XCTAssertEqual(profile.aboutYou, after.aboutYou)
     }
 

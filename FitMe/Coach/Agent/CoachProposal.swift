@@ -122,7 +122,7 @@ struct WeekSessionSpec: Codable, Equatable {
     var weekStart: Date
     var phase: String
     var focus: String
-    var session: PlanProposal.SessionPart
+    var session: PlannedWorkout
     /// Why each lift's target is what it is, by exercise key (the engine's reason when it was followed).
     var exerciseReasons: [String: CoachReason] = [:]
     /// The last done top working load per lift, for the card ("was 80 kg").
@@ -130,9 +130,9 @@ struct WeekSessionSpec: Codable, Equatable {
 
     /// "Bench press 3 × 80 kg × 5" for each lift.
     func lines(names: [String: String]) -> [String] {
-        session.exercises.map { e in
-            let name = names[e.key] ?? e.key
-            guard let top = e.working.max(by: { $0.loadKg < $1.loadKg }) else { return name }
+        session.lifts.map { e in
+            let name = names[e.exerciseKey] ?? e.exerciseKey
+            guard let top = e.top else { return name }
             return "\(name) \(e.working.count) × \(top.text)"
         }
     }

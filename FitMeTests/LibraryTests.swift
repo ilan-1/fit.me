@@ -16,8 +16,8 @@ final class LibraryTests: XCTestCase {
         ExerciseCatalog.ensure(in: context)
     }
 
-    private func item(_ key: String, _ sets: [(Double, Int)]) -> WorkoutDraftItem {
-        WorkoutDraftItem(exerciseKey: key, sets: sets.map { .init(loadKg: $0.0, reps: $0.1) })
+    private func item(_ key: String, _ sets: [(Double, Int)]) -> WorkoutItem {
+        WorkoutItem(exerciseKey: key, sets: sets.map { .init(loadKg: $0.0, reps: $0.1) })
     }
 
     // MARK: Catalog

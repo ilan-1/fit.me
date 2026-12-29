@@ -13,7 +13,6 @@ struct HomeView: View {
     @Query private var schedules: [Schedule]
     @Query private var profiles: [Profile]
     @Query(filter: #Predicate<Goal> { $0.statusRaw == "active" }) private var goals: [Goal]
-    @Query(filter: #Predicate<CoachReminder> { $0.isDone == false }, sort: \CoachReminder.day) private var reminders: [CoachReminder]
 
     @State private var month = JournalCalendar.calendar.startOfDay(for: AppClock.now)
     @State private var workout: Presented<Session>?
@@ -30,7 +29,6 @@ struct HomeView: View {
     /// Still to do or under way: a finished workout leaves Home and stays in Plan and the calendar.
     private var openToday: [Session] { todays.filter { !$0.status.isFinished } }
     private var nextPlanned: Session? { gym.first { $0.date > today && $0.status == .planned } }
-    private var dueReminders: [CoachReminder] { reminders.filter { $0.day <= today } }
     /// Main goal first, as the journal orders them.
     private var orderedGoals: [Goal] { goals.sorted { ($0.rank, $0.startDate) < ($1.rank, $1.startDate) } }
 
@@ -42,20 +40,6 @@ struct HomeView: View {
                     MonthCalendar(month: $month, sessions: gym, streak: streak, weekDone: weekDone, weekTarget: weekTarget) { day in
                         chrome.planDate = day
                         chrome.tab = .plan
-                    }
-                    ForEach(dueReminders, id: \.id) { reminder in
-                        HStack(alignment: .firstTextBaseline) {
-                            Label(reminder.text, systemImage: "bell").font(Theme.Typography.caption).lineLimit(2)
-                            Spacer()
-                            Button("Done") {
-                                reminder.isDone = true
-                                try? context.save()
-                            }
-                            .font(Theme.Typography.caption.weight(.semibold))
-                        }
-                        .padding(.horizontal, Theme.Spacing.m)
-                        .padding(.vertical, Theme.Spacing.s)
-                        .background(Theme.Palette.signalSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                     }
                     todayCard
                     moreToday

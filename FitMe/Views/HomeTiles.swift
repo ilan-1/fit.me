@@ -232,7 +232,7 @@ struct CoachTile: View {
     private func write(_ facts: HomeNoteFacts) async {
         written = HomeNoteCache.note(for: facts.cacheKey)
         guard written == nil, facts.asksModel else { return }
-        let model = ChatGPTResponses(account: account, mode: "home")
+        let model = ChatGPTResponses(account: account)
         guard let raw = try? await model.complete(instructions: HomeNoteFacts.instructions, input: facts.json,
                                                   schema: HomeNoteFacts.schema),
               let note = HomeNoteFacts.parse(raw) else { return }

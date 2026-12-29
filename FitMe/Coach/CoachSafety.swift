@@ -40,3 +40,8 @@ enum CoachSafety {
         return .none
     }
 }
+
+extension CoachSafety {
+    /// The app's reply to pain in the chat: no training advice, see someone who can examine it.
+    static let chatPainMessage = "I'm sorry it hurts. I won't suggest training around pain, because I can't assess injuries. Rest that area, and if the pain is sharp, swelling, or still there in a day or two, see a physio or doctor. Tell me what they say and I'll plan around it."
+}

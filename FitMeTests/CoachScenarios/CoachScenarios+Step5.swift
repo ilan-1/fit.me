@@ -42,7 +42,7 @@ extension CoachScenarioCatalog {
                 lift("barbell_bench_press", 62.5 + Double((52 - back) / 6) * 2.5, [5, 5, 5], target: 5),
                 lift("seated_cable_row", 45 + half * 2.5, [10, 10, 10], target: 10),
                 lift("db_shoulder_press", 16, [10, 10, 10], target: 10),
-            ], status: back % 9 == 0 ? .missed : .done)
+            ], status: back % 9 == 0 ? .planned : .done)
             f.session(f.day(weeksAgo: back, weekday: 4), "Full body", [
                 lift("barbell_deadlift", 100 + k * 2.5, [5, 5, 5], target: 5),
                 lift("barbell_overhead_press", 35 + half * 2.5, [5, 5, 5], target: 5),

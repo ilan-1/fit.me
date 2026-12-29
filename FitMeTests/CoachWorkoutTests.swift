@@ -50,7 +50,7 @@ final class CoachWorkoutTests: XCTestCase {
         XCTAssertEqual(out["saved"]?.arrayValue?.first?["vs_target"]?.stringValue, "2 short")
         XCTAssertTrue(ledger.contains(ref: "s:2026-12-09"), "the workout ref is evidence for this turn's proposal")
 
-        let agent = CoachAgent(context: context, model: ScriptedModel([]), health: nil, legacyChatURL: nil)
+        let agent = CoachAgent(context: context, model: ScriptedModel([]), health: nil)
         let rows = agent.loggedSets(turn: turn)
         XCTAssertEqual(rows.count, 1)
         XCTAssertTrue(rows[0].text.contains("set 2: 60 kg × 6"), rows[0].text)
@@ -120,7 +120,7 @@ final class CoachWorkoutTests: XCTestCase {
         let call = ToolCall(callID: "c1", name: "log_sets",
                             arguments: #"{"sets":[{"exercise_key":"barbell_bench_press","set_label":"2","load_kg":null,"reps":6,"rir":0,"seconds":null}]}"#)
         let model = ScriptedModel([ScriptedModel.calls([call]), ScriptedModel.text("Saved 60 × 6. Last set at 57.5 × 8.")])
-        let agent = CoachAgent(context: context, model: model, health: FixedHealth(recovery: RecoverySnapshot()), legacyChatURL: nil)
+        let agent = CoachAgent(context: context, model: model, health: FixedHealth(recovery: RecoverySnapshot()))
         agent.now = { self.now }
         await agent.send("Got 6, nothing left", recovery: RecoverySnapshot(), mode: .workout, workout: link)
 
@@ -137,7 +137,7 @@ final class CoachWorkoutTests: XCTestCase {
 
         // The Coach tab's chat turns carry no workout.
         let chat = ScriptedModel([ScriptedModel.text("Fine.")])
-        let tab = CoachAgent(context: context, model: chat, health: nil, legacyChatURL: nil)
+        let tab = CoachAgent(context: context, model: chat, health: nil)
         tab.now = { self.now }
         await tab.send("How am I doing?", recovery: RecoverySnapshot())
         XCTAssertNil(tab.messages.last?.sessionID)
@@ -148,7 +148,7 @@ final class CoachWorkoutTests: XCTestCase {
         let s = benchDay()
         let link = WorkoutLink(sessionID: s.id, currentEntryID: entry(s, "barbell_bench_press").id)
         let model = ScriptedModel([])
-        let agent = CoachAgent(context: context, model: model, health: nil, legacyChatURL: nil)
+        let agent = CoachAgent(context: context, model: model, health: nil)
         agent.now = { self.now }
         await agent.send(WorkoutCoachChip.somethingHurts.message(exercise: "Barbell bench press"), recovery: RecoverySnapshot(),
                          mode: .workout, workout: link)
@@ -200,7 +200,7 @@ final class CoachWorkoutTests: XCTestCase {
             ScriptedModel.text("Dumbbells work the same muscles."),
             ScriptedModel.text("Keep your chest up."),
         ])
-        let agent = CoachAgent(context: context, model: model, health: nil, legacyChatURL: nil)
+        let agent = CoachAgent(context: context, model: model, health: nil)
         agent.now = { self.now }
         agent.applyMode = .askFirst
         await agent.send("Can I swap this?", recovery: RecoverySnapshot(), mode: .workout, workout: link)

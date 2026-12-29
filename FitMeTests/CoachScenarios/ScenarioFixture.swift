@@ -28,12 +28,12 @@ struct ScenarioFixture {
     }
 
     func base(about: String = "Trains three times a week at a full gym. Wants to get stronger.",
-              experience: String = "6 months to 2 years", gymDays: Int = 3, preferred: [Int] = [1, 3, 5],
+              experience: String = "6 months to 2 years", preferred: [Int] = [1, 3, 5],
               goal: Goal? = nil, joinedWeeksAgo: Int = 12) {
         let profile = Profile(aboutYou: about, experienceLevel: experience,
                               createdAt: cal.date(byAdding: .weekOfYear, value: -joinedWeeksAgo, to: today)!)
         context.insert(profile)
-        context.insert(Schedule(gymDaysPerWeek: gymDays, preferredDays: preferred, sessionLengthMin: 60))
+        context.insert(Schedule(preferredDays: preferred, sessionLengthMin: 60))
         context.insert(EquipmentProfile(
             name: "Gym", equipment: ["dumbbells", "cable", "barbell", "bench", "rack", "machines", "bodyweight"],
             loadSteps: [LoadStep(equipment: "barbell", stepKg: 2.5), LoadStep(equipment: "dumbbells", stepKg: 2),

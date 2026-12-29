@@ -17,8 +17,6 @@ struct SettingsView: View {
     @AppStorage(WorkoutPrefs.keepAwakeKey) private var keepAwake = true
     @AppStorage(WorkoutPrefs.hapticsKey) private var haptics = true
     @AppStorage(WorkoutPrefs.restAlertKey) private var restAlert = true
-    @AppStorage(CoachLabTools.flagKey) private var coachLab = false
-    @AppStorage(CoachAgent.enabledKey) private var agentCoach = true
     @AppStorage(CoachApplyMode.storageKey) private var applyMode = CoachApplyMode.askFirst.rawValue
     @AppStorage(AppClock.offsetKey) private var dayOffset = 0
     @State private var confirmErase = false
@@ -280,7 +278,7 @@ struct SettingsView: View {
     private static func modelLabel(_ model: ChatGPTModel) -> String {
         switch ToolSupportProbe.cached(for: model.slug) {
         case .supported: "\(model.displayName) · tools"
-        case .unsupported: "\(model.displayName) · basic coach"
+        case .unsupported: "\(model.displayName) · can't run the coach"
         case .unknown: model.displayName
         }
     }
@@ -291,20 +289,15 @@ struct SettingsView: View {
     private var developerSection: some View {
         Section {
             Group {
-                Toggle("Agent coach in the Coach tab", isOn: $agentCoach)
                 Stepper(value: $dayOffset, in: 0...60) {
                     LabeledContent("Pretend today is", value: dayOffset == 0 ? "today" : "+\(dayOffset) day\(dayOffset == 1 ? "" : "s")")
-                }
-                Toggle("Coach lab (streaming and tools)", isOn: $coachLab)
-                if coachLab {
-                    NavigationLink("Open Coach lab") { CoachLabView() }
                 }
             }
             .listRowBackground(Theme.Palette.card)
         } header: {
             header("Developer")
         } footer: {
-            Text("Agent coach: the Coach tab streams replies and looks things up in your journal and Apple Health (models that pass the tool check). Off uses the basic coach. Coach lab tries the streaming path with two test tools. Pretend today moves the app's date forward, to see a week end and the weekly review.").eyebrow()
+            Text("Pretend today moves the app's date forward, to see a week end and the weekly review.").eyebrow()
         }
     }
     #endif

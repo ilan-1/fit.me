@@ -180,7 +180,7 @@ enum CoachScenarioCatalog {
             let missed = back % 3 != 0
             f.session(friday, "Full body", [
                 .init(key: "barbell_back_squat", sets: ScenarioFixture.sets(90, [5, 5, 5], target: 5)),
-            ], status: missed ? .missed : .done)
+            ], status: missed ? .planned : .done)
         }
         f.save()
     }

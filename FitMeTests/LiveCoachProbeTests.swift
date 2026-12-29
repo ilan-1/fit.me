@@ -16,10 +16,10 @@ final class LiveCoachProbeTests: XCTestCase {
         try XCTSkipUnless(env["FITME_LIVE"] == "1", "Live probes run only with FITME_LIVE=1.")
         account = ChatGPTAccount()
         try XCTSkipUnless(account.isSignedIn, "Sign in with ChatGPT in the simulator app first.")
-        CoachUsageLog.shared = CoachUsageLog(inMemory: true)
+        CoachUsageLog.shared = CoachUsageLog()
     }
 
-    private var model: ChatGPTResponses { ChatGPTResponses(account: account, mode: "probe") }
+    private var model: ChatGPTResponses { ChatGPTResponses(account: account) }
 
     // Fixed tools with known answers, so checks don't depend on the journal.
     private var benchTool: AgentTool {
@@ -143,22 +143,8 @@ final class LiveCoachProbeTests: XCTestCase {
         CoachUsageLog.shared.scenarioID = id
         let slug = account.activeModel
         let defaults = UserDefaults(suiteName: "live-probe") ?? .standard
-        let result = await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, mode: "probe", model: slug),
+        let result = await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, model: slug),
                                                   slug: slug, defaults: defaults)
         record(id, ["default model supports tools": result.support == .supported], text: result.detail)
-    }
-
-    /// Baseline for later token comparisons: one Coach tab message on today's path (snapshot JSON).
-    func testBaselineLegacyChat() async throws {
-        let id = "baseline-legacy-chat"
-        CoachUsageLog.shared.scenarioID = id
-        let schema = Schema(JournalSchema.models)
-        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
-        SampleData.seed(container.mainContext)
-        try container.mainContext.save()
-        let chat = CoachChat(context: container.mainContext, model: ChatGPTResponses(account: account, mode: "chat"), storeURL: nil)
-        await chat.send("How did my training go this week?", recovery: RecoverySnapshot())
-        let reply = chat.messages.last { $0.role == .coach }?.text ?? ""
-        record(id, ["legacy chat answered": chat.error == nil && !reply.isEmpty], text: reply)
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// Whether a model can run the agent coach (function calls over streamed Responses).
 enum ToolSupport: String, Codable, Equatable {
     case supported
-    /// The model answers but refuses tools: it gets the basic coach (today's snapshot path).
+    /// The model answers but refuses tools: it can't run the coach.
     case unsupported
     /// Not checked yet, or the check couldn't reach ChatGPT.
     case unknown
@@ -11,14 +11,14 @@ enum ToolSupport: String, Codable, Equatable {
     var label: String {
         switch self {
         case .supported: "Tools"
-        case .unsupported: "Basic coach"
+        case .unsupported: "Can't run the coach"
         case .unknown: "Not checked"
         }
     }
 }
 
 /// One test call per model: ask for a forced call to a tiny echo tool. The answer is kept per
-/// model slug, so the picker can mark models without tools as "basic coach".
+/// model slug, so the picker can mark the models that can't run the coach.
 @MainActor
 enum ToolSupportProbe {
     static let toolName = "probe_echo"

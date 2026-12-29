@@ -2,44 +2,21 @@ import Foundation
 import Observation
 import SwiftData
 
-/// What the Coach tab shows and does, whichever coach answers: the agent (models with tools)
-/// or the basic coach (`CoachChat`, today's snapshot path).
-@MainActor
-protocol CoachTabModel: AnyObject, Observable {
-    var messages: [CoachChatMessage] { get }
-    var isWaiting: Bool { get }
-    var error: String? { get }
-    /// What the coach is doing right now ("Checking your bench history"), while it works.
-    var activity: String? { get }
-    /// What the coach did in the latest turn, in order ("Reading your plan", "Planning your week").
-    var steps: [String] { get }
-    var intro: String { get }
-    func send(_ raw: String, recovery: RecoverySnapshot) async
-    func retry(recovery: RecoverySnapshot) async
-    func clear()
-    @discardableResult func apply(messageID: UUID, index: Int) -> String?
-    func canApply(_ s: CoachChatSuggestion) -> Bool
-    /// Proposal cards under a reply (agent coach only).
-    func proposals(for message: CoachChatMessage) -> [CoachProposal]
-    func applyProposal(_ p: CoachProposal, change: UUID?)
-    func dismissProposal(_ p: CoachProposal)
-    func undoChange(_ p: CoachProposal, change: UUID)
-}
+/// One message of the conversation, as the Coach tab and the workout screen show it.
+struct CoachChatMessage: Identifiable, Equatable {
+    enum Role { case user, coach }
 
-extension CoachTabModel {
-    var steps: [String] { [] }
-    func proposals(for message: CoachChatMessage) -> [CoachProposal] { [] }
-    func applyProposal(_ p: CoachProposal, change: UUID?) {}
-    func dismissProposal(_ p: CoachProposal) {}
-    func undoChange(_ p: CoachProposal, change: UUID) {}
-}
-
-extension CoachChat: CoachTabModel {
-    var activity: String? { nil }
-    var intro: String {
-        "Ask about your training, recovery or plan. I can move a session, set a reminder or update what I know about you, and nothing changes until you tap."
-    }
-    func canApply(_ s: CoachChatSuggestion) -> Bool { validate(s) != nil }
+    var id = UUID()
+    var role: Role
+    var text: String
+    var at: Date
+    var isSafety = false
+    /// The turn this reply ends, so its proposal cards show under it.
+    var turnID: UUID?
+    /// The workout this message was sent during, for the workout's own segment.
+    var sessionID: UUID?
+    /// The exercise on screen when it was sent, so the reply shows under that exercise only.
+    var entryID: UUID?
 }
 
 /// A set the coach saved in a turn, as the workout card shows it with Undo.
@@ -67,7 +44,7 @@ struct WorkoutExchange {
 /// flags are still answered by the app before anything goes to the model.
 @MainActor
 @Observable
-final class CoachAgent: CoachTabModel {
+final class CoachAgent {
     private(set) var messages: [CoachChatMessage] = []
     private(set) var isWaiting = false
     private(set) var error: String?
@@ -98,11 +75,10 @@ final class CoachAgent: CoachTabModel {
     private var lastMode: CoachAgentPrompt.Mode = .chat
     private var lastWorkout: WorkoutLink?
 
-    init(context: ModelContext, model: CoachModel, health: CoachHealthSource?, legacyChatURL: URL? = CoachChat.defaultStoreURL) {
+    init(context: ModelContext, model: CoachModel, health: CoachHealthSource?) {
         self.context = context
         self.model = model
         self.health = health
-        store.migrateLegacyChat(from: legacyChatURL)
         reload()
     }
 
@@ -228,6 +204,7 @@ final class CoachAgent: CoachTabModel {
                     lastResult = result
                     store.append(result.newItems, turnID: turn, mode: promptMode.rawValue, at: now(),
                                  sessionID: sessionID, entryID: entryID)
+                    store.prune()
                 }
             }
         } catch is CancellationError {
@@ -251,9 +228,6 @@ final class CoachAgent: CoachTabModel {
         error = nil
         reload()
     }
-
-    func apply(messageID: UUID, index: Int) -> String? { nil }
-    func canApply(_ s: CoachChatSuggestion) -> Bool { false }
 
     // MARK: Proposals
 
@@ -375,11 +349,8 @@ final class CoachAgent: CoachTabModel {
 
     // MARK: Choosing the coach
 
-    static let enabledKey = "coach.agent.enabled"
-
-    /// The agent answers when the switch is on (default) and the model passed the tool probe.
+    /// The coach needs a model that passed the tool probe.
     static func isAvailable(for slug: String, defaults: UserDefaults = .standard) -> Bool {
-        let on = defaults.object(forKey: enabledKey) as? Bool ?? true
-        return on && ToolSupportProbe.cached(for: slug, defaults: defaults) == .supported
+        ToolSupportProbe.cached(for: slug, defaults: defaults) == .supported
     }
 }

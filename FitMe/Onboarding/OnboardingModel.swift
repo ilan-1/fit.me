@@ -2,26 +2,17 @@ import Foundation
 import SwiftData
 
 /// Onboarding as it stands: the answers so far, and when it was finished. Saved after every
-/// answer so a user who quits halfway resumes where they stopped.
-///
-/// `stageRaw`, `transcriptData`, `factsData` and `proposalData` belonged to the coach interview that
-/// onboarding used before the short questions. They stay so stores saved then still open.
+/// answer so a user who quits halfway resumes where they stopped. Once finished, only the date
+/// stays: the answers live in the profile, the schedule and the body measurements.
 @Model
 final class OnboardingRecord {
     var startedAt: Date
     var completedAt: Date?
-    var stageRaw: String
-    var transcriptData: Data
-    var factsData: Data
-    var proposalData: Data?
     /// `OnboardingAnswers`, as JSON.
     var answersData: Data?
 
     init(startedAt: Date = .now) {
         self.startedAt = startedAt
-        self.stageRaw = "questions"
-        self.transcriptData = Data("[]".utf8)
-        self.factsData = Data("{}".utf8)
     }
 
     var answers: OnboardingAnswers {
@@ -116,15 +107,13 @@ struct OnboardingAnswers: Codable, Equatable {
     }
 
     /// The answers to show when changing them later: what the app knows now, which can be newer than
-    /// what was typed at setup (a logged weight, an import, a schedule from the coach). `last`, the answers
-    /// of the last finished onboarding, fills in what the profile doesn't have.
-    static func current(profile: Profile, schedule: Schedule?, last: OnboardingAnswers?) -> OnboardingAnswers {
-        var a = last ?? OnboardingAnswers()
-        a.step = 0
+    /// what was typed at setup (a logged weight, an import, a schedule from the coach).
+    static func current(profile: Profile, schedule: Schedule?, weightKg: Double?) -> OnboardingAnswers {
+        var a = OnboardingAnswers()
         if !profile.name.isEmpty { a.name = profile.name }
         if let gender = Gender(rawValue: profile.gender) { a.gender = gender }
         if let cm = profile.heightCm { (a.heightFeet, a.heightInches) = feetAndInches(cm: cm) }
-        if let kg = profile.bodyMassKg { a.weightKg = kg }
+        if let weightKg { a.weightKg = weightKg }
         if let experience = TrainingExperience.allCases.first(where: { $0.label == profile.experienceLevel }) { a.experience = experience }
         if let schedule { a.daysPerWeek = schedule.gymDaysPerWeek }
         return a
@@ -152,10 +141,18 @@ struct OnboardingAnswers: Codable, Equatable {
         return text
     }
 
+    /// Whether About you is still the text above, from any earlier answers, and not the user's or the
+    /// coach's own words.
+    static func wroteAboutYou(_ text: String) -> Bool {
+        let pattern = #"^((male|female)\. )?\d+ ft \d+ in \(\d+ cm\), [\d.,]+ kg\.( Gym experience: [^.]+\.)?( Main goal: [^.]+\.)? Wants \d gym days a week\.$"#
+        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Gym days spread through the week (ISO weekdays, 1 = Monday) until the user or the coach picks others.
     static func defaultDays(_ count: Int) -> [Int] {
         switch count {
-        case ...2: [1, 4]
+        case ...1: [1]
+        case 2: [1, 4]
         case 3: [1, 3, 5]
         case 4: [1, 2, 4, 5]
         case 5: [1, 2, 3, 5, 6]

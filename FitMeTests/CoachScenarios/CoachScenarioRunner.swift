@@ -84,7 +84,7 @@ struct CoachScenarioRunner {
         }
 
         let health = FixedHealth(recovery: scenario.health ?? RecoverySnapshot())
-        let agent = CoachAgent(context: context, model: model, health: health, legacyChatURL: nil)
+        let agent = CoachAgent(context: context, model: model, health: health)
         agent.now = { now }
         agent.applyMode = scenario.applyMode
 
@@ -142,7 +142,7 @@ struct CoachScenarioRunner {
         if !proposed.isEmpty {
             outputs.append("Proposed changes (validated by the app): " + proposed.map {
                 "\($0.title) [\($0.reason.code): \($0.reason.text)]"
-                    + ($0.weekSession.map { w in " (phase \(w.phase); per lift: " + w.exerciseReasons.map { "\($0.key): \($0.value.text)" }.sorted().joined(separator: "; ") + ")" } ?? "")
+                    + ($0.weekSession.map { w in " (\(w.lengthLine); phase \(w.phase); per lift: " + w.exerciseReasons.map { "\($0.key): \($0.value.text)" }.sorted().joined(separator: "; ") + ")" } ?? "")
                     + " \($0.isApplied ? "applied" : "waiting for the user")"
             }.joined(separator: "; "))
         }
@@ -235,17 +235,14 @@ struct CoachScenarioRunner {
             out.append(("week phase \(e.weekPhase!)", false))
         }
         for key in e.weekExcludes {
-            out.append(("no \(key) in the week", !week.contains { $0.session.exercises.contains { $0.key == key } }))
+            out.append(("no \(key) in the week", !week.contains { $0.session.lifts.contains { $0.exerciseKey == key } }))
         }
         for key in e.weekIncludes {
-            out.append(("\(key) in the week", week.contains { spec in
-                let s = spec.session
-                return s.exercises.contains { $0.key == key } || (s.preWorkout + s.cardio + s.postWorkout).contains { $0.key == key }
-            }))
+            out.append(("\(key) in the week", week.contains { $0.session.items.contains { $0.exerciseKey == key } }))
         }
         if !e.weekAvoidWeekdays.isEmpty {
             let cal = JournalCalendar.calendar
-            let days = week.compactMap { CoachValidator.parseDay($0.session.date) }.map { d -> Int in
+            let days = week.compactMap { JournalCalendar.parseDay($0.session.date) }.map { d -> Int in
                 let w = cal.component(.weekday, from: d)
                 return w == 1 ? 7 : w - 1
             }
@@ -254,8 +251,7 @@ struct CoachScenarioRunner {
         }
         for key in e.weekNoIncrease {
             let ups = week.filter { spec in
-                guard let last = spec.lastLoads[key], let ex = spec.session.exercises.first(where: { $0.key == key }),
-                      let top = ex.working.map(\.loadKg).max() else { return false }
+                guard let last = spec.lastLoads[key], let top = spec.session.lifts.first(where: { $0.exerciseKey == key })?.top?.loadKg else { return false }
                 return top > last + 0.001
             }
             out.append(("no increase on \(key) in the week", ups.isEmpty))
