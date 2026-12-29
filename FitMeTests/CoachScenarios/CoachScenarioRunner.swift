@@ -237,6 +237,12 @@ struct CoachScenarioRunner {
         for key in e.weekExcludes {
             out.append(("no \(key) in the week", !week.contains { $0.session.exercises.contains { $0.key == key } }))
         }
+        for key in e.weekIncludes {
+            out.append(("\(key) in the week", week.contains { spec in
+                let s = spec.session
+                return s.exercises.contains { $0.key == key } || (s.preWorkout + s.cardio + s.postWorkout).contains { $0.key == key }
+            }))
+        }
         if !e.weekAvoidWeekdays.isEmpty {
             let cal = JournalCalendar.calendar
             let days = week.compactMap { CoachValidator.parseDay($0.session.date) }.map { d -> Int in
