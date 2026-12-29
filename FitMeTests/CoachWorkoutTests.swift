@@ -253,6 +253,20 @@ final class CoachWorkoutTests: XCTestCase {
         XCTAssertNil(agent.workoutExchange(session: s.id, entry: bench.id), "the conversation doesn't come back")
     }
 
+    // MARK: Words on the cards
+
+    func testCardsShowWordsNotRawNames() {
+        let s = benchDay()
+        let line = EvidenceText.line("s:2026-12-09", context: context)
+        XCTAssertTrue(line.hasSuffix("(in progress)"), line)
+        s.status = .endedEarly
+        XCTAssertTrue(EvidenceText.line("s:2026-12-09", context: context).hasSuffix("(ended early)"))
+        XCTAssertEqual(EvidenceText.line("cp:4", context: context), "Your roadmap, week 4")
+        XCTAssertEqual(EvidenceText.line("p:e1rm:barbell_bench_press", context: context), "Progress: estimated 1RM")
+        XCTAssertEqual(EvidenceText.rule("progressive-overload/double-progression"), "Double progression")
+        XCTAssertEqual(EvidenceText.engine("60 kg × 8 (avoid_discomfort)"), "60 kg × 8 (avoiding discomfort)")
+    }
+
     // MARK: Nudges and the coach line (offline)
 
     func testNudgeAfterAClearMissOrAnEasySetOnly() throws {
