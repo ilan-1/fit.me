@@ -10,7 +10,7 @@ final class BodyMeasurement {
     var weightKg: Double?
     var bodyFatPercent: Double?
 
-    init(id: UUID = UUID(), date: Date, weightKg: Double?, bodyFatPercent: Double?) {
+    init(id: UUID = UUID(), date: Date, weightKg: Double? = nil, bodyFatPercent: Double? = nil) {
         self.id = id
         self.date = date
         self.weightKg = weightKg
