@@ -24,8 +24,16 @@ final class PlanCardTests: XCTestCase {
         XCTAssertEqual(ups.first?.to, 42.5)
     }
 
+    func testHeadingSaysWhichWeek() {
+        let week = [spec(cardioSeconds: nil), spec(cardioSeconds: nil)]   // both on Wed 30 December
+        func heading(_ today: String) -> String { WeekSessionSpec.weekHeading(week, now: CoachValidator.parseDay(today)!) }
+        XCTAssertEqual(heading("2026-12-29"), "This week · 2 workouts")
+        XCTAssertEqual(heading("2026-12-26"), "Next week · 2 workouts")
+        XCTAssertEqual(heading("2026-12-10"), "2 workouts")
+    }
+
     func testLengthLineNamesCardioOnlyWhenPlanned() {
-        XCTAssertEqual(spec(cardioSeconds: 900).lengthLine, "75 min · 15 min cardio")
+        XCTAssertEqual(spec(cardioSeconds: 900).lengthLine, "75 min with 15 min cardio")
         XCTAssertEqual(spec(cardioSeconds: nil).lengthLine, "75 min")
     }
 }

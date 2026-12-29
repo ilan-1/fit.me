@@ -320,31 +320,43 @@ struct RoadmapStrip: View {
 
 /// A planned session's lifts on the week card: target, what it was last time, and why.
 struct WeekSessionLifts: View {
-    @Environment(\.modelContext) private var context
     let spec: WeekSessionSpec
+    let names: [String: String]
 
     var body: some View {
-        let names = Dictionary(((try? context.fetch(FetchDescriptor<Exercise>())) ?? []).map { ($0.key, $0.name) }) { a, _ in a }
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             if spec.phase == WeekPhase.deload.rawValue {
                 Pill(text: "Deload week", tint: Theme.Palette.signalSoft, foreground: Theme.Palette.signalText)
             }
-            ForEach(spec.session.exercises, id: \.key) { e in
+            ForEach(Array(spec.session.exercises.enumerated()), id: \.offset) { _, e in
                 VStack(alignment: .leading, spacing: 1) {
-                    let top = e.working.max { $0.loadKg < $1.loadKg }
-                    HStack(spacing: 4) {
-                        Text(names[e.key] ?? e.key).font(Theme.Typography.caption)
-                        if let top { Text("\(e.working.count) × \(top.text)").font(Theme.Typography.dataSmall) }
-                        if let was = spec.lastLoads[e.key] {
-                            Text("· was \(Load.kg(was))").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
-                        }
-                    }
-                    if let why = spec.exerciseReasons[e.key] {
-                        Text(why.text).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    LiftLine(part: e, names: names)
+                    // A lift that stays the same needs no explaining.
+                    if let was = spec.changedFrom(e) {
+                        Text(["Was \(Load.kg(was)).", spec.exerciseReasons[e.key]?.text].compactMap { $0 }.joined(separator: " "))
+                            .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         }
+    }
+}
+
+/// "Bench press          3 × 80 kg × 5"
+struct LiftLine: View {
+    let part: PlanProposal.ExercisePart
+    let names: [String: String]
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Text(names[part.key] ?? part.key).font(Theme.Typography.body)
+            Spacer(minLength: 0)
+            if let top = part.working.max(by: { $0.loadKg < $1.loadKg }) {
+                Text("\(part.working.count) × \(top.text)")
+                    .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute).fixedSize()
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
