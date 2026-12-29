@@ -12,10 +12,10 @@ final class LiveCoachScenarioTests: XCTestCase {
         try XCTSkipUnless(env["FITME_LIVE"] == "1", "Live scenarios run only with FITME_LIVE=1.")
         let account = ChatGPTAccount()
         try XCTSkipUnless(account.isSignedIn, "Sign in with ChatGPT in the simulator app first.")
-        CoachUsageLog.shared = CoachUsageLog(inMemory: true)
+        CoachUsageLog.shared = CoachUsageLog()
 
-        let runner = CoachScenarioRunner(model: ChatGPTResponses(account: account, mode: "scenario"),
-                                         grader: ChatGPTResponses(account: account, mode: "grader"))
+        let runner = CoachScenarioRunner(model: ChatGPTResponses(account: account),
+                                         grader: ChatGPTResponses(account: account))
         // FITME_SCENARIO: comma-separated id prefixes.
         let prefixes = env["FITME_SCENARIO"].map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
         let dir = URL(fileURLWithPath: env["FITME_REPORT_DIR"] ?? NSTemporaryDirectory())

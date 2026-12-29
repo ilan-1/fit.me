@@ -202,7 +202,7 @@ final class OnboardingTests: XCTestCase {
         var w = workout()
         w.items = [
             SampleData.extra("arm_circle", .preWorkout, seconds: 30),                       // too few
-            SampleData.lift("db_shoulder_press", 15, 10, sets: 3, rest: 90),                // first loaded lift, no warm-up
+            SampleData.lift("db_shoulder_press", 15, 10, sets: 3, rest: 90),
             SampleData.lift("goblet_squat", warmUp: [(30, 5)], 16, 10, sets: 2, rest: 90),  // heavier than working
             SampleData.extra("pigeon_stretch", .main, seconds: 30),
             SampleData.extra("jump_rope", .cardio, reps: 100),
@@ -211,7 +211,6 @@ final class OnboardingTests: XCTestCase {
             SampleData.extra("treadmill_run", .postWorkout, seconds: 600),
         ]
         let errors = check(&w)
-        XCTAssertTrue(errors.contains("db_shoulder_press is the first loaded lift and needs"), errors)
         XCTAssertTrue(errors.contains("goblet_squat has a warm-up set heavier"), errors)
         XCTAssertTrue(errors.contains("pigeon_stretch is stretch and can't go in main"), errors)
         XCTAssertTrue(errors.contains("warm_up needs 2 to 8"), errors)

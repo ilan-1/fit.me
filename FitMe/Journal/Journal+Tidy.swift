@@ -17,10 +17,11 @@ extension Journal {
             r.answersData = nil
         }
         CoachThreadStore(context: context).prune()
-        // The first coach's own chat file, already part of the conversation.
-        if let old = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("coach-chat.json") {
-            try? FileManager.default.removeItem(at: old)
+        // Files nothing reads any more: the first coach's chat, already part of the conversation, and the token log.
+        if let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            for name in ["coach-chat.json", "coach-usage.store", "coach-usage.store-wal", "coach-usage.store-shm"] {
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            }
         }
         try? context.save()
     }

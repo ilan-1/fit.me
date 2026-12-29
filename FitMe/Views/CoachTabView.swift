@@ -52,13 +52,13 @@ struct CoachTabView: View {
         guard account.isSignedIn else { chat = nil; return }
         let slug = account.activeModel
         if ToolSupportProbe.cached(for: slug) == .unknown {
-            await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, mode: "probe", model: slug), slug: slug)
+            await ToolSupportProbe.probe(model: ChatGPTResponses(account: account, model: slug), slug: slug)
         }
         needsOtherModel = ToolSupportProbe.cached(for: slug) == .unsupported
         if !CoachAgent.isAvailable(for: slug) {
             chat = nil
         } else if chat == nil {
-            chat = CoachAgent(context: context, model: ChatGPTResponses(account: account, mode: "chat"), health: health)
+            chat = CoachAgent(context: context, model: ChatGPTResponses(account: account), health: health)
         }
     }
 

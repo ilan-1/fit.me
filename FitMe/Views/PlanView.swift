@@ -45,7 +45,7 @@ struct PlanView: View {
 
                 switch section {
                 case .days: days
-                case .routines: RoutinesList()
+                case .routines: RoutinesList().onAppear { scrolledToThisWeek = false }
                 }
             }
             .background(Theme.Palette.background)
@@ -236,7 +236,7 @@ struct PlanView: View {
         case .planned:
             if s.isMissed() { return "Missed" }
             var parts: [String] = []
-            if !s.strengthEntries.isEmpty { parts.append("\(s.strengthEntries.count) exercises") }
+            if !s.strengthEntries.isEmpty { parts.append("\(s.strengthEntries.count) exercise\(s.strengthEntries.count == 1 ? "" : "s")") }
             if s.cardioMinutes > 0 { parts.append("\(s.cardioMinutes) min cardio") }
             if !s.entries(in: .preWorkout).isEmpty || !s.entries(in: .postWorkout).isEmpty { parts.append("stretches") }
             parts.append("\(s.plannedDurationMin) min")

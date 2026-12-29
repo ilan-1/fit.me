@@ -142,7 +142,7 @@ struct CoachScenarioRunner {
         if !proposed.isEmpty {
             outputs.append("Proposed changes (validated by the app): " + proposed.map {
                 "\($0.title) [\($0.reason.code): \($0.reason.text)]"
-                    + ($0.weekSession.map { w in " (phase \(w.phase); per lift: " + w.exerciseReasons.map { "\($0.key): \($0.value.text)" }.sorted().joined(separator: "; ") + ")" } ?? "")
+                    + ($0.weekSession.map { w in " (\(w.lengthLine); phase \(w.phase); per lift: " + w.exerciseReasons.map { "\($0.key): \($0.value.text)" }.sorted().joined(separator: "; ") + ")" } ?? "")
                     + " \($0.isApplied ? "applied" : "waiting for the user")"
             }.joined(separator: "; "))
         }

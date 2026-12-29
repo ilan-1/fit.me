@@ -73,7 +73,7 @@ struct RoutinesList: View {
                 .foregroundStyle(Theme.Palette.mute)
                 .accessibilityLabel("More for \(r.name)")
             }
-            Text("\(items.count) exercises · \(r.setCount) sets · \(r.plannedMinutes) min")
+            Text("\(items.count) exercise\(items.count == 1 ? "" : "s") · \(r.setCount) set\(r.setCount == 1 ? "" : "s") · \(r.plannedMinutes) min")
                 .font(Theme.Typography.dataSmall).foregroundStyle(Theme.Palette.mute)
             if !muscles.isEmpty {
                 Text(muscles.prefix(4).joined(separator: ", ")).font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)

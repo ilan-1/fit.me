@@ -268,6 +268,21 @@ final class CoachWeekTests: XCTestCase {
         XCTAssertEqual(s.plannedDurationMin, 75)
     }
 
+    func testTheFirstLiftGetsAWarmUpSetWhenTheCoachLeavesItOut() async throws {
+        CoachScenarioCatalog.trainingBlock(fixture(), weeks: 4)
+        let ledger = TurnLedger()
+        let t = tools(ledger: ledger)
+        let out = await review(t, ledger)
+        let bench = try XCTUnwrap(engine(out)["barbell_bench_press"])
+        let result = try t.propose(one(out) { s in
+            s["exercises"] = [["key": "barbell_bench_press", "part": "main", "rest_seconds": 120, "reason": .null,
+                               "sets": [set(bench.0, bench.1, count: bench.2)]]]
+        })
+        XCTAssertEqual(result["accepted"]?.arrayValue?.count, 1, rejected(result))
+        let p = try XCTUnwrap(ProposalActions(context: context, now: { self.now }).proposals(turn: t.turnID).last)
+        XCTAssertEqual(p.changes.first?.weekSession?.session.lifts.first?.warmUps.map(\.loadKg), [35], "about half of 70 kg")
+    }
+
     func testDefaultStretchesMatchTheMusclesTrained() {
         fixture().base(goal: nil)
         let t = tools(ledger: TurnLedger())

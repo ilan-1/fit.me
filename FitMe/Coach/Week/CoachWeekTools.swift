@@ -367,7 +367,7 @@ struct CoachWeekTools {
     Plan the week from get_week_review (plan_week): every gym session in one call. routine: the ref of the \
     routine it is made from, or null. exercises: each has its part (warm_up, main, cardio, stretches) and its sets; \
     count is how many equal sets. A set is load_kg and reps, or seconds when it is timed (cardio, stretches, a plank); \
-    warm_up marks a lift's lighter first sets. Always give the main lifts. A part you leave out comes from the routine; \
+    Start every loaded lift with 1 to 2 lighter sets marked warm_up, then its working sets. Always give the main lifts. A part you leave out comes from the routine; \
     without one the app adds a warm-up and stretches for the muscles trained, and cardio is only what you give. \
     block_phase: accumulate (normal), deload (about half the sets, same or a little less load) or test. Each \
     session has a reason; you choose each load, and an exercise needs a reason when it differs from the engine (else null). \
@@ -468,6 +468,16 @@ struct CoachWeekTools {
                 }
                 let routine = try self.routine(item["routine"])
                 let routineItems = (routine.map { journal.items(of: $0) } ?? []).filter { !restricted.contains($0.exerciseKey) }
+                // The first loaded lift always starts lighter: the routine's warm-up sets, else about half the load.
+                if let i = part.items.firstIndex(where: { i in
+                    i.block == .main && catalog[i.exerciseKey].map { !$0.isBodyweight && $0.kind == .strength } == true
+                }),
+                   part.items[i].warmUps.isEmpty {
+                    let key = part.items[i].exerciseKey
+                    let own = routineItems.first { $0.block == .main && $0.exerciseKey == key }?.warmUps ?? []
+                    let step = equipment?.step(for: catalog[key]?.equipment ?? []) ?? 2.5
+                    part.items[i].sets = (own.isEmpty ? [Journal.warmUpSet(for: part.items[i], step: step)] : own) + part.items[i].sets
+                }
                 // A saved routine shows what the gym has, whatever the equipment list says.
                 let available = available.union(routineItems.flatMap { catalog[$0.exerciseKey]?.equipment ?? [] })
                 for block in [SessionBlock.preWorkout, .cardio, .postWorkout] where part.items(in: block).isEmpty {

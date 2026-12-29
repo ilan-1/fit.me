@@ -25,8 +25,6 @@ extension CoachModel {
 @MainActor
 struct ChatGPTResponses: CoachModel {
     let account: ChatGPTAccount
-    /// What is asking, for the token log ("chat", "workout", "onboarding", "lab", "probe").
-    var mode = "coach"
     /// A model to use instead of the account's active one (the tool-support probe).
     var model: String?
 
@@ -98,7 +96,7 @@ struct ChatGPTResponses: CoachModel {
         func finished(_ text: String) -> String {
             let turn = ResponseTurn(text: text, items: [], toolCalls: [], usage: parser.usage,
                                     firstOutputMs: firstOutput.map { Self.ms(started, $0) }, totalMs: Self.ms(started, Date()))
-            CoachUsageLog.shared.record(mode: mode, model: modelSlug, turn: turn)
+            CoachUsageLog.shared.record(model: modelSlug, turn: turn)
             return text
         }
         do {
@@ -225,7 +223,7 @@ struct ChatGPTResponses: CoachModel {
                     if case .completed(var turn) = event {
                         turn.firstOutputMs = firstOutput.map { Self.ms(started, $0) }
                         turn.totalMs = Self.ms(started, Date())
-                        CoachUsageLog.shared.record(mode: mode, model: modelSlug, turn: turn)
+                        CoachUsageLog.shared.record(model: modelSlug, turn: turn)
                         continuation.yield(.completed(turn))
                         return
                     }
@@ -237,7 +235,7 @@ struct ChatGPTResponses: CoachModel {
                 if case .completed(var turn) = event {
                     turn.firstOutputMs = firstOutput.map { Self.ms(started, $0) }
                     turn.totalMs = Self.ms(started, Date())
-                    CoachUsageLog.shared.record(mode: mode, model: modelSlug, turn: turn)
+                    CoachUsageLog.shared.record(model: modelSlug, turn: turn)
                     continuation.yield(.completed(turn))
                     return
                 }

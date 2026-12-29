@@ -246,20 +246,17 @@ final class ToolLoopTests: XCTestCase {
 
     // MARK: Usage log
 
-    func testUsageLogRecordsAndFilters() throws {
-        let log = CoachUsageLog(inMemory: true)
+    func testUsageLogRecordsOnlyForAScenario() throws {
+        let log = CoachUsageLog()
         let turn = ResponseTurn(text: "", items: [], toolCalls: [ToolCall(callID: "c", name: "n", arguments: "{}")],
                                 usage: ResponseUsage(inputTokens: 900, cachedTokens: 512, outputTokens: 30, reasoningTokens: 8),
                                 firstOutputMs: 400, totalMs: 1200)
-        log.record(mode: "lab", model: "gpt-test", turn: turn)
+        log.record(model: "gpt-test", turn: turn)
         log.scenarioID = "probe-one-tool"
-        log.record(mode: "probe", model: "gpt-test", turn: turn)
+        log.record(model: "gpt-test", turn: turn)
         // A turn without usage is not recorded.
-        log.record(mode: "lab", model: "gpt-test", turn: ResponseTurn(text: "", items: [], toolCalls: [], usage: nil))
+        log.record(model: "gpt-test", turn: ResponseTurn(text: "", items: [], toolCalls: [], usage: nil))
 
-        XCTAssertEqual(log.sinceLaunch.count, 2)
-        XCTAssertEqual(log.recent().count, 2)
-        XCTAssertEqual(log.recent(mode: "lab").count, 1)
         let tagged = log.records(scenarioID: "probe-one-tool")
         XCTAssertEqual(tagged.count, 1)
         XCTAssertEqual(tagged.first?.usage, turn.usage)

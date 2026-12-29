@@ -210,7 +210,7 @@ struct WorkoutBuilderView: View {
                     .accessibilityLabel("Remove \(exercise?.name ?? "exercise")")
             }
             HStack {
-                Text(kind == .strength ? "Set" : "Round").frame(width: 44, alignment: .leading)
+                Text(kind == .strength ? "Set" : "Round").lineLimit(1).minimumScaleFactor(0.7).frame(width: 44, alignment: .leading)
                 if timed {
                     Text(kind == .cardio ? "Minutes" : "Seconds").frame(maxWidth: .infinity, alignment: .leading)
                 } else {

@@ -47,11 +47,6 @@ struct PlanValidator {
         }
         for i in w.items.indices { errors += check(&w.items[i]) }
 
-        // The first loaded lift is warmed up with at least one lighter set.
-        if let first = w.lifts.first(where: { catalog[$0.exerciseKey].map { !$0.isBodyweight && $0.kind == .strength } ?? false }),
-           first.warmUps.isEmpty {
-            errors.append("\(first.exerciseKey) is the first loaded lift and needs 1 to 2 warm-up sets.")
-        }
         for block in [SessionBlock.preWorkout, .postWorkout] where !(2...8).contains(w.items(in: block).count) {
             errors.append("\(Self.partName(block)) needs 2 to 8 stretches or mobility drills.")
         }
