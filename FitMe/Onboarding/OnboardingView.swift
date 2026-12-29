@@ -120,6 +120,8 @@ enum AppFlags {
     static let exploringSample = "onboarding.exploringSample"
     /// Settings > Change your answers: onboarding shows again over a finished one.
     static let redoingOnboarding = "onboarding.redoing"
+    /// Home: the last missed workout the user said not now to.
+    static let missedNotNow = "home.missedNotNow"
 }
 
 /// The fit.me wordmark: "fit.me" with the full stop in the signal colour.

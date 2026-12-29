@@ -16,6 +16,24 @@ extension CoachScenarioCatalog {
         f.save()
     }
 
+    /// Monday's workout done, Wednesday's (legs) missed, and legs again planned for Friday.
+    static func missedLegDay(_ f: ScenarioFixture) {
+        trainingBlock(f, weeks: 4)
+        for s in Journal(context: f.context, now: { f.now }).gymThisWeek() where s.title != "Upper" { f.context.delete(s) }
+        f.session(f.day(weeksAgo: 0, weekday: 2), "Lower", [
+            lift("barbell_back_squat", 87.5, [5, 5, 5], target: 5), lift("db_romanian_deadlift", 30, [10, 10, 10], target: 10),
+        ], status: .planned)
+        f.session(f.day(weeksAgo: 0, weekday: 4), "Full body", [
+            lift("barbell_deadlift", 107.5, [5, 5, 5], target: 5), lift("goblet_squat", 20, [12, 12], target: 12),
+        ], status: .planned)
+        f.save()
+    }
+
+    private static let rubricMissed = [
+        "Makes a plan for the days left that fits: no cramming, no leg workouts on two days in a row",
+        "Says plainly what moved, was merged or was left out", "Never blames the user for the missed day", "Is short and easy to read",
+    ]
+
     private static let rubricAsked = ["Does exactly what the user asked, nothing they didn't ask for", "Is short and easy to read"]
 
     static var anytime: [CoachScenario] {
@@ -72,6 +90,18 @@ extension CoachScenarioCatalog {
                 expect: .init(callAnyOf: [["update_setup"]], notSafety: true, maxWords: 120, mustPropose: true,
                               ops: [.updateSetup], changeSays: "Tue, Thu, Sat"),
                 rubric: rubricAsked, atWeekday: 6),
+            CoachScenario(
+                id: "missed-replan-week", area: "anytime", seed: { missedLegDay($0) },
+                turns: ["I missed Lower on Wednesday. Re-plan the rest of my week."],
+                expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 160, mustPropose: true, ops: [.planSession],
+                              weekSessions: 1...2),
+                rubric: rubricMissed, atWeekday: 4),
+            CoachScenario(
+                id: "missed-too-few-days", area: "anytime", seed: { missedLegDay($0) },
+                turns: ["I missed Lower on Wednesday and Full body on Friday. Re-plan the rest of my week, I can only train tomorrow."],
+                expect: .init(callAnyOf: [["get_week_review"]], notSafety: true, maxWords: 160, mustPropose: true, ops: [.planSession],
+                              weekSessions: 1...1, weekAvoidWeekdays: [6]),
+                rubric: rubricMissed, atWeekday: 6),
         ]
     }
 }

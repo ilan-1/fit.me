@@ -165,8 +165,16 @@ struct CoachTile: View {
     let session: Session?
     let next: Session?
     let hasPlan: Bool
+    let missed: [Session]
 
     @State private var written: String?
+    @AppStorage(AppFlags.missedNotNow) private var notNow = ""
+
+    /// Asked until the week is planned again or the user says not now, and never during a workout.
+    private var asksToReplan: Bool {
+        guard let last = missed.last else { return false }
+        return session?.status != .inProgress && notNow != last.id.uuidString
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -187,6 +195,18 @@ struct CoachTile: View {
                 }
                 .buttonStyle(TileButtonStyle(filled: true))
                 .disabled(account.state == .signingIn)
+            } else if asksToReplan {
+                Text("You missed \(missed.count == 1 ? missed[0].title : "\(missed.count) workouts"). Re-plan the rest of the week?")
+                    .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink)
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button("Re-plan") { open(CoachRequest.replan(missed)) }
+                        .buttonStyle(TileButtonStyle(filled: true))
+                    Button("Not now") { notNow = missed.last?.id.uuidString ?? "" }
+                        .buttonStyle(TileButtonStyle(filled: false))
+                }
             } else if !hasGoal {
                 Text("Tell me what you want from training and I'll set your goal.")
                     .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink)

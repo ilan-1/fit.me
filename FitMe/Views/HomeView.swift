@@ -46,7 +46,8 @@ struct HomeView: View {
                     RecoveryRow()
                     HStack(alignment: .top, spacing: Theme.Spacing.s) {
                         GoalTile(goals: orderedGoals, streak: streak) { openGoal = GoalChoice(goal: $0) }
-                        CoachTile(hasGoal: !goals.isEmpty, session: gymToday, next: nextPlanned, hasPlan: hasUpcomingPlan)
+                        CoachTile(hasGoal: !goals.isEmpty, session: gymToday, next: nextPlanned, hasPlan: hasUpcomingPlan,
+                                  missed: Journal(context: context).missedToReplan())
                     }
                     .frame(height: 158)
                 }

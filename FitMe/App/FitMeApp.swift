@@ -69,6 +69,12 @@ struct CoachRequest: Equatable {
 
     /// Opens the goal conversation: the coach asks what the user wants, then sets the goal.
     static let setGoals = "Help me set my goal."
+
+    /// Asks for a new plan for the days left after missed workouts.
+    static func replan(_ missed: [Session]) -> String {
+        "I missed " + missed.map { "\($0.title) on \($0.date.formatted(.dateTime.weekday(.wide)))" }.formatted(.list(type: .and))
+            + ". Re-plan the rest of my week."
+    }
 }
 
 /// Onboarding until it has been finished once (or the user chose the sample user), then the tabs.

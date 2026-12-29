@@ -32,9 +32,10 @@ struct CoachWeekTools {
         [
             AgentTool(spec: ToolSpec(
                 name: "get_week_review",
-                description: "The weekly review: the week's sessions (planned vs done, top sets, misses, effort), working sets per muscle, recovery, roadmap status, the training block (weeks since the last deload, whether one is due), and for the week to plan: dates, schedule, restrictions and the progression engine's target per lift. Also the saved routines with their refs. Call before reviewing a week, planning any workout (a week or just one) or changing routines.",
-                parameters: ["type": "object", "additionalProperties": false, "required": [], "properties": [:]])) { _ in
-                let out = await review().jsonText
+                description: "The weekly review: the week's sessions (planned vs done, top sets, misses, effort), working sets per muscle, recovery, roadmap status, the training block (weeks since the last deload, whether one is due), and for the week to plan: dates, schedule, restrictions and the progression engine's target per lift. Also the saved routines with their refs. Call before reviewing a week, planning any workout (a week or just one) or changing routines. rest_of_week: true to re-plan the days left of this week (a missed workout, a changed week), else false.",
+                parameters: ["type": "object", "additionalProperties": false, "required": ["rest_of_week"],
+                             "properties": ["rest_of_week": ["type": "boolean"]]])) { call in
+                let out = await review(restOfWeek: call.args["rest_of_week"]?.boolValue ?? false).jsonText
                 ledger.add(out)
                 return out
             },
@@ -69,8 +70,10 @@ struct CoachWeekTools {
 
     // MARK: get_week_review
 
-    func review() async -> JSONValue {
-        let (reviewStart, planStart) = weeks()
+    /// `restOfWeek`: this week is reviewed so far and its days left are the ones to plan.
+    func review(restOfWeek: Bool = false) async -> JSONValue {
+        let thisWeek = JournalCalendar.weekStart(for: now())
+        let (reviewStart, planStart) = restOfWeek ? (thisWeek, thisWeek) : weeks()
         let reviewEnd = cal.date(byAdding: .day, value: 7, to: reviewStart)!
         let inWeek = journal.sessions(from: reviewStart, to: reviewEnd).filter { !$0.isHidden }
         let gym = inWeek.filter { $0.kind == .gym }
@@ -101,6 +104,7 @@ struct CoachWeekTools {
                 "sets": .string("\(s.doneSetCount) of \(s.workingSetCount)"),
                 "effort": s.effort.map { .number(Double($0)) } ?? .null,
                 "cardio_min": .number(Double(s.cardioMinutes)),
+                "muscles": .array(Self.names(s.liftedMuscles)),
                 "lifts": .array(lifts.map(Self.dropPrivate)),
             ]
         }
@@ -172,6 +176,32 @@ struct CoachWeekTools {
         let dayNames = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
         let restrictions = ((try? context.fetch(FetchDescriptor<Restriction>())) ?? []).filter(\.isActive)
 
+        var planWeek: [String: JSONValue] = [
+            "start": .string(JournalCalendar.ymd.string(from: planStart)),
+            "dates": .array(dates.map { d in
+                let iso = cal.component(.weekday, from: d) == 1 ? 7 : cal.component(.weekday, from: d) - 1
+                return .string("\(JournalCalendar.ymd.string(from: d)) \(dayNames[iso])")
+            }),
+            "gym_days": schedule.map { .number(Double($0.gymDaysPerWeek)) } ?? .null,
+            "preferred_days": .array((schedule?.preferredDays ?? []).map { .string(dayNames.indices.contains($0) ? dayNames[$0] : "\($0)") }),
+            "session_length_min": schedule.map { .number(Double($0.sessionLengthMin)) } ?? .null,
+            "other_sports": .array((schedule?.otherSports ?? []).map { .string("\($0.name): \(Schedule.names($0.usualDays))") }),
+            "already_planned": .array(alreadyPlanned.map { .string("\(read.ref($0)) \($0.title) (\(standing($0)))") }),
+            "restricted": .array(restrictions.map { .string($0.exerciseKey) }),
+            "routines": .array(routineRows()),
+            "lifts": .array(lifts.map(\.json)),
+        ]
+        if restOfWeek {
+            // Days that are already spoken for: trained, or a workout the user put there.
+            let taken = Set(alreadyPlanned.filter { $0.status != .planned || ($0.date >= today && journal.isUsersOwn($0)) }
+                .map { cal.startOfDay(for: $0.date) })
+            let free = dates.filter { !taken.contains($0) }.count
+            planWeek["gym_days_left"] = .number(Double(min(free, max(0, (schedule?.gymDaysPerWeek ?? 3) - taken.count))))
+            let week = journal.trainingWeek(startingOn: planStart)
+            planWeek["block_phase"] = .string(week?.phase.rawValue ?? "accumulate")
+            planWeek["focus"] = .string(week?.focus ?? "")
+        }
+
         return [
             "ref": .string("w:" + JournalCalendar.ymd.string(from: reviewStart)),
             "review_week": [
@@ -196,22 +226,17 @@ struct CoachWeekTools {
                 "deload_suggested": .bool(!deloadWhy.isEmpty),
                 "why": deloadWhy.isEmpty ? .null : .string(deloadWhy.joined(separator: "; ")),
             ],
-            "plan_week": [
-                "start": .string(JournalCalendar.ymd.string(from: planStart)),
-                "dates": .array(dates.map { d in
-                    let iso = cal.component(.weekday, from: d) == 1 ? 7 : cal.component(.weekday, from: d) - 1
-                    return .string("\(JournalCalendar.ymd.string(from: d)) \(dayNames[iso])")
-                }),
-                "gym_days": schedule.map { .number(Double($0.gymDaysPerWeek)) } ?? .null,
-                "preferred_days": .array((schedule?.preferredDays ?? []).map { .string(dayNames.indices.contains($0) ? dayNames[$0] : "\($0)") }),
-                "session_length_min": schedule.map { .number(Double($0.sessionLengthMin)) } ?? .null,
-                "already_planned": .array(alreadyPlanned.map { .string("\(read.ref($0)) \($0.title) (\($0.statusRaw))") }),
-                "restricted": .array(restrictions.map { .string($0.exerciseKey) }),
-                "routines": .array(routineRows()),
-                "lifts": .array(lifts.map(\.json)),
-            ],
+            "plan_week": .object(planWeek),
             "note": "Plan with plan_workouts: one call, every workout, from the routines when there are any. You suggest each lift's weight: judge last, before and engine together, and raise what is ready. A weight other than the engine's needs that lift's reason.",
         ]
+    }
+
+    private static func names(_ muscles: Set<MuscleGroup>) -> [JSONValue] { muscles.map(\.rawValue).sorted().map { .string($0) } }
+
+    /// Where a workout of the week stands, for already_planned.
+    private func standing(_ s: Session) -> String {
+        if s.isMissed(on: today) { return "missed" }
+        return s.status == .planned && journal.isUsersOwn(s) ? "planned by the user" : s.statusRaw
     }
 
     private static func dropPrivate(_ v: JSONValue) -> JSONValue {
@@ -455,6 +480,28 @@ struct CoachWeekTools {
         func id(_ date: String, _ title: String) -> String { date + " " + title.lowercased() }
         var taken = Set(onCards.map { id($0.session.date, $0.session.title) })
         var replacedIDs = Set(onCards.flatMap { $0.replaces ?? [] })
+        // Re-planning a week that is under way: what is done, and what stays, counts too.
+        let thisWeek = JournalCalendar.weekStart(for: now())
+        let onlyThisWeek = parts.compactMap(dayOf).allSatisfy { JournalCalendar.weekStart(for: $0) == thisWeek }
+        let current: [Session] = isWeek && onlyThisWeek ? journal.gymThisWeek() : []
+        let replanning = current.contains { $0.status.isFinished || $0.isMissed(on: today) }
+        var around: [(day: Date, title: String, muscles: Set<MuscleGroup>)] = []
+        if replanning {
+            var leaving = replacedIDs
+            for raw in parts.flatMap({ $0["replaces"]?.arrayValue ?? [] }).compactMap(\.stringValue) {
+                if let s = read.session(ref: raw) { leaving.insert(s.id) }
+            }
+            around = current.filter { !$0.isMissed(on: today) && !leaving.contains($0.id) }
+                .map { (cal.startOfDay(for: $0.date), $0.title, $0.liftedMuscles) }
+            for spec in onCards {
+                guard let day = JournalCalendar.parseDay(spec.session.date) else { continue }
+                around.append((cal.startOfDay(for: day), spec.session.title, muscles(of: spec.session)))
+            }
+            let days = Set(around.map(\.day)).union(parts.compactMap(dayOf)).count
+            if days > gymDays + 1 {
+                throw ToolInputError(message: "With what is done and what stays planned that makes \(days) gym days this week; the schedule has \(gymDays). Don't cram: merge workouts or leave one out.")
+            }
+        }
         /// This call's top weight per lift so far, so a lift done twice in a week is compared with its first day.
         var earlier: [String: Double] = [:]
 
@@ -473,11 +520,17 @@ struct CoachWeekTools {
                     guard let s = read.session(ref: raw), s.kind == .gym, s.status == .planned else {
                         throw ToolInputError(message: "replaces: \(raw) isn't a planned workout.")
                     }
+                    if replanning, s.date >= today, journal.isUsersOwn(s) {
+                        throw ToolInputError(message: "The user put \(s.title) on that day themselves. Leave it and pick another day.")
+                    }
                     guard !replacedIDs.contains(s.id) else { throw ToolInputError(message: "\(raw) is already replaced by another workout.") }
                     replaces.append(s)
                 }
                 // Planning a week over days that have workouts: each one is replaced on purpose, never doubled by accident.
                 if isWeek, let other = planned.first(where: { p in !replaces.contains { $0.id == p.id } }) {
+                    if replanning, journal.isUsersOwn(other), other.status == .planned {
+                        throw ToolInputError(message: "The user put \(other.title) on \(date) themselves. Leave it and pick another day.")
+                    }
                     throw ToolInputError(message: other.status == .planned
                         ? "\(other.title) is already planned on \(date). Put its ref \(read.ref(other)) in replaces, or pick another day."
                         : "\(date) already has a started or finished workout.")
@@ -547,7 +600,16 @@ struct CoachWeekTools {
                         }
                     }
                 }
+                let trains = muscles(of: part)
+                if replanning, sessionReason.code != "preference" {
+                    for other in around where abs(cal.dateComponents([.day], from: other.day, to: day).day ?? 0) == 1 {
+                        let both = other.muscles.intersection(trains).map(\.label).sorted()
+                        guard !both.isEmpty else { continue }
+                        errors.append("\(both.joined(separator: ", ")) would be trained two days in a row (\(other.title) on \(ymd.string(from: other.day))). Pick another day, change its lifts, merge it or leave it out. Only if the user chose this day themselves, use the reason code preference.")
+                    }
+                }
                 if !errors.isEmpty { throw ToolInputError(message: errors.joined(separator: " ")) }
+                around.append((day, part.title, trains))
                 for ex in part.lifts { if let top = ex.top, top.seconds == 0 { earlier[ex.exerciseKey] = top.loadKg } }
                 taken.insert(id(date, part.title))
                 replacedIDs.formUnion(replaces.map(\.id))
@@ -586,6 +648,12 @@ struct CoachWeekTools {
         if applyMode == .askFirst, !staying.isEmpty { out["also_stay_planned"] = .array(staying.map { .string("\(read.ref($0)) \($0.title)") }) }
         if !rejected.isEmpty { out["note"] = "Some workouts were rejected. Call plan_workouts again with only those, fixed." }
         return .object(out)
+    }
+
+    /// The muscles a workout's lifts train, as `Session.liftedMuscles` counts them.
+    private func muscles(of w: PlannedWorkout) -> Set<MuscleGroup> {
+        Set(w.lifts.filter { ($0.top?.seconds ?? 0) == 0 }.compactMap { journal.exercise(key: $0.exerciseKey)?.muscleGroup })
+            .subtracting(MuscleGroup.everyDay)
     }
 
     /// How far ahead a workout can be planned.
