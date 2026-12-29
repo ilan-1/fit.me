@@ -12,6 +12,7 @@ struct Journal {
 
     func start(_ session: Session) {
         guard session.status == .planned else { return }
+        pauseOthers(than: session)
         let before = ["status": session.statusRaw]
         session.status = .inProgress
         session.startedAt = now()
@@ -28,9 +29,17 @@ struct Journal {
 
     func resume(_ session: Session) {
         guard let paused = session.pausedAt else { return }
+        pauseOthers(than: session)
         session.pausedSeconds += max(0, Int(now().timeIntervalSince(paused)))
         session.pausedAt = nil
         record(.resumeSession, actor: .user, targets: [session.id], session: session, scope: .today)
+    }
+
+    /// One workout runs at a time: starting or resuming one pauses any other under way.
+    private func pauseOthers(than session: Session) {
+        let underWay = SessionStatus.inProgress.rawValue
+        let d = FetchDescriptor<Session>(predicate: #Predicate { $0.statusRaw == underWay && $0.isHidden == false })
+        for other in (try? context.fetch(d)) ?? [] where other.id != session.id { pause(other) }
     }
 
     /// Puts a workout that was opened but not done back in the plan: its sets are open again,

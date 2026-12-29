@@ -112,12 +112,14 @@ struct PlanView: View {
 
     private var nextWeekStart: Date { cal.date(byAdding: .day, value: 7, to: weekStart)! }
 
-    /// A day tapped on Home's calendar: its workout opens, or the list scrolls to its week.
+    /// A day tapped on Home's calendar: its workout opens. With none, or several to choose from,
+    /// the list scrolls to its week.
     private func openDay(_ proxy: ScrollViewProxy) {
         guard let day = chrome.planDate else { return }
         chrome.planDate = nil
-        if let s = sessions.first(where: { cal.isDate($0.date, inSameDayAs: day) && !$0.isHidden && $0.kind == .gym }) {
-            path = [s]
+        let gym = sessions.filter { cal.isDate($0.date, inSameDayAs: day) && $0.kind == .gym }
+        if gym.count == 1 {
+            path = gym
         } else {
             section = .days
             let start = JournalCalendar.weekStart(for: day)
