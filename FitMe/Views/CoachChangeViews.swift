@@ -208,7 +208,7 @@ struct WhySheet: View {
                         .eyebrow()
                     if !Journal(context: context).isUndone(change) {
                         Button("Undo this change") {
-                            if Journal(context: context).undoCoachChange(change) {
+                            if ProposalActions(context: context).undoRecord(change) {
                                 try? context.save()
                                 dismiss()
                             }
@@ -279,6 +279,7 @@ enum CoachChangeText {
         case .coachRemoveExercise: return "took out an exercise"
         case .coachMoveExercise: return "changed the order"
         case .deleteSession: return "deleted this workout"
+        case .editSet: return "corrected a set"
         case .coachPlanSession: return "planned this session" + (c.after["phase"] == "deload" ? " (deload week)" : "")
         default: return EvidenceText.words(c.action)
         }

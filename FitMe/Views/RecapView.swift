@@ -237,7 +237,7 @@ struct RecapView: View {
                     Spacer()
                     if canUndo(change) {
                         Button("Undo") {
-                            if change.reasonCode != nil { journal.undoCoachChange(change) } else { journal.undo(change) }
+                            if change.reasonCode != nil { ProposalActions(context: context).undoRecord(change) } else { journal.undo(change) }
                             try? context.save()
                             reload()
                         }
@@ -331,7 +331,7 @@ struct RecapView: View {
     private func canUndo(_ c: ChangeRecord) -> Bool {
         guard let a = c.journalAction else { return false }
         if c.reasonCode != nil {
-            return [.reviseTargets, .coachAddSets, .coachRemoveSets, .swapExercise, .moveSession,
+            return [.reviseTargets, .editSet, .coachAddSets, .coachRemoveSets, .swapExercise, .moveSession,
                     .coachAddExercise, .coachRemoveExercise, .coachMoveExercise].contains(a)
                 && !changes.contains { $0.reverts == c.id }
         }

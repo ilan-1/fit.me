@@ -1,7 +1,8 @@
 import Foundation
 import SwiftData
 
-/// Changes the coach makes outside a workout: routines and the weekly schedule. The record keeps what
+/// Changes the coach makes outside a workout: routines, the weekly schedule, equipment, body weight and
+/// pain blocks. The record keeps what
 /// was there before, so each can be undone.
 @MainActor
 extension Journal {
@@ -30,21 +31,47 @@ extension Journal {
             context.delete(routine)
             return saved(.deleteRoutine, before: before)
         case .updateSetup:
-            guard let new = c.setup, let s = schedule() else { return nil }
-            let old = SetupChange(gymDays: new.gymDays == nil ? nil : s.preferredDays,
-                                  sessionLengthMin: new.sessionLengthMin == nil ? nil : s.sessionLengthMin,
-                                  otherSports: new.otherSports == nil ? nil : s.otherSports)
-            set(new, on: s)
-            return saved(.changeSetup, before: ["setup": JournalJSON.text(old)], after: ["setup": JournalJSON.text(new)])
+            guard let new = c.setup else { return nil }
+            var before: [String: String] = [:]
+            if new.clearsPain != nil {
+                guard let block = painBlocks().first(where: { $0.id == c.sessionID }) else { return nil }
+                block.clearedDate = now()
+            } else if new.weightKg != nil || new.bodyFatPercent != nil {
+                context.insert(BodyMeasurement(id: c.sessionID, date: now(), weightKg: new.weightKg, bodyFatPercent: new.bodyFatPercent))
+            } else {
+                guard let old = current(new) else { return nil }
+                set(new)
+                before = ["setup": JournalJSON.text(old)]
+            }
+            return saved(.changeSetup, before: before, after: ["setup": JournalJSON.text(new)])
         default:
             return nil
         }
     }
 
+    /// What is there now for the fields a change sets. Nil when there is nothing to change.
+    private func current(_ new: SetupChange) -> SetupChange? {
+        if new.equipment != nil { return equipmentProfile().map { SetupChange(equipment: $0.equipment) } }
+        return schedule().map { s in
+            SetupChange(gymDays: new.gymDays == nil ? nil : s.preferredDays,
+                        sessionLengthMin: new.sessionLengthMin == nil ? nil : s.sessionLengthMin,
+                        otherSports: new.otherSports == nil ? nil : s.otherSports)
+        }
+    }
+
     func undoSetupChange(_ change: ChangeRecord) -> Bool {
         if change.journalAction == .changeSetup {
-            guard let old = JournalJSON.value(SetupChange.self, change.before["setup"]), let s = schedule() else { return false }
-            set(old, on: s)
+            if let old = JournalJSON.value(SetupChange.self, change.before["setup"]) {
+                set(old)
+                return true
+            }
+            guard let id = change.targetIDs.first else { return false }
+            if let m = try? context.fetch(FetchDescriptor<BodyMeasurement>(predicate: #Predicate { $0.id == id })).first {
+                context.delete(m)
+                return true
+            }
+            guard let block = try? context.fetch(FetchDescriptor<Restriction>(predicate: #Predicate { $0.id == id })).first else { return false }
+            block.clearedDate = nil
             return true
         }
         guard let id = change.targetIDs.first else { return false }
@@ -68,12 +95,31 @@ extension Journal {
         return true
     }
 
-    private func set(_ change: SetupChange, on s: Schedule) {
+    private func set(_ change: SetupChange) {
+        if let gear = change.equipment { equipmentProfile()?.equipment = gear }
+        guard let s = schedule() else { return }
         s.changeTarget(in: now()) {
             if let days = change.gymDays { s.preferredDays = days }
             if let sports = change.otherSports { s.otherSports = sports }
         }
         if let minutes = change.sessionLengthMin { s.sessionLengthMin = minutes }
+    }
+
+    func equipmentProfile() -> EquipmentProfile? {
+        try? context.fetch(FetchDescriptor<EquipmentProfile>()).first
+    }
+
+    /// Exercises the coach holds back because they hurt, until the user or the coach clears them.
+    func painBlocks() -> [Restriction] {
+        ((try? context.fetch(FetchDescriptor<Restriction>(sortBy: [SortDescriptor(\.startDate)]))) ?? []).filter(\.isActive)
+    }
+
+    /// The user says an exercise no longer hurts (Settings).
+    func clearPain(_ block: Restriction) {
+        guard block.isActive else { return }
+        block.clearedDate = now()
+        record(.changeSetup, actor: .user, targets: [block.id], session: nil,
+               after: ["setup": JournalJSON.text(SetupChange(clearsPain: block.exerciseKey))], scope: .todayAndFuture)
     }
 
     func fetchRoutine(_ id: UUID) -> Routine? {

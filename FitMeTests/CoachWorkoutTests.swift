@@ -246,7 +246,7 @@ final class CoachWorkoutTests: XCTestCase {
         XCTAssertNil(actions.undoableSwap(on: bench), "a set is done on the new exercise")
         first.status = .toDo
 
-        actions.undoSwap(record)
+        actions.undoRecord(record)
         XCTAssertEqual(bench.performedExercise?.key, "barbell_bench_press")
         XCTAssertTrue(p.changes[0].undone, "the card in Ask coach says undone too")
         XCTAssertNil(actions.undoableSwap(on: bench))

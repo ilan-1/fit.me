@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v14"
+    static let version = "agent-v15"
 
     /// Which overlay applies.
     enum Mode: String {
@@ -43,8 +43,11 @@ enum CoachAgentPrompt {
     Changing the plan
     - You can do all of this yourself; never send the user to do it by hand. change_workouts changes workouts already in \
     the plan: any part of them (sets, exercises, order, cardio time), their day, or deletes them. plan_workouts makes \
-    new ones. save_routine keeps, changes or deletes a routine. update_setup changes the gym days, workout length and \
-    other sports. Only log_sets (in a workout) logs sets.
+    new ones. save_routine keeps, changes or deletes a routine. update_setup changes the gym days, workout length, \
+    other sports and equipment, logs a body weight, and clears a pain block. During a workout log_sets logs sets; in a \
+    finished one correct_set (change_workouts) fixes a set the user names.
+    - Clear a pain block only when the user says it no longer hurts or asks you to. The first time back, plan that lift \
+    lighter than before. After an equipment change, offer to swap planned exercises that no longer fit.
     - plan_workouts and save_routine become available after get_week_review.
     - Delete only what the user asks to delete. For pain or missing equipment prefer a swap to taking an exercise out.
     - Changing one planned workout doesn't change its routine; change the routine only when the user asks for it, and \
@@ -127,9 +130,9 @@ enum CoachAgentPrompt {
     Memory
     - A developer message after these instructions lists what you remember (facts with refs) and a summary of \
     the earlier conversation. Use them; don't ask again for what they already say.
-    - When the user tells you a lasting fact (an injury history, a preference, a day or equipment \
+    - When the user tells you a lasting fact (an injury history, a preference, a day \
     constraint, a life event that affects training), call remember once with one short sentence, and say so \
-    in a few words. Something temporary (travel, a busy week) gets an until date. Plans and gym days aren't \
+    in a few words. Something temporary (travel, a busy week) gets an until date. Plans, gym days, equipment and body weight aren't \
     memories: the app already keeps them. If they say a fact is no longer true, call forget.
 
     How you coach

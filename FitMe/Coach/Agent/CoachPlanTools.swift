@@ -92,7 +92,9 @@ struct CoachPlanTools {
     set_labels null = all), add_sets (add_count), remove_sets (set_labels), add_exercise (exercise_key, part, \
     add_count sets, load_kg and reps or seconds, position in its part or null for the end), remove_exercise, \
     move_exercise (position, 1 = first in its part), swap_exercise (new_exercise_key), move_session (new_date \
-    yyyy-MM-dd), delete_workout (a planned or finished workout on any day, only when the user asks). Unused fields \
+    yyyy-MM-dd), delete_workout (a planned or finished workout on any day, only when the user asks), correct_set (one \
+    set of a finished workout that was logged wrong or left out: one set_label and what was really done, load_kg and \
+    reps or seconds; null keeps what was logged; only what the user tells you, one change per set). Unused fields \
     null. The app validates, snaps loads, and shows a card or applies at once (apply_mode).
     """
 
@@ -179,6 +181,7 @@ struct CoachPlanTools {
     func touchedIDs(_ c: ProposedChange) -> Set<UUID> {
         switch c.op {
         case .moveSession, .deleteWorkout: return [c.sessionID]
+        case .correctSet: return Set(c.setIDs)
         case .addSets, .addExercise, .moveExercise, .setCheckpoint, .setGoal, .planSession, .saveRoutine, .deleteRoutine, .updateSetup: return []
         case .swapExercise, .removeExercise, .setTargets, .removeSets:
             if !c.setIDs.isEmpty { return Set(c.setIDs) }
@@ -210,8 +213,9 @@ struct CoachPlanTools {
                                    alwaysAsks: session.status.isFinished ? true : nil,
                                    from: session.date.formatted(fmt), to: "deleted", direction: .same, reason: reason), nil)
         }
+        if op == .correctSet { return (try correction(c, in: session, ref: ref, reason: reason), nil) }
         guard session.kind == .gym, session.status == .planned || session.status == .inProgress else {
-            throw ToolInputError(message: "Only planned or in-progress gym sessions can change (this one is \(session.statusRaw)).")
+            throw ToolInputError(message: "Only planned or in-progress gym sessions can change (this one is \(session.statusRaw)); in a finished one, correct_set fixes a logged set.")
         }
         guard cal.startOfDay(for: session.date) >= cal.startOfDay(for: now()) else {
             throw ToolInputError(message: "That session is in the past.")
@@ -360,11 +364,56 @@ struct CoachPlanTools {
             change.to = "\(newEx.name), " + (entry.isTimed ? Self.target(entry)
                 : "\(entry.workingSets.count) × \(Load.set(load ?? currentLoad, reps ?? currentReps))")
             change.direction = .same
-        case .addExercise, .removeExercise, .moveExercise, .moveSession, .deleteWorkout, .setCheckpoint, .setGoal, .planSession,
+        case .addExercise, .removeExercise, .moveExercise, .moveSession, .deleteWorkout, .correctSet, .setCheckpoint, .setGoal, .planSession,
              .saveRoutine, .deleteRoutine, .updateSetup:
             break
         }
         return (change, snapNote)
+    }
+
+    /// correct_set: what was really done in one set of a finished workout. It is a fact, so it isn't snapped to
+    /// the gym's steps or held to the engine's limits.
+    private func correction(_ c: JSONValue, in session: Session, ref: String, reason: CoachReason) throws -> ProposedChange {
+        guard session.kind == .gym, session.status.isFinished else {
+            throw ToolInputError(message: "correct_set is for a finished workout (this one is \(session.statusRaw)).")
+        }
+        let part = PlanValidator.block(named: c["part"]?.stringValue)
+        guard let key = c["exercise_key"]?.stringValue,
+              let entry = (session.entries(in: .main) + session.orderedEntries)
+                  .first(where: { $0.performedExercise?.key == key && (part == nil || $0.block == part) }) else {
+            throw ToolInputError(message: "That exercise isn't in the workout.")
+        }
+        let labels = (c["set_labels"]?.arrayValue ?? []).compactMap(\.stringValue)
+        guard labels.count == 1, let set = entry.orderedSets.first(where: { $0.label == labels[0] }) else {
+            throw ToolInputError(message: "correct_set needs one set label. This exercise has \(entry.orderedSets.map(\.label).joined(separator: ", ")).")
+        }
+        // The user said so; the model's own code ("repeat") would read as advice.
+        var reason = reason
+        reason.code = "preference"
+        let wasDone = set.status == .done
+        let day = session.date.formatted(Date.FormatStyle().weekday(.abbreviated).day().month(.abbreviated))
+        var change = ProposedChange(op: .correctSet, sessionID: session.id, sessionRef: ref, entryID: entry.id, exerciseKey: key,
+                                    exerciseName: entry.exerciseName, setIDs: [set.id],
+                                    from: "set \(set.label) on \(day), \(wasDone ? set.actualText : "not done")", to: "", direction: .same, reason: reason)
+        if set.isTimed {
+            guard let seconds = c["seconds"]?.intValue, (1...14_400).contains(seconds) else { throw ToolInputError(message: "Give the seconds done, 1 to 14400.") }
+            guard !wasDone || seconds != set.actualSeconds else { throw ToolInputError(message: "It is already logged like that.") }
+            change.seconds = seconds
+            change.to = Load.duration(seconds)
+            return change
+        }
+        guard let reps = c["reps"]?.intValue ?? (wasDone ? set.actualReps : nil), (1...100).contains(reps) else {
+            throw ToolInputError(message: "Give the reps done, 1 to 100.")
+        }
+        let load = c["load_kg"]?.doubleValue ?? (wasDone ? set.actualLoadKg : nil) ?? set.targetLoadKg
+        guard (0...500).contains(load) else { throw ToolInputError(message: "load_kg out of range.") }
+        guard !wasDone || reps != set.actualReps || abs(load - (set.actualLoadKg ?? 0)) > 0.001 else {
+            throw ToolInputError(message: "It is already logged like that.")
+        }
+        change.loadKg = load
+        change.reps = reps
+        change.to = Load.set(load, reps)
+        return change
     }
 
     /// add_exercise: checked like an exercise of a new workout, with the same limit on jumps in weight.
@@ -490,16 +539,17 @@ struct ProposalActions {
         return journal.coachChanges(for: session).last { $0.journalAction == .swapExercise && $0.targetIDs.first == entry.id }
     }
 
-    /// Undoes a swap from the exercise itself, and marks it undone on its proposal card.
-    func undoSwap(_ record: ChangeRecord) {
-        let all = (try? context.fetch(FetchDescriptor<CoachProposal>())) ?? []
-        for p in all {
-            if let c = p.changes.first(where: { $0.recordID == record.id }) {
-                undo(p, change: c.id)
-                return
-            }
+    /// Undoes a change outside its card (the exercise itself, a recap), and marks it undone on the card.
+    @discardableResult
+    func undoRecord(_ record: ChangeRecord) -> Bool {
+        if let id = record.proposalID,
+           let p = try? context.fetch(FetchDescriptor<CoachProposal>(predicate: #Predicate { $0.id == id })).first,
+           let c = p.changes.first(where: { $0.recordID == record.id }) {
+            return undo(p, change: c.id)
         }
-        if journal.undoCoachChange(record) { try? context.save() }
+        guard journal.undoCoachChange(record) else { return false }
+        try? context.save()
+        return true
     }
 
     func proposals(turn: UUID) -> [CoachProposal] {

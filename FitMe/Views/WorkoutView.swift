@@ -244,7 +244,7 @@ struct WorkoutView: View {
                 let actions = ProposalActions(context: context)
                 AppliedChangeLine(text: AppliedChangeLine.swapText(from: planned.name, to: entry.exerciseName),
                                   icon: "arrow.left.arrow.right",
-                                  onUndo: actions.undoableSwap(on: entry).map { r in { actions.undoSwap(r); coachChanged() } })
+                                  onUndo: actions.undoableSwap(on: entry).map { r in { actions.undoRecord(r); coachChanged() } })
             }
             WorkoutCoachStrip(agent: agent, session: session, current: entry, send: askCoach,
                               onOpen: { coachSheet = true },

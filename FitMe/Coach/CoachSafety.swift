@@ -28,6 +28,17 @@ enum CoachSafety {
     private static let painPrefixes = ["hurt", "sharp", "twinge", "injur", "tweak", "popped", "sprain", "ouch"]
     private static let painWords: Set<String> = ["pain", "pains", "painful"]
 
+    /// Clear ways to say it stopped hurting, and the app's own name for a paused exercise. They count as no pain
+    /// only when nothing in the message holds back ("mostly", "but", "when I squat").
+    private static let painGone = [
+        "doesn't hurt anymore", "doesnt hurt anymore", "does not hurt anymore", "doesn't hurt any more", "does not hurt any more",
+        "don't hurt anymore", "don't hurt any more", "no longer hurts", "no longer hurt", "stopped hurting", "no more pain",
+        "pain is gone", "pain's gone", "pain has gone", "pain free", "pain block", "pain blocks",
+    ]
+    private static let holdsBack: Set<String> = [
+        "almost", "mostly", "nearly", "but", "still", "except", "unless", "until", "sometimes", "when", "if", "not", "isn't", "wasn't", "never", "less", "bit",
+    ]
+
     /// The app's keyword check on what the user typed. Red flags win over pain.
     static func classify(_ text: String) -> Level {
         let t = text.lowercased().replacingOccurrences(of: "’", with: "'")
@@ -36,8 +47,16 @@ enum CoachSafety {
         if redFlagPhrases.contains(where: { joined.contains(" \($0) ") }) || words.contains(where: { redFlagWords.contains($0) }) {
             return .redFlag
         }
-        if words.contains(where: { w in painWords.contains(w) || painPrefixes.contains { w.hasPrefix($0) } }) { return .pain }
-        return .none
+        // What is left after "it doesn't hurt anymore" decides, so a second pain in the message still counts.
+        if !words.contains(where: holdsBack.contains) {
+            let rest = painGone.reduce(joined) { $0.replacingOccurrences(of: " \($1) ", with: " ") }
+            if rest != joined { return hurts(rest.split(separator: " ").map(String.init)) ? .pain : .none }
+        }
+        return hurts(words) ? .pain : .none
+    }
+
+    private static func hurts(_ words: [String]) -> Bool {
+        words.contains { w in painWords.contains(w) || painPrefixes.contains { w.hasPrefix($0) } }
     }
 }
 

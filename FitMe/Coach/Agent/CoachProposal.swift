@@ -74,6 +74,8 @@ struct ProposedChange: Codable, Equatable, Identifiable {
         case removeExercise = "remove_exercise"
         case moveExercise = "move_exercise"
         case deleteWorkout = "delete_workout"
+        /// Fixes one logged set of a finished workout.
+        case correctSet = "correct_set"
         /// `sessionID` holds the routine's id for these two.
         case saveRoutine = "save_routine"
         case deleteRoutine = "delete_routine"
@@ -81,7 +83,7 @@ struct ProposedChange: Codable, Equatable, Identifiable {
 
         /// The ops of change_workouts.
         static var workoutOps: [Op] {
-            [.setTargets, .addSets, .removeSets, .addExercise, .removeExercise, .moveExercise, .swapExercise, .moveSession, .deleteWorkout]
+            [.setTargets, .addSets, .removeSets, .addExercise, .removeExercise, .moveExercise, .swapExercise, .moveSession, .deleteWorkout, .correctSet]
         }
     }
 
@@ -167,6 +169,12 @@ struct SetupChange: Codable, Equatable {
     var gymDays: [Int]?
     var sessionLengthMin: Int?
     var otherSports: [SportHabit]?
+    var equipment: [String]?
+    /// Logged as today's measurement; the change's `sessionID` is its id.
+    var weightKg: Double?
+    var bodyFatPercent: Double?
+    /// The exercise whose pain block is cleared; the change's `sessionID` is the block's id.
+    var clearsPain: String?
 }
 
 /// One workout the coach plans, as the card stores it until the user applies it.

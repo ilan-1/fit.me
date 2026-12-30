@@ -152,6 +152,11 @@ extension Journal {
                                 before: ["title": session.title, "status": session.statusRaw, "sets": String(session.doneSetCount)],
                                 scope: .none, why: c.reason, proposalID: proposalID)
 
+        case .correctSet:
+            guard !session.isHidden, let set = entry?.orderedSets.first(where: { c.setIDs.contains($0.id) }) else { return nil }
+            return coachCorrect(set, loadKg: c.loadKg ?? 0, reps: c.reps ?? 0, repsInReserve: nil, seconds: c.seconds,
+                                why: c.reason, proposalID: proposalID)
+
         case .setCheckpoint, .setGoal, .planSession, .saveRoutine, .deleteRoutine, .updateSetup:
             return nil
         case .moveSession:
@@ -172,7 +177,7 @@ extension Journal {
 
     private func undoCoachChange(_ change: ChangeRecord, _ action: JournalAction, in session: Session?) -> Bool {
         switch action {
-        case .reviseTargets:
+        case .reviseTargets, .editSet:
             return undo(change)
         case .coachAddSets:
             let ids = change.targetIDs

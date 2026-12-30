@@ -10,6 +10,8 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @Query private var profiles: [Profile]
     @Query private var schedules: [Schedule]
+    @Query private var gyms: [EquipmentProfile]
+    @Query(filter: #Predicate<Restriction> { $0.clearedDate == nil }, sort: \Restriction.startDate) private var painBlocks: [Restriction]
     @AppStorage(AppFlags.exploringSample) private var exploringSample = false
     @AppStorage(AppFlags.redoingOnboarding) private var redoingOnboarding = false
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.monoLab.rawValue
@@ -31,6 +33,7 @@ struct SettingsView: View {
             Form {
                 coachSection
                 youSection
+                if !painBlocks.isEmpty { painSection }
                 workoutSection
                 appearanceSection
                 healthSection
@@ -208,6 +211,13 @@ struct SettingsView: View {
                     LabeledContent("Gym days", value: s.dayNames)
                     LabeledContent("Workout length", value: "\(s.sessionLengthMin) min")
                 }
+                if let gym = gyms.first {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Equipment")
+                        Text(EquipmentLabel.summary(EquipmentLabel.order.filter(gym.equipment.contains)))
+                            .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    }
+                }
                 if exploringSample {
                     Button("Start onboarding") {
                         exploringSample = false
@@ -227,6 +237,34 @@ struct SettingsView: View {
                  ? "You're looking around with a sample user. Onboarding replaces it with your own plan."
                  : "About you is what the coach remembers about you, and it goes with every coach request.")
                 .eyebrow()
+        }
+    }
+
+    // MARK: Pain
+
+    /// Exercises stopped for pain: the coach doesn't plan or load them until they are cleared.
+    private var painSection: some View {
+        Section {
+            ForEach(painBlocks) { block in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Journal(context: context).exercise(key: block.exerciseKey)?.name ?? block.exerciseKey)
+                        Text("Since \(block.startDate.formatted(.dateTime.day().month(.abbreviated)))")
+                            .font(Theme.Typography.caption).foregroundStyle(Theme.Palette.mute)
+                    }
+                    Spacer()
+                    Button("Clear") {
+                        Journal(context: context).clearPain(block)
+                        try? context.save()
+                    }
+                    .foregroundStyle(Theme.Palette.signalText)
+                }
+                .listRowBackground(Theme.Palette.card)
+            }
+        } header: {
+            header("Paused for pain")
+        } footer: {
+            Text("The coach leaves these out. Clear one when it no longer hurts.").eyebrow()
         }
     }
 
