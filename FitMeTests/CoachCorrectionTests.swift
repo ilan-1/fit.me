@@ -47,6 +47,13 @@ final class CoachCorrectionTests: XCTestCase {
         XCTAssertTrue(actions.undo(p, change: p.changes[0].id))
         XCTAssertEqual(set.actualLoadKg, 67.5)
         XCTAssertEqual(set.actualReps, 5)
+
+        // Undone from the workout's recap, the card says so too.
+        let again = try XCTUnwrap(try correct("3", load: 66, reps: 6).1)
+        let record = try XCTUnwrap(journal.changes(for: session).last { $0.id == again.changes[0].recordID })
+        XCTAssertTrue(actions.undoRecord(record))
+        XCTAssertEqual(set.actualLoadKg, 67.5)
+        XCTAssertTrue(again.changes[0].undone)
     }
 
     func testACorrectionThatChangesNothingOrNamesNoSetIsRejected() throws {

@@ -387,6 +387,9 @@ struct CoachPlanTools {
         guard labels.count == 1, let set = entry.orderedSets.first(where: { $0.label == labels[0] }) else {
             throw ToolInputError(message: "correct_set needs one set label. This exercise has \(entry.orderedSets.map(\.label).joined(separator: ", ")).")
         }
+        // The user said so; the model's own code ("repeat") would read as advice.
+        var reason = reason
+        reason.code = "preference"
         let wasDone = set.status == .done
         let day = session.date.formatted(Date.FormatStyle().weekday(.abbreviated).day().month(.abbreviated))
         var change = ProposedChange(op: .correctSet, sessionID: session.id, sessionRef: ref, entryID: entry.id, exerciseKey: key,
@@ -536,16 +539,17 @@ struct ProposalActions {
         return journal.coachChanges(for: session).last { $0.journalAction == .swapExercise && $0.targetIDs.first == entry.id }
     }
 
-    /// Undoes a swap from the exercise itself, and marks it undone on its proposal card.
-    func undoSwap(_ record: ChangeRecord) {
-        let all = (try? context.fetch(FetchDescriptor<CoachProposal>())) ?? []
-        for p in all {
-            if let c = p.changes.first(where: { $0.recordID == record.id }) {
-                undo(p, change: c.id)
-                return
-            }
+    /// Undoes a change outside its card (the exercise itself, a recap), and marks it undone on the card.
+    @discardableResult
+    func undoRecord(_ record: ChangeRecord) -> Bool {
+        if let id = record.proposalID,
+           let p = try? context.fetch(FetchDescriptor<CoachProposal>(predicate: #Predicate { $0.id == id })).first,
+           let c = p.changes.first(where: { $0.recordID == record.id }) {
+            return undo(p, change: c.id)
         }
-        if journal.undoCoachChange(record) { try? context.save() }
+        guard journal.undoCoachChange(record) else { return false }
+        try? context.save()
+        return true
     }
 
     func proposals(turn: UUID) -> [CoachProposal] {

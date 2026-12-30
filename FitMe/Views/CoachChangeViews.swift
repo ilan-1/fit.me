@@ -208,7 +208,7 @@ struct WhySheet: View {
                         .eyebrow()
                     if !Journal(context: context).isUndone(change) {
                         Button("Undo this change") {
-                            if Journal(context: context).undoCoachChange(change) {
+                            if ProposalActions(context: context).undoRecord(change) {
                                 try? context.save()
                                 dismiss()
                             }

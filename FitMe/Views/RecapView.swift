@@ -237,7 +237,7 @@ struct RecapView: View {
                     Spacer()
                     if canUndo(change) {
                         Button("Undo") {
-                            if change.reasonCode != nil { journal.undoCoachChange(change) } else { journal.undo(change) }
+                            if change.reasonCode != nil { ProposalActions(context: context).undoRecord(change) } else { journal.undo(change) }
                             try? context.save()
                             reload()
                         }
