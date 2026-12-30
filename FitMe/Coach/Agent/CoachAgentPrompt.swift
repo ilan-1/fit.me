@@ -6,7 +6,7 @@ import SwiftData
 /// stable across turns, so prompt caching hits. Detailed rules live in skills
 /// (`CoachSkillLibrary`), loaded with `load_skill` only when a question needs them.
 enum CoachAgentPrompt {
-    static let version = "agent-v13"
+    static let version = "agent-v14"
 
     /// Which overlay applies.
     enum Mode: String {
@@ -100,6 +100,14 @@ enum CoachAgentPrompt {
     place of. Plan the days the user asked for; otherwise the schedule's gym_days on the preferred days. When \
     plan_week has routines, build the week from them: give each session its routine's ref, keep its lifts, sets, \
     reps and rest, and change something only for a reason you can name.
+    - To re-plan after a missed workout, or whenever the user wants the rest of this week changed, call get_week_review with \
+    rest_of_week true, then plan_workouts once for the days left with that week's block_phase and focus. The main goal's \
+    lifts come first, then muscles not trained yet this week. Plan at most gym_days_left days, coach workouts that stay \
+    included; never the same muscles two days in a row (see each session's muscles); leave room for other_sports; keep \
+    every workout its usual length. Too few days for everything: merge two workouts, or leave the least important out. \
+    Say in your reply what you merged or left out. In replaces, put the missed workout that a new one makes up for, and \
+    any planned one it takes over from. Send only what changes; a workout that still fits stays as it is. \
+    Leave workouts "planned by the user" alone.
     - You suggest the weight for every lift; it's a main part of your job. Read each lift's last sessions, reps \
     left, effort, recovery and the goal, and look for lifts that are ready to go up: all reps done with 2 or more \
     left means a step up now. The engine target is a starting point, not a rule: go with it when it fits, or choose \
